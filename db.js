@@ -1417,21 +1417,29 @@ async function loadAllUsers(fresh = false) {
   if (!people.length) html += '<p>Nobody is on the list yet.</p>';
   else html += '<p class="people-none" hidden>No one matches that search.</p>';
   html += '</div></details>';
-  if (window.church.serverAdmin) {
-    const rules = await saveRulesStatus();
-    const rulesLine = {
-      latest: 'Save rules: up to date.',
-      outdated: 'Save rules: an update is available.',
-      missing: 'Save rules: not installed. The server lets members change anything.',
-      unknown: "Save rules: couldn't check.",
-    }[rules.state];
-    const rulesButton = rules.state === 'latest' ? '' :
-      `<button class="btn btn-small" onclick="installSaveRules()">${rules.state === 'outdated' ? 'Update' : 'Install'} the save rules</button>`;
-    html += `<div class="server-tools"><b>Server admin tools</b>
-      <p>${rulesLine} ${rulesButton}</p></div>`;
-  }
   box.innerHTML = html;
   filterChurchPeople(people.length > 5 ? peopleSearch : '');
+  await loadServerTools();
+}
+
+// Admin's "Server admin tools" fold (server admins only): the bar says how the save rules stand, and the button to
+// install or update them is inside. The fold is in index.html, so it stays open or shut while this redraws.
+async function loadServerTools() {
+  const fold = document.querySelector('#adminSettings .server-fold');
+  if (!fold) return;
+  fold.hidden = !(remoteDb && window.church.serverAdmin);
+  if (fold.hidden) return;
+  const rules = await saveRulesStatus();
+  document.getElementById('server_tools_note').textContent = {
+    latest: 'Save rules: up to date.',
+    outdated: 'Save rules: an update is available.',
+    missing: 'Save rules: not installed. The server lets members change anything.',
+    unknown: "Save rules: couldn't check.",
+  }[rules.state];
+  document.getElementById('server_tools').innerHTML = rules.state === 'latest'
+    ? '<p>The save rules decide who can change what on the server. Nothing to do: they are up to date.</p>'
+    : `<p>The save rules decide who can change what on the server.
+        <button class="btn btn-small" onclick="installSaveRules()">${rules.state === 'outdated' ? 'Update' : 'Install'} the save rules</button></p>`;
 }
 
 // Admin's folds at the bottom, Backups and "Delete from this device": shut each time Admin opens. Backups is for a
@@ -1443,6 +1451,11 @@ function deleteDbNote() {
   if (backups) {
     backups.open = false;
     backups.hidden = !remoteDb;
+  }
+  const server = document.querySelector('#adminSettings .server-fold');
+  if (server) {
+    server.open = false;
+    if (!remoteDb) server.hidden = true;
   }
   const fold = document.querySelector('#adminSettings .delete-db-fold');
   if (!fold) return;

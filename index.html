@@ -191,6 +191,11 @@
                   <button class="btn btn-small" onclick="restoreFromBackup()"><svg class="icon" aria-hidden="true"><use href="icons.svg#undo"/></svg> Restore from a backup</button>
                 </div>
               </details>
+              <!-- Server admins only (db.js loadServerTools): the save rules, folded shut like the others -->
+              <details class="export-more server-fold" hidden>
+                <summary><span class="export-more-title">Server admin tools</span> <small class="export-more-summary" id="server_tools_note"></small></summary>
+                <div class="people-body server-tools" id="server_tools"></div>
+              </details>
               <!-- Folded shut, like the users list: it takes this church off this device (db.js deleteDbNote) -->
               <details class="export-more delete-db-fold">
                 <summary><span class="export-more-title">Delete from this device</span> <small class="export-more-summary" id="delete_db_note"></small></summary>
