@@ -7,8 +7,11 @@ No test framework — plain `node tests/<name>.mjs` scripts. Nothing needs npm.
 1. **A local CouchDB** at `127.0.0.1:5984` (CouchDB 3.3.3 matches the live server).
 2. **Seed it once per session**: `node database/seed-local-church.mjs`
    — creates database `church_a`, the save rules, categories, sample songs
-   (`s-eddie-1`, …) and users alice / eddie / vera / vic / leo with passwords
-   `local-test-<name>`. Helper functions live in `database/lib.mjs`.
+   (`s-eddie-1`, …) and users alice (church admin), eddie (editor), vera / vic / leo
+   (members), and olly. Passwords are `local-test-<name>`. olly is a CouchDB user who
+   is **not** on the church list — the outsider `database/test-rule.mjs` must refuse.
+   leo still has an old `church_a-editor` tag; it no longer counts. Helper functions
+   live in `database/lib.mjs`.
 3. Each test script starts its **own static file server on localhost:8765** if the
    port is free (CouchDB's local CORS config allows only that origin; see
    `database/setup-local-cors.mjs`).
@@ -30,7 +33,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
-| `tests/chords.mjs` | Unit test, **no browser/CouchDB**: chords at the end of a line survive the PDF parse and `word_wrap`, and the editor's display→save round trip; also checks every song in `Public Domain.json` |
+| `tests/fab-fit.html` | Standalone visual harness for checking floating action button layout across screen widths |
 
 Backend-adjacent tests (need the same seeded CouchDB):
 
