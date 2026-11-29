@@ -726,7 +726,7 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
   if(text instanceof Line){
     Line_object = true;
     orig_text = text;   // save original line object
-    chords = text.chords;
+    chords = Object.assign({}, text.chords);  // a copy, so the line keeps its own chords
     text = text.text;
   }
   else{

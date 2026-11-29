@@ -48,9 +48,6 @@ const pdf = { importScripts() {}, console };
 vm.createContext(pdf);
 vm.runInContext(file('pdfformatter.js'), pdf, { filename: 'pdfformatter.js' });
 const { expand_chord, parse_song, word_wrap } = pdf;
-// class declarations live in the context's lexical scope, not on its global object,
-// so Line is fetched with an expression instead of being read off the sandbox.
-const Line = vm.runInContext('Line', pdf);
 const widthDoc = { font() { return this; }, fontSize() { return this; }, widthOfString(s) { return s.length; } };
 const wrap = (line, width) => word_wrap(line, width, 'Helvetica', 12, 0, widthDoc);
 const parsedLine = line => parse_song({ title: 'test', authors: [], scripture_ref: [], introduction: '', key: 'C', categories: [], cclis: '', copyright: '', content: [[{ type: 'verse' }, [line]]] }).chunks[0].lines[0];
@@ -150,6 +147,20 @@ const midWrapped = wrap(parsedLine('<c>G</c>You raise me up, <c>Am</c>so I can s
 same(midWrapped.map(l => Object.keys(l.chords).sort((a, b) => a - b).map(k => l.chords[k]).join('')).join(''),
   'GAm', 'mid-line chords all survive wrapping');
 
+// Wrapping works on a copy of the chord map: the original line can be wrapped
+// again without its chords having been emptied by the first pass.
+const reusable = parsedLine('<c>G</c>You raise me up, <c>Am</c>so I can stand on mountains');
+wrap(reusable, 18);
+same(reusable.chords, { 0: 'G', 17: 'Am' }, 'wrapping leaves the original chord map intact');
+same(wrap(reusable, 18).map(l => Object.keys(l.chords).sort((a, b) => a - b).map(k => l.chords[k]).join('')).join(''),
+  'GAm', 'wrapping the same line again keeps its chords');
+
+// A chord after a word, but before the space where the line wraps, belongs to
+// that word. The competing fix moves it to the start of the next line instead.
+const boundaryWrapped = wrap(parsedLine('abc<c>C</c> def'), 3);
+same(boundaryWrapped.map(l => l.text), ['abc', 'def'], 'the wrap-boundary example splits at the space');
+same(boundaryWrapped.map(l => l.chords), [{ 3: 'C' }, {}], 'a chord at a wrap boundary stays with the word before it');
+
 console.log('3. The editor\'s display -> save round trip');
 
 // Each of these saves back to exactly the line it started as. The odd chord names
@@ -197,11 +208,10 @@ for (const entry of book.songs) {
       for (const spot of Object.keys(line.chords)) {
         ok(Number(spot) <= line.text.length, doc.title + ': no chord lands past the words: ' + JSON.stringify(sourceLine));
       }
-      // word_wrap eats the chords out of the Line it is handed, so each wrap
-      // gets a fresh copy; the first wrap would otherwise leave nothing for the next.
-      const originalChords = { ...line.chords };
+      // Wrapping leaves the original line's chord map alone, so the same parsed
+      // line can be checked at both widths.
       for (const width of [5, 18]) {
-        const segs = wrap(new Line(line.text, { ...originalChords }), width);
+        const segs = wrap(line, width);
         same(segs.map(seg => Object.keys(seg.chords).map(Number).sort((a, b) => a - b).map(k => seg.chords[k]).join('')).join(''),
           sourceChords, doc.title + ': no chord lost when wrapped to ' + width + ': ' + JSON.stringify(sourceLine));
         ok(segs.every(seg => seg.text.trim() !== '' || Object.keys(seg.chords).length > 0),
