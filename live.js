@@ -128,7 +128,8 @@ const Live = (() => {
 
   // Starts sharing a set ({ title, songs, bible }); gives back the code. The set record goes up first (it
   // claims the code), then the parts; no one can follow until the code is shown, so the order is safe.
-  async function start(set) {
+  // onProgress(done, total) hears each record go up, so the page can say how far along it is.
+  async function start(set, onProgress = () => {}) {
     me = undefined; // ask again: whoever is signed in now
     owner = await whoAmI();
     if (!owner) throw new Error('Sign in to the church server to share.');
@@ -144,6 +145,7 @@ const Live = (() => {
         throw err;
       }
       code = tryCode;
+      onProgress(1, parts.length + 1);
       try {
         partWriters = [];
         partsSent = [];
@@ -151,6 +153,7 @@ const Live = (() => {
           const partRev = (await request('PUT', partId(n), partRecord(parts[n]))).rev;
           partWriters.push(recordWriter(partId(n), partRev));
           partsSent.push(JSON.stringify(parts[n]));
+          onProgress(n + 2, parts.length + 1);
         }
       } catch (err) {
         const writers = partWriters;

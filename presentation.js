@@ -280,6 +280,7 @@ const PRES_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
   return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"'
@@ -797,14 +798,19 @@ function setSignature() {
   return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
     + songVersions(song).map(version => ';' + version.id + ':' + version.rev).join('')).join(',');
 }
+// While sharing starts: how much of the set has gone up to the server (a big book takes a while)
+let shareStarting = null;
 async function startShare() {
   const host = liveHost();
-  if (!host) return;
+  if (!host || sharing || shareStarting) return; // a second click waits for the first
   shareProblem = '';
+  shareStarting = { done: 0, total: 0 };
+  renderShare();
   host.Live.onProblem = err => { shareProblem = "Other devices may be behind: " + err.message; renderShare(); };
   try {
     host.Live.setServer(host.remoteDb.name);
-    const code = await host.Live.start(liveSet());
+    const code = await host.Live.start(liveSet(), (done, total) => { shareStarting = { done, total }; renderShare(); });
+    shareStarting = null;
     sharing = true;
     noteUse('shared');
     liveNow = null;
@@ -823,6 +829,7 @@ async function startShare() {
   } catch (err) {
     shareProblem = "Couldn't start sharing: " + err.message;
   }
+  shareStarting = null;
   renderShare();
 }
 function stopShare() {
@@ -905,6 +912,25 @@ function shareLink(code) {
   link.hash = code;
   return link.href;
 }
+// The follow-along link (with the code in it) on the clipboard, to paste in a group chat. The button says
+// "Copied" for a moment. Where the clipboard is refused, the old way: copy from a hidden text box.
+async function copyShareLink(button) {
+  const link = button.dataset.link, label = button.querySelector('span');
+  let copied = false;
+  try { await navigator.clipboard.writeText(link); copied = true; } catch (err) {
+    const box = document.createElement('textarea');
+    box.value = link;
+    box.setAttribute('readonly', '');
+    box.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(box);
+    box.select();
+    try { copied = document.execCommand('copy'); } catch (err2) { /* no clipboard at all */ }
+    box.remove();
+  }
+  label.textContent = copied ? 'Copied' : "Couldn't copy";
+  clearTimeout(button._reset);
+  button._reset = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
+}
 function renderShare() {
   const box = document.getElementById('share');
   if (!box) return;
@@ -915,7 +941,9 @@ function renderShare() {
     box.innerHTML = '<div class="share-unit"><div class="share-qr" title="Scan to follow along">' + qrSvg(link) + '</div>'
       + '<div class="share-info"><div class="share-code" title="The code to type on the other device">' + escapeText(host.Live.code) + '</div>'
       + '<span class="help-note">Scan it, or open <a target="_blank" rel="noopener" href="' + escapeText(link) + '">' + escapeText(link.replace(/[?#].*/, '').replace(/^https?:\/\//, '')) + '</a> and type the code. Each device picks its own look.</span>'
-      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div>'
+      + '<div class="share-buttons"><button type="button" class="btn" data-link="' + escapeText(link) + '" onclick="copyShareLink(this)" title="To paste in a group chat or a message">'
+      + presIcon('copy') + ' <span>Copy link</span></button>'
+      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div></div>'
       + '<div class="switches stacked">'
       + switchHtml('chngJoin', 'Show the QR code on the screens (j)', joinShown, 'setJoin(this.checked)', 'A card with the QR code and the code, on this screen, the mirrors and the screens following')
       + switchHtml('chngLinked', 'Linked: the other screens follow this one', linked, 'setLinked(this.checked)', 'Off: look ahead here without moving the other screens', !!handed)
@@ -930,6 +958,13 @@ function renderShare() {
         + ' <button type="button" class="btn" data-name="' + escapeText(leader.name) + '" data-tab="' + escapeText(leader.tab)
         + '" onclick="handOver(this.dataset.name, this.dataset.tab)">Let them lead</button></span>').join(' ') + '</p>';
     }
+  } else if (shareStarting) {
+    // the songs going up: a bar like the export's, so it's clear something is happening
+    const { done, total } = shareStarting;
+    const percent = total ? Math.round(done / total * 100) : 0;
+    box.innerHTML = '<div class="screen-row"><button type="button" class="btn" disabled>Sharing…</button>'
+      + '<div class="share-progress" role="progressbar" aria-label="Sending the songs" aria-valuenow="' + percent + '" aria-valuemin="0" aria-valuemax="100">'
+      + '<div style="width:' + percent + '%"></div><span>' + (total ? 'Sending the songs… ' + percent + '%' : 'Starting…') + '</span></div></div>';
   } else {
     box.innerHTML = '<div class="screen-row"><button type="button" class="btn" onclick="startShare()">Share with other devices</button>'
       + '<span class="help-note">A TV, leaders\' tablets, or phones follow along with a code or a QR code. Leaders signed in on their own device can be handed the screens.</span></div>';
