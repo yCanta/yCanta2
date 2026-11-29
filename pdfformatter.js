@@ -2,8 +2,6 @@
 importScripts('pdfkit.standalone.js', 'blob-stream.js');
 
 function expand_chord(line){
-  let CHORD_SPACE_RATIO = 0.45;
-
   let old_line = line.split(/(<c>.*?<\/c>)/)
   line = '';
   let chord_line = '';
@@ -18,16 +16,18 @@ function expand_chord(line){
       }
     }
   });
-  
-  // Add space to the end of the chord line to make the chord recognized as a chord when reimporting.
-  var w = (chord_line.split(' ').length - 1); //count
-  var char = chord_line.length - w;
 
-  var w_ad = parseInt(((CHORD_SPACE_RATIO * char)/(1-CHORD_SPACE_RATIO) - w) + 1);
-  if (w_ad > 0) {
-    chord_line += ' '.repeat(w_ad);
+  // The chord line and the line of words line up like a grid: each chord sits
+  // over the spot it hits. Trimming the words left a chord at the end of the
+  // line ("...stormy seas <c>Am</c>") sitting past the last word with nothing
+  // under it, so the words are kept long enough for the last chord: trimmed,
+  // then padded out to where the last chord starts.
+  let last_chord = chord_line.search(/\S+\s*$/);
+  let words = line.trimEnd();
+  if (last_chord > words.length) {
+    words += ' '.repeat(last_chord - words.length);
   }
-  var expanded_line = chord_line + '\n' + line.trimEnd();
+  var expanded_line = chord_line + '\n' + words;
   return expanded_line;
 }
 
@@ -277,17 +277,6 @@ function parse_song(song_object){  //json song object
         chords[chord.index] = chord[0];
       }
       text = tmp_line[1];
-
-      // A chord at the end of the line sits just past the last word: the space
-      // that set its place is trimmed off the words. Pull it back to the end of
-      // the words, so a line that wraps keeps its chord. It draws in the same
-      // spot either way: just past the last word.
-      for(const spot of Object.keys(chords)) {
-        if(spot > text.length) {
-          chords[text.length] = chords[spot];
-          delete chords[spot];
-        }
-      }
 
       // done parsing line -- add it
       line = new Line(text, chords);
@@ -776,7 +765,12 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
           delete chords[item];
         }
       }
-      out.push(new Line(new_text,new_chords));
+      // The words can end in a space now (a chord at the end of the line sits
+      // on one), and a space wrapped onto a line of its own is a blank line on
+      // the page: only add a line that has words or chords on it.
+      if(new_text.trim() != '' || Object.keys(new_chords).length) {
+        out.push(new Line(new_text,new_chords));
+      }
       for(let item of Object.keys(chords)){
         chords[item - (new_text.length+1)] = chords[item];
         delete chords[item];
