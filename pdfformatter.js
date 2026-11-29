@@ -271,7 +271,8 @@ function parse_song(song_object){  //json song object
       let offset = 0;
       for(let i=0; i < tmp_chord.length; i++) {
         if(tmp_chord[i] != ' ') {
-          if(tmp_chord[i+1] && tmp_chord[i+1] == ' ') {
+          // a chord ends at a space, or at the end of the row (a chord over the last word or after it)
+          if(i+1 == tmp_chord.length || tmp_chord[i+1] == ' ') {
             chords[i-offset] = tmp_chord.slice(i-offset,i+1); // len(text) is offset in text where chord appears  
             offset = 0;
           }
@@ -730,7 +731,7 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
   if(text instanceof Line){
     Line_object = true;
     orig_text = text;   // save original line object
-    chords = text.chords;
+    chords = Object.assign({}, text.chords);  // a copy, so the line keeps its own chords
     text = text.text;
   }
   else{
@@ -756,17 +757,21 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
     let new_chords = {};
 
     if(Line_object) {
+      // the last piece keeps every chord left, so a chord after the last word isn't lost
+      let last = text.length == 0;
       for(let item of Object.keys(chords)){
-        if(item < new_text.length){
+        if(last || Number(item) < new_text.length){
           new_chords[item] = chords[item];
           delete chords[item];
         }
       }
       out.push(new Line(new_text,new_chords));
+      // move the rest to the next piece; a chord on the space between pieces starts it
+      let moved = {};
       for(let item of Object.keys(chords)){
-        chords[item - (new_text.length+1)] = chords[item];
-        delete chords[item];
+        moved[Math.max(0, Number(item) - (new_text.length+1))] = chords[item];
       }
+      chords = moved;
     }
     else {  //normal text
       out.push(new_text);
