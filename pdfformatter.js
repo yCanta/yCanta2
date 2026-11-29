@@ -267,20 +267,27 @@ function parse_song(song_object){  //json song object
       //parse chords and rest of line text
       //split line by <c> and </c>
 
+      // Each run of letters on the chord line is one chord, over that spot in
+      // the line of words. Finding where each chord starts and stops, instead
+      // of looking for the space after it, keeps a chord at the end of a line
+      // ("...stormy seas <c>Am</c>"): there is no space after that one, so it
+      // used to be dropped and never printed.
       let tmp_chord = tmp_line[0];
-      let offset = 0;
-      for(let i=0; i < tmp_chord.length; i++) {
-        if(tmp_chord[i] != ' ') {
-          if(tmp_chord[i+1] && tmp_chord[i+1] == ' ') {
-            chords[i-offset] = tmp_chord.slice(i-offset,i+1); // len(text) is offset in text where chord appears  
-            offset = 0;
-          }
-          else {
-            offset += 1;
-          }
-        }
+      for(const chord of tmp_chord.matchAll(/\S+/g)) {
+        chords[chord.index] = chord[0];
       }
       text = tmp_line[1];
+
+      // A chord at the end of the line sits just past the last word: the space
+      // that set its place is trimmed off the words. Pull it back to the end of
+      // the words, so a line that wraps keeps its chord. It draws in the same
+      // spot either way: just past the last word.
+      for(const spot of Object.keys(chords)) {
+        if(spot > text.length) {
+          chords[text.length] = chords[spot];
+          delete chords[spot];
+        }
+      }
 
       // done parsing line -- add it
       line = new Line(text, chords);
@@ -738,6 +745,9 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
   }
 
   if(text.trim() == ''){
+    // A line of just chords (an intro riff, say) still prints its chords: with
+    // nothing to wrap, the line goes out as it is.
+    if(Line_object && Object.keys(chords).length) return [orig_text];
     return [];
   }
   //""" Returns a list of strings that will fit inside width """
@@ -756,8 +766,12 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
     let new_chords = {};
 
     if(Line_object) {
+      // A chord at the end of the words sits at the length of the words, not
+      // short of it: "<=" keeps it on this line instead of pushing it to the
+      // next one (where a last line has nothing left to hold it, and the chord
+      // would be lost).
       for(let item of Object.keys(chords)){
-        if(item < new_text.length){
+        if(item <= new_text.length){
           new_chords[item] = chords[item];
           delete chords[item];
         }
