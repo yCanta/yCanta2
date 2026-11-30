@@ -1223,16 +1223,20 @@ function expand_chord(line){
   return expanded_line;
 }
 function combine(chord, text) {
-  //make text at least as long a chord length
-  if (text.length < chord.length) {
-    text += ' '.repeat(chord.length - text.length);
-  }
-
   //convert chord to dictionary with [start, chord]
   var chords = {};
   var re = /[\S]+/g;
+  var last = 0;
   while ((match = re.exec(chord)) != null) {
     chords[match.index] = chord.substring(match.index,(match.index + match[0].length));
+    last = match.index;
+  }
+
+  // A chord at the end of the line sits on spaces the display trims off the
+  // words: grow the words back out to the last chord's spot, so the space
+  // between the word and the chord isn't eaten at every save.
+  if (text.length < last) {
+    text += ' '.repeat(last - text.length);
   }
 
   //combine
