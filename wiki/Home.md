@@ -1,0 +1,41 @@
+# yCanta2 wiki — Home
+
+Function-level index and domain vocabulary for agents. See [`AGENTS.md`](../AGENTS.md)
+for ground rules and the file-level map, and the other wiki pages for
+[Architecture](Architecture.md), [Data model](Data-model.md), [Backends](Backends.md),
+and [Testing](Testing.md).
+
+## Translating user questions → code
+
+| If asked about… | It lives in… |
+|---|---|
+| "The songs list / search / filter" | `lib.js`: `songSearchText`, `stripAccents` (accent-insensitive search across scripts), song filter `songFilterPasses`; List.js renders the list |
+| "Editing a song (parts, chords, languages)" | `lib.js` `editSong`, `toTextarea.js` (chunk editing rules), `myTransposer.js` (key wheel) |
+| "Songbooks: ordering, sections, readings, song status" | `lib.js` songbook-edit section (`bind_songbook_edit`, `makeSongbookSortable`) |
+| "Comments on songs" | `db.js` `addComment`, `loadSongbookComments` (`c_` docs; rules in `database/validate.js`) |
+| "Favorites / Trash / Categories" | `db.js` `toggleFavorite`, `listTrash`, `restoreFromTrash`; categories doc, `lib.js` `editCategories` |
+| "Export / printing a songbook to PDF" | `lib.js` export form (`prepExport`, `read_config_form`) → `generatePdf` → `pdfformatter.js` (layout engine) |
+| "Presenting (the projector view)" | `presentation.js` (+ `presentation.html`); keyboard shortcuts in `processKey` |
+| "Live: sharing a presentation to other devices / QR code / followers" | `presentation.js` (`startShare`, `publishLive`) + `live.js` module `Live` + `live.html`; data in the `ycanta_live` database (`database/live-validate.js`) |
+| "Old versions / restoring a song" | `db.js` `showHistory`, `restoreSongRev`, `keepHistory` (`h-` docs) |
+| "Backups / Restore from a backup" | `db.js` `restoreFromBackup`, `backupDifferences`; nightly job `backups/Backup.gs` |
+| "Accounts, passwords, forgot-password" | `db.js` login section + `postToHelper` → `accounts-backend/Code.gs` (Apps Script) |
+| "Admin panel (people, roles, church language, Bible)" | `db.js` `loadAllUsers`, `addChurchPerson`, `changeUserPassword`; church language and the presentation Bible are the `settings` doc (`setChurchLang`, `setChurchBible`) |
+| "The Help pages" | `help.js` — `HELP_SECTIONS` is the user-facing copy; update it for UX changes |
+| "Importing songs" | `import.js` (`importSongV1`, `importSongV2`) |
+| "Bible readings / passages" | `bible.js` module `Bible`; text files in `bible/<translation>/`, rebuilt with `node bible/build.mjs` |
+| "Analytics / stats" | `analytics.js` (client queue) → `analytics-backend/Analytics.gs` |
+| "Offline mode / install / updating the app" | `sw.js` (service worker; bump `CACHE_VERSION` per release). Offline state: `db.js` sets `html.offline`; the banner text and look are in `style.css` (`html.offline::after`) |
+| "Sync problems / conflicted copies" | `db.js` `setUpSyncHandler`, `reconnectSync`, `dbChanges()` |
+| "Linked songs in other languages (version groups)" | `db.js` `linkVersions`, `findVersions`, `findSpanishSongs` (`v-` docs) |
+
+## Vocabulary
+
+- **chunk** — a verse/chorus/bridge block of a song's text. Parts are typed, reorderable.
+- **songbook** — an ordered list of songs, sections and Bible readings; the built-in
+  `sb-allSongs` and `sb-favoriteSongs` are special.
+- **version group** — records linking the same song in other languages/lengths (`v-` docs).
+- **church database** — one CouchDB database per church (`window.dbName`), e.g. `canaan`.
+- **the helper** — the Apps Script accounts web app (`accounts-backend/`).
+- **Live** — the shared-presentation feature; followers open `live.html`, no account needed.
+- `#NN` in comments = issue numbers in the project tracker.
