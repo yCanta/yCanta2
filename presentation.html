@@ -513,7 +513,7 @@
       #help .btn.btn-stop {
         color: #e0524a;
       }
-      #help .btn:disabled { /* busy, like the app's export button */
+      #help .btn:disabled, #sugCard .btn:disabled { /* busy, like the app's export button; on the suggestion card, waiting for a song */
         opacity: .55;
         cursor: default;
         transform: none;
@@ -903,23 +903,24 @@
       #suggestBox .btn:first-child {
         margin-left: 0;
       }
+      /* bottom right: on a slide that's usually the emptiest corner, since the words start top left (#168) */
       #sugCard {
         position: fixed;
-        top: .75rem;
-        left: .75rem;
+        right: .75rem;
+        bottom: 1.25rem; /* above the song's bar */
         z-index: 4;
         max-width: 20rem;
-        padding: .5rem .75rem;
+        padding: .75rem 1rem;
         border-radius: 1rem;
         background-color: var(--background-color);
         color: var(--light-text-color);
         box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
         font-size: .85rem;
-        max-height: calc(100vh - 1.5rem); /* a long list of suggestions scrolls */
+        max-height: calc(100vh - 2.5rem); /* a long list of suggestions scrolls */
         overflow-y: auto;
       }
       #sugCard .sug {
-        padding: .3rem 0;
+        padding: .4rem 0;
       }
       #sugCard .sug + .sug {
         border-top: 1px solid rgba(128, 128, 128, .25);
@@ -944,7 +945,7 @@
         color: var(--light-text-color);
       }
       #sugCard .sug-adds, #suggestBox .sug-adds {
-        margin: .3rem 0 .2rem;
+        margin: .4rem 0 .4rem;
       }
       #suggestBox .sug-adds {
         margin-bottom: .75rem;
@@ -957,15 +958,49 @@
       #sugCard .sug-note {
         margin-top: .2rem;
       }
-      /* a choice of songs: one per row, the picked one outlined */
+      /* a choice of songs: one per row, the picked one filled with the song blue, like the Menu's choices */
+      #sugCard .sug-picks {
+        display: grid;
+        gap: .3rem;
+        margin-bottom: .2rem;
+      }
       #sugCard .sug-pick {
         display: block;
-        width: 100%;
-        text-align: left;
+        padding: .35rem .7rem;
         border-radius: .75rem;
+        box-shadow: inset 0 0 0 1px var(--btn-edge), var(--btn-shadow-var);
+        background-color: var(--btn-color);
+        cursor: pointer;
       }
-      #sugCard .sug-pick[aria-pressed="true"] {
-        box-shadow: 0 0 0 2px var(--pick-color);
+      #sugCard .sug-pick input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      #sugCard .sug-pick:has(input:checked) {
+        background-color: var(--song-color);
+      }
+      #sugCard .sug-pick:has(input:checked) .sug-line {
+        color: var(--text-color);
+      }
+      #sugCard .sug-pick:has(input:focus-visible) {
+        outline: 2px solid var(--song-color);
+        outline-offset: 2px;
+      }
+      /* the buttons: Next is the main one, Not now and Find it are quiet, Next and At the end wait for a song */
+      #sugCard .sug-actions {
+        margin-top: .35rem;
+      }
+      #sugCard .btn.primary {
+        background-color: var(--song-color);
+      }
+      #sugCard .btn.quiet {
+        background-color: transparent;
+        box-shadow: none;
+        color: var(--light-text-color);
+        font-weight: normal;
+        text-decoration: underline;
       }
       #sugCard input {
         margin: .35rem 0 .1rem;
@@ -1096,6 +1131,9 @@
       #langHint.show {
         opacity: .9;
         pointer-events: auto;
+      }
+      body.has-sugcard #langHint { /* the suggestion card has the corner: the note sits above it (#168) */
+        bottom: calc(1.25rem + var(--sugcard-h, 0px) + .5rem);
       }
       body.black #langHint {
         background-color: rgba(0, 0, 0, .6);

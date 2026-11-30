@@ -1299,7 +1299,7 @@ function renderSuggestions() {
   let card = document.getElementById('sugCard');
   const open = seesSuggestions() ? suggestionsHere.filter(sug => sug.status !== 'no') : [];
   const added = sharing ? sugAdded : [];
-  if (!open.length && !added.length) { if (card) card.hidden = true; return; }
+  if (!open.length && !added.length) { if (card) card.hidden = true; sugCardRoom(); return; }
   if (!card) {
     document.body.insertAdjacentHTML('beforeend', '<div id="sugCard" role="status"></div>');
     card = document.getElementById('sugCard');
@@ -1312,24 +1312,33 @@ function renderSuggestions() {
   // typing in a Find it box keeps its place while the card is drawn again
   const typing = document.activeElement && document.activeElement.classList.contains('sug-find') ? document.activeElement : null;
   const typingId = typing && typing.dataset.id, caret = typing && typing.selectionStart;
-  const button = (label, call, id, extra = '') => '<button type="button" class="btn"' + extra + ' data-id="' + escapeText(id) + '" onclick="' + call + '">' + label + '</button>';
+  // and a song choice keeps the keyboard focus, so the arrows can go on through the list
+  const radio = document.activeElement && document.activeElement.type === 'radio' && document.activeElement.closest('#sugCard') ? document.activeElement : null;
+  const radioKey = radio && '[data-id="' + CSS.escape(radio.dataset.id) + '"][data-song="' + CSS.escape(radio.dataset.song) + '"]';
+  // Next is the main button (the song blue, as in the app's dialogs); escapes are quiet. Next and At the end wait,
+  // faded, until the sharer's page knows which song: a leader's phone leaves that to the sharer.
+  const button = (label, call, id, cls = '', off = false) => '<button type="button" class="btn' + (cls ? ' ' + cls : '') + '"' + (off ? ' disabled' : '')
+    + ' data-id="' + escapeText(id) + '" onclick="' + call + '">' + label + '</button>';
   card.innerHTML = added.map((entry, i) => '<div class="sug"><span class="sug-done">' + (entry.where === 'end' ? 'Added at the end' : 'Added next') + ':</span> '
-      + escapeText(entry.title) + '<br>' + button('Go to it', 'goToAdded(' + i + ')', '') + button('OK', 'doneAdded(' + i + ')', '') + '</div>').join('')
+      + escapeText(entry.title) + '<div class="sug-actions">' + button('Go to it', 'goToAdded(' + i + ')', '') + button('OK', 'doneAdded(' + i + ')', '', 'quiet') + '</div></div>').join('')
     + open.map(sug => {
       let html = '<div class="sug"><span class="sug-song">' + escapeText(sug.text) + '</span>' + (sug.name ? ' from ' + escapeText(sug.name) : '');
       const unresolved = sharing && (sug.status === 'new' || sugNotes[sug.id]);
+      const waiting = sharing && !sugSong(sug.id); // no song picked yet
       if (unresolved) html += sugChoiceHtml(sug);
       else if (!sharing && sug.song) { // a leader's phone: the song from the set it was suggested from
         const inSet = window.songbook.songs.find(song => song.id === sug.song && song.doc);
         if (inSet) html += '<div class="sug-adds">' + previewHtml(songPreview(inSet.doc)) + '</div>';
       }
       if (sug.status === 'new') {
-        html += '<div>' + button('Next', "answerSuggestion(this.dataset.id, 'yes', 'next')", sug.id) + button('At the end', "answerSuggestion(this.dataset.id, 'yes', 'end')", sug.id)
-          + button('Not now', "answerSuggestion(this.dataset.id, 'no')", sug.id) + '</div>';
+        html += '<div class="sug-actions">' + button('Next', "answerSuggestion(this.dataset.id, 'yes', 'next')", sug.id, 'primary', waiting)
+          + button('At the end', "answerSuggestion(this.dataset.id, 'yes', 'end')", sug.id, '', waiting)
+          + button('Not now', "answerSuggestion(this.dataset.id, 'no')", sug.id, 'quiet') + '</div>';
       } else {
         // A yes is added on its own; the card stays only if it couldn't be (no song picked, or an error)
         html += '<div>Yes from ' + escapeText(sug.by) + (sharing && sugNotes[sug.id] ? '' : sug.where === 'end' ? ', adding it at the end' : ', adding it next') + '</div>';
-        if (sharing && sugNotes[sug.id]) html += '<div>' + button('Add it', 'addSuggested(this.dataset.id)', sug.id) + button('Done', 'liveApi().dismiss(this.dataset.id)', sug.id) + '</div>';
+        if (sharing && sugNotes[sug.id]) html += '<div class="sug-actions">' + button('Add it', 'addSuggested(this.dataset.id)', sug.id, 'primary', waiting)
+          + button('Done', 'liveApi().dismiss(this.dataset.id)', sug.id, 'quiet') + '</div>';
       }
       if (sugNotes[sug.id]) html += '<div class="sug-note">' + escapeText(sugNotes[sug.id]) + '</div>';
       return html + '</div>';
@@ -1338,6 +1347,18 @@ function renderSuggestions() {
     const again = card.querySelector('.sug-find[data-id="' + CSS.escape(typingId) + '"]');
     if (again) { again.focus(); again.setSelectionRange(caret, caret); }
   }
+  if (radioKey) {
+    const again = card.querySelector('input' + radioKey);
+    if (again) again.focus();
+  }
+  sugCardRoom();
+}
+// The language note shares the bottom right corner: it sits above the card while both show
+function sugCardRoom() {
+  const card = document.getElementById('sugCard');
+  const shown = !!card && !card.hidden;
+  document.body.classList.toggle('has-sugcard', shown);
+  if (shown) document.body.style.setProperty('--sugcard-h', card.offsetHeight + 'px');
 }
 // On the sharer's card: the song it will add, or a choice of the ones found, and Find it
 function sugChoiceHtml(sug) {
@@ -1347,9 +1368,8 @@ function sugChoiceHtml(sug) {
   const chosen = sugSong(sug.id);
   let html = '';
   if (found.songs.length > 1 && !sugFind[sug.id]) {
-    html += '<div class="sug-adds">Which one?</div><div class="sug-picks">' + found.songs.map(song => '<button type="button" class="btn sug-pick" data-id="' + id
-      + '" data-song="' + escapeText(song.id) + '" aria-pressed="' + (chosen && chosen.id === song.id) + '" onclick="pickSuggested(this.dataset.id, this.dataset.song)">'
-      + previewHtml(song) + '</button>').join('') + '</div>'
+    html += '<div class="sug-adds">Which one?</div><div class="sug-picks" role="radiogroup" aria-label="Which song">'
+      + found.songs.map(song => sugPickHtml(sug.id, song, chosen && chosen.id === song.id)).join('') + '</div>'
       + (found.more ? '<div class="sug-note">More songs match. Not here? Find it.</div>' : '');
   } else if (chosen) {
     html += '<div class="sug-adds">Adds: ' + previewHtml(chosen) + '</div>';
@@ -1358,12 +1378,17 @@ function sugChoiceHtml(sug) {
   }
   if (sugFind[sug.id]) {
     html += '<input class="sug-find" data-id="' + id + '" value="' + escapeText(sugFind[sug.id].text) + '" placeholder="Search your songs" aria-label="Search your songs"'
-      + ' oninput="sugFindInput(this)" autocomplete="off"><div class="sug-picks sug-results" data-id="' + id + '">' + sugResultsHtml(sug.id) + '</div>'
-      + '<div><button type="button" class="btn" data-id="' + id + '" onclick="closeFindIt(this.dataset.id)">Cancel</button></div>';
+      + ' oninput="sugFindInput(this)" autocomplete="off"><div class="sug-picks sug-results" role="radiogroup" aria-label="Songs found" data-id="' + id + '">' + sugResultsHtml(sug.id) + '</div>'
+      + '<div><button type="button" class="btn quiet" data-id="' + id + '" onclick="closeFindIt(this.dataset.id)">Cancel</button></div>';
   } else {
-    html += '<div>' + '<button type="button" class="btn" data-id="' + id + '" onclick="openFindIt(this.dataset.id)">' + (chosen ? 'Not this one? Find it' : 'Find it') + '</button></div>';
+    html += '<div><button type="button" class="btn quiet" data-id="' + id + '" onclick="openFindIt(this.dataset.id)">' + (chosen && found.songs.length <= 1 ? 'Not this one? Find it' : 'Find it') + '</button></div>';
   }
   return html;
+}
+// One song to choose: a radio button, filled with the song blue when picked, like the Menu's choices
+function sugPickHtml(id, song, on) {
+  return '<label class="sug-pick"><input type="radio" name="sugpick-' + escapeText(id) + '" data-id="' + escapeText(id) + '" data-song="' + escapeText(song.id) + '"'
+    + (on ? ' checked' : '') + ' onchange="pickSuggested(this.dataset.id, this.dataset.song)">' + previewHtml(song) + '</label>';
 }
 // Find it: the church's songs whose title or first line has the words typed
 function sugResultsHtml(id) {
@@ -1374,8 +1399,7 @@ function sugResultsHtml(id) {
   const hits = churchSongs.filter(song => words.every(word => song.all.includes(word)))
     .sort((a, b) => (b.key.startsWith(want) - a.key.startsWith(want)) || a.title.localeCompare(b.title)).slice(0, 6);
   if (!hits.length) return '<div class="sug-note">Nothing matches. The song may need adding in yCanta first.</div>';
-  return hits.map(song => '<button type="button" class="btn sug-pick" data-id="' + escapeText(id) + '" data-song="' + escapeText(song.id)
-    + '" onclick="pickSuggested(this.dataset.id, this.dataset.song)">' + previewHtml(song) + '</button>').join('');
+  return hits.map(song => sugPickHtml(id, song, false)).join('');
 }
 async function openFindIt(id) {
   const sug = suggestionsHere.find(item => item.id === id);
@@ -2886,12 +2910,14 @@ function processKey(e){
     if (e.key === 'Escape') closeFindIt(e.target.dataset.id);
     return;
   }
+  // the arrows move between the song choices on the card, not the slides
+  if (e.target && e.target.closest && e.target.closest('#sugCard') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
   // A held key counts as one press (#51): holding an arrow or Space used to run on through the songs
   if (e.repeat && !isSearching() && MOVE_KEYS.has(e.key)) { e.preventDefault(); return; } 
   //console.log("key: '" + e.key +"'", "originalEvent.key: '" + e.originalEvent.key + "'", e);
   key = e.key;
   // Space or Enter on a box or button in the list or the help works it, and doesn't change the slide
-  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help')) {
+  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard')) {
     return;
   }
   if((key == '/' || key == 's') & !isSearching()) {
