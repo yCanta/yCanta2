@@ -5,8 +5,8 @@
 Three HTML entry points, all served as static files straight from the repo root:
 
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
-  export form, admin panel, help overlay host). Loads synchronous scripts in order at
-  ~line 712: `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` →
+  export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
+  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` →
   `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
@@ -64,7 +64,7 @@ Key global state (set in `db.js` unless noted): `window.db`, `window.remoteDb`,
 `lib.js` is the grab-bag: search (accent-folding across Latin/Arabic/Devanagari),
 icons, toasts, chords, songbook list rendering, the song filter, export form, YouTube
 player dock, misc utilities. Find sections via its `// ---- … (#NN) ----` comment
-markers. `db.js` is the data layer; **`dbChanges()` (~line 344) is the hub** — it
+markers. `db.js` is the data layer; **`dbChanges()` is the hub** — it
 receives every document change (local or synced) and dispatches by id prefix (see
 [Data model](Data-model.md)).
 

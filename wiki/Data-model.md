@@ -1,7 +1,7 @@
 # Data model
 
 Everything is a CouchDB/PouchDB document. Identity is the `_id` prefix; **`dbChanges()`
-in `db.js` (~line 344) is the change router** that dispatches on prefixes. When adding
+in `db.js` is the change router** that dispatches on prefixes. When adding
 a new document kind, say what the server will accept in `database/validate.js`, add a
 branch in `dbChanges()` if the UI should react, and a label in `backupItemKind()`.
 `canEdit()` only covers songs and songbooks. `categories` and `settings` are not
@@ -14,7 +14,7 @@ special-cased in `dbChanges()` today; a change to either just logs.
 | `s-<name or timestamp>` | Song | `title`, `content`: `[[{type}, [lineHTML, …]], …]` (chords are `<c>` tags in line HTML), `authors`: `[…]`, `scripture_ref`: `[…]`, `categories`: `[…]`, `key`, `copyright`, `cclis`, `introduction`, `chords` (`'chords'` or `''`), `yt` (count or `''`), optional `langs`: `['es', …]`, `added`/`addedBy`, `edited`/`editedBy` |
 | `sb-<name or timestamp>` | Songbook | `title`, `songrefs` (a song is `{id: 's-…', status, key: 'Am'}`, a section `{id: 'section', title}`, a reading `{id: 'reading', ref}`), `showStatus`, `showComments`, `added`/`addedBy`, `edited`/`editedBy`. `status` is `n` new, `a` approved, `r` rejected. The row's `key` is not the song's key: saving always writes `'Am'`, and loading ignores it and uses the song's own `key` (#163). A new song added from the editor also writes `comments: ['Hi']`, which nothing reads (#163). Built-ins `sb-allSongs` & `sb-favoriteSongs` are never saved; `sb-new-songbook` is transient |
 | `u-<username>` | User profile doc | profile/settings (`saveUserSettings`) |
-| `cfg-<item id><user id>` or `cfg-<item id><user id>:<name>` | Export setup (format) | per-user PDF format, named when saved as a format (`createExportCfg`, `saveExport`). The item id is the exported doc's `_id`; readings export as `s-reading`, so one saved format serves all Bible readings (`index.html` ~line 941) |
+| `cfg-<item id><user id>` or `cfg-<item id><user id>:<name>` | Export setup (format) | per-user PDF format, named when saved as a format (`createExportCfg`, `saveExport`). The item id is the exported doc's `_id`; readings export as `s-reading`, so one saved format serves all Bible readings (the reading branch of `hashchanged()` in `index.html`) |
 | `v-<time><rand>` | Version group | links the same song in other languages/lengths; `songs: { "<song id>": "<who added it>" }`; a song is in at most one group (issues #90/#117) |
 | `h-<doc id>\|<rev 6 digits>-<hash>` | Kept old version | history copy saved before replacing a song/songbook (#138). Upload-only: `SYNC_OPTIONS` selector in `db.js` excludes `^h-`; the "Old versions" window reads a doc's range from the server |
 | `c_<songbook>_<song>\|<when>` | Comment | per-comment doc (older legacy docs used `c_<songbook>_<song>` with a `comments` array); removed comments keep the doc with words cleared and `removed: {by, date}` |
@@ -44,7 +44,7 @@ CouchDB validation limits, and the `ycanta_live` database rules (`database/live-
 - Two-way live sync (`SYNC_OPTIONS` in `db.js`). When two edits collide, CouchDB keeps
   the losing one as a conflict revision (`GET /db/doc?conflicts=true`). There is no
   conflict screen: a save that hits one (`err.name === 'conflict'`, handled in `db.js`)
-  gets the message "someone else changed it… Reload and try again" (`lib.js` ~line 259). The restore dialog does say that the other copy
+  gets the message "someone else changed it… Reload and try again" (`reportDbError()` in `lib.js`). The restore dialog does say that the other copy
   is kept as a conflict. Refused saves stay on the local device only (#139).
 - Passwords/accounts: CouchDB 3 hides `_users` from regular users, so the app talks to
   the Apps Script helper (`accounts-backend/Code.gs`) via `postToHelper`. See

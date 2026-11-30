@@ -33,6 +33,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
+| `tests/chords.mjs` | Unit test, **no browser/CouchDB**: chords at the end of a line, through the PDF parser, `word_wrap`, the editor's save, and every song in `Public Domain.json` |
 | `tests/fab-fit.html` | Standalone visual harness for checking floating action button layout across screen widths |
 
 Backend-adjacent tests (need the same seeded CouchDB):
@@ -44,3 +45,22 @@ Backend-adjacent tests (need the same seeded CouchDB):
 - `accounts-backend/test-local.mjs` and `backups/test-local.mjs` — run their `.gs`
   code unchanged in Node via shims; backups writes to `backups/local-test-output/`
   (gitignored). Seed first: `node database/seed-local-church.mjs && node backups/test-local.mjs`.
+
+## The full run before a production push
+
+Run once, in this order. The order matters: the rule test leaves documents behind that make
+the app test time out, so reseed where shown.
+
+1. `COUCH_ADMIN_PASS=… node database/test-rule.mjs`
+2. `node database/test-live.mjs`
+3. `node database/seed-local-church.mjs`
+4. `node backups/test-local.mjs`
+5. `node database/seed-local-church.mjs`
+6. `node tests/app-local.mjs`
+7. `node database/seed-local-church.mjs`
+8. `node tests/ux-local.mjs`
+9. `node tests/live-local.mjs`
+10. `node tests/space-order.mjs` and `node tests/chords.mjs`
+
+Every step should end with 0 failed. A single failure that passes on a rerun is worth a
+note in the release message, not a silent retry.
