@@ -250,18 +250,20 @@ const Live = (() => {
   }
 
   // ---- Suggestions ----
-  async function suggest(shareCode, text, name) {
+  // song: the id of a song in the set, when it was suggested from the song itself (#167)
+  async function suggest(shareCode, text, name, song) {
     const id = 'sug:' + shareCode + ':' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
     const doc = { type: 'live-sug', text: String(text).trim().slice(0, 120), status: 'new', at: Date.now() };
     if (String(name || '').trim()) doc.name = String(name).trim().slice(0, 40);
+    if (song) doc.song = String(song);
     await request('PUT', encodeURIComponent(id), doc);
   }
-  // Yes or not now, once; false if someone answered first
-  async function answer(id, status) {
+  // Yes or not now, once; false if someone answered first. A yes says where the song goes: next, or at the end (#168)
+  async function answer(id, status, where) {
     const doc = await request('GET', encodeURIComponent(id));
     if (doc.status !== 'new') return false;
     try {
-      await request('PUT', encodeURIComponent(id), { ...doc, status, by: await whoAmI() });
+      await request('PUT', encodeURIComponent(id), { ...doc, status, by: await whoAmI(), ...(status === 'yes' && where === 'end' ? { where: 'end' } : {}) });
       return true;
     } catch (err) {
       if (err.status === 409 || err.status === 403) return false;
@@ -323,7 +325,9 @@ const Live = (() => {
     }
     const tellLeaders = () => onLeaders([...leaders.values()].sort((a, b) => a.name.localeCompare(b.name)));
     const tellSuggestions = () => onSuggestions([...suggestions.values()].sort((a, b) => a.at - b.at));
-    const sugFrom = doc => ({ id: doc._id, text: String(doc.text || ''), name: String(doc.name || ''), status: doc.status, by: doc.by || '', at: Number(doc.at) || 0 });
+    // song and where come from anyone's phone: only a song id and "end" are kept (#167, #168)
+    const sugFrom = doc => ({ id: doc._id, text: String(doc.text || ''), name: String(doc.name || ''), status: doc.status, by: doc.by || '', at: Number(doc.at) || 0,
+      song: typeof doc.song === 'string' && /^s-[^\s/]{1,120}$/.test(doc.song) ? doc.song : '', where: doc.where === 'end' ? 'end' : 'next' });
     const range = keyRange;
 
     async function readAll() {

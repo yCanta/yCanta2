@@ -890,7 +890,7 @@
         color: inherit;
       }
       /* Suggested songs (#51): the form a follower sends one with, and the card leaders answer on */
-      #suggestBox input {
+      #suggestBox input, #sugCard input {
         font: inherit;
         width: 100%;
         margin: 0 0 .75rem;
@@ -915,6 +915,8 @@
         color: var(--light-text-color);
         box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
         font-size: .85rem;
+        max-height: calc(100vh - 1.5rem); /* a long list of suggestions scrolls */
+        overflow-y: auto;
       }
       #sugCard .sug {
         padding: .3rem 0;
@@ -929,6 +931,47 @@
       #sugCard .btn {
         margin: .25rem .4rem 0 0;
         font-size: .8rem;
+      }
+      /* the song a suggestion adds: its title, and its first line under it (#167, #168) */
+      .sug-title {
+        display: block;
+        color: var(--text-color);
+      }
+      .sug-line {
+        display: block;
+        font-size: .8em;
+        font-weight: normal;
+        color: var(--light-text-color);
+      }
+      #sugCard .sug-adds, #suggestBox .sug-adds {
+        margin: .3rem 0 .2rem;
+      }
+      #suggestBox .sug-adds {
+        margin-bottom: .75rem;
+        font-weight: bold;
+      }
+      #sugCard .sug-done {
+        color: var(--text-color);
+        font-weight: bold;
+      }
+      #sugCard .sug-note {
+        margin-top: .2rem;
+      }
+      /* a choice of songs: one per row, the picked one outlined */
+      #sugCard .sug-pick {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border-radius: .75rem;
+      }
+      #sugCard .sug-pick[aria-pressed="true"] {
+        box-shadow: 0 0 0 2px var(--pick-color);
+      }
+      #sugCard input {
+        margin: .35rem 0 .1rem;
+      }
+      #sugPicked[hidden], #sugText[hidden], #sugOtherRow[hidden] {
+        display: none;
       }
       #sugCard[hidden], #suggestBox[hidden] {
         display: none;
