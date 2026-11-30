@@ -71,7 +71,7 @@ Amazing grace, how sweet the sound</pre>
     ['Anywhere', `<p><kbd>?</kbd> opens this Help. <kbd>Esc</kbd> closes it.</p>`],
     ['In a list', `<p><kbd>↓</kbd> from the search box goes to the first result; <kbd>↑</kbd> <kbd>↓</kbd> move;
       <kbd>Home</kbd> <kbd>End</kbd> go to the ends; <kbd>Enter</kbd> opens; <kbd>Esc</kbd> goes back to the search box.</p>`],
-    ['Presenting', `<p><kbd>Space</kbd> the part people sing next · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
+    ['Presenting', `<p><kbd>Space</kbd> the part people sing next; when the song is finished, start it again · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
       <kbd>PgDn</kbd> <kbd>PgUp</kbd> next or previous song · <kbd>1</kbd>–<kbd>9</kbd> that verse · <kbd>c</kbd> the
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
       <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> black background ·
