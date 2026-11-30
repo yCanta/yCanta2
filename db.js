@@ -341,6 +341,15 @@ async function updatePresentation(change) {
   }
 }
 
+// Synced changes often come in a burst (coming back online can bring dozens). Redrawing All Songs reads and
+// lists every song, and the recent songs list read every song too, so each waits until the burst is over and
+// runs once, instead of once per song (#170).
+const afterQuiet = (fn, ms) => { let timer; return () => { clearTimeout(timer); timer = setTimeout(fn, ms); }; };
+const recentSongsSoon = afterQuiet(() => loadRecentSongs(), 600);
+const allSongsSoon = afterQuiet(() => {
+  if (window.songbook?._id === 'sb-allSongs') loadSongbook('sb-allSongs', true).catch(() => {}); // a failure is already reported
+}, 400);
+
 function dbChanges() {
   window.changeHandler = db.changes({
     since: 'now',
@@ -365,7 +374,7 @@ function dbChanges() {
       console.log('deleted: ' + id);
       const isOpen = id !== window.deletingId && location.hash.replace('#', '').split('&').some(part => part.split('?')[0] === id);
       if (id.startsWith('s-')) {
-        loadRecentSongs();
+        recentSongsSoon();
         window.songbook_list?.remove('song-id', id);
         window.songbook_edit_togglesongs_list?.remove('song-id', id);
         if (isOpen) { // someone deleted the song we're looking at (or editing): show it deleted, with Restore (#69)
@@ -391,7 +400,7 @@ function dbChanges() {
 
     // Song changes
     if (change.doc._id.startsWith('s-')) {
-      loadRecentSongs();
+      recentSongsSoon();
       
       // If currently viewing this song
       const isCurrentSong = window.song?._id === change.doc._id &&
@@ -440,7 +449,9 @@ function dbChanges() {
       // Not while the book is being edited, which would throw the edits away.
       const holdsSong = window.songbook?.songrefs?.some(ref => ref.id === change.doc._id);
       const listShowsSong = window.songbook_list?.get('song-id', change.doc._id).length;
-      if (window.songbook?._id === 'sb-allSongs' || (holdsSong && !listShowsSong && !window.songbookEditing)) {
+      if (window.songbook?._id === 'sb-allSongs') {
+        allSongsSoon(); // once the burst is over (its row above is already up to date)
+      } else if (holdsSong && !listShowsSong && !window.songbookEditing) {
         loadSongbook(window.songbook._id, true).catch(() => {}); // a failure is already reported
       } else if (songFilterOn('book') && !window.songbookEditing) {
         applySongFilter('book'); // the changed song may not match the filter now (#84)
@@ -1103,17 +1114,15 @@ function loadUsersObject() {
 }
 
 function loadRecentSongs(days = 1000, number = 15) {
-  db.changes({
+  // Only the songs (a read of the change feed went through every old version and comment too, #170).
+  // Deleted songs aren't in it, though they keep their title and edit date now (#138).
+  const since = new Date().getTime() - days * 24 * 60 * 60 * 1000;
+  db.allDocs({
     include_docs: true,
     startkey: 's-',
     endkey: 's-\ufff0',
-    since: 0,
-    filter: function(doc) {
-      // A deleted song keeps its title and edit date now (#138), so leave it out by name
-      if (doc._deleted || !doc._id.startsWith('s-')) return false; // and kept old versions (h-s-...)
-      return (doc.edited > (new Date().getTime() - days * 24 * 60 * 60 * 1000)) * !doc._id.includes('sb');
-    }
   }).then(function(result) {
+    result = { results: result.rows.filter(row => row.doc && !row.doc._deleted && row.doc.edited > since && !row.id.includes('sb')) };
     // Sort by edit date (newest first)
     result.results.sort((a, b) => {
       if (!a.doc || !b.doc) return 0;
