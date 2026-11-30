@@ -3015,6 +3015,9 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
 
       // Compile song references
       const songItems = songbook_html.querySelectorAll('.list li');
+      // A song row's own key (#65, tabled) is kept if it has one. Saves used to write 'Am' on every row as a
+      // placeholder (#163): nothing reads it, so that one is dropped.
+      const rowKeys = new Map((songbook.songrefs || []).filter(ref => ref && ref.id && ref.key && ref.key !== 'Am').map(ref => [ref.id, ref.key]));
       songbook.songrefs = [];
 
       songItems.forEach(item => {
@@ -3029,11 +3032,9 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
           const ref = item.querySelector('a')?.textContent.trim();
           if (ref && ref !== 'New Reading') songbook.songrefs.push({ id: songId, ref });
         } else {
-          songbook.songrefs.push({
-            id: songId,
-            status: item.dataset.songStatus || 'n',
-            key: 'Am'
-          });
+          const row = { id: songId, status: item.dataset.songStatus || 'n' };
+          if (rowKeys.has(songId)) row.key = rowKeys.get(songId);
+          songbook.songrefs.push(row);
         }
       });
 
@@ -3049,8 +3050,7 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
           } else {
             songbook.songrefs.push({
               id: ref.getAttribute('ref'),
-              status: ref.getAttribute('status') || 'n',
-              key: 'Am'
+              status: ref.getAttribute('status') || 'n'
             });
             if (ref.getAttribute('status') !== 'n') {
               songbook.showStatus = true;
@@ -3471,14 +3471,7 @@ function addSongToSongbook(song_id, songbook_id=window.songbook._id) {
   else {
     // Never throws: the song itself is saved by now, so a failure here is only reported
     return db.get(songbook_id).then(function(songbook){
-      songbook.songrefs.push({
-        "id": song_id,
-        "status":"n",
-        "key":"Am",
-        "comments":[
-          "Hi"
-        ]
-      });
+      songbook.songrefs.push({ id: song_id, status: 'n' }); // no placeholder key or comment (#163)
       return saveWithHistory(songbook).then(function(result) {
         console.log('Successfully added song to '+songbook.title+'!');
       });
