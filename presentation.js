@@ -268,7 +268,6 @@ function updateSongbook(json) {
   if (inPresentation() && !isSearching()) showChunk();
 }
 
-function myEscape(text) { return text.replace('<', '&lt;').replace('>', '&gt;'); }
 function escapeText(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -3290,7 +3289,6 @@ function setBackground(value) {
   secondary_windows.filter(win => !win.closed).forEach(pictureMirror); // the mirrors set to Same as main
   if (sharing) publishLive(); // phones following show its drawing too
 }
-function setArt(name) { setBackground(name); } // the older name, for anything still calling it
 // The panel's Backgrounds section: which pictures are in use
 function renderPictures() {
   PICTURES.forEach(which => {

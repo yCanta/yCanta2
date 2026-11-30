@@ -1926,22 +1926,17 @@ async function reportDenied(event) {
 }
 
 // Your own password, from the profile. Server admins live in the server's settings, so theirs is
-// replaced through a short-lived helper admin; everyone else changes the password on their account.
+// replaced in place: an admin may rewrite their own entry, and the server takes the new password at once.
+// (This used to go through a second "helper" admin with a fixed password, which stayed on the server for
+// good if any step failed. #170) Everyone else changes the password on their account.
 async function changeAdminPassword(username) {
   await changeOwnPassword(username, async password => {
-    const tempAdminName = username + '-temp3';
-    const ajaxOpts = { ajax: { headers: { Authorization: null } } };
-    await remoteDb.signUpAdmin(tempAdminName, 'brucewayne');
-    // Ensure temp admin login is successful BEFORE logging out the current user
-    ajaxOpts.ajax.headers.Authorization = getBasicAuthHeader(tempAdminName, 'brucewayne');
-    await remoteDb.logOut();
-    await remoteDb.logIn(tempAdminName, 'brucewayne', ajaxOpts);
-    await remoteDb.deleteAdmin(username);
-    await remoteDb.signUpAdmin(username, password);
-    await remoteDb.logOut();
-    ajaxOpts.ajax.headers.Authorization = getBasicAuthHeader(username, password); // original username, new password
-    await remoteDb.logIn(username, password, ajaxOpts);
-    await remoteDb.deleteAdmin(tempAdminName);
+    await remoteDb.signUpAdmin(username, password); // the old sign-in stops working once this is saved
+    try { // changed already; the page reloads and signs in again next, so a slow sign-in here isn't a failure
+      await remoteDb.logOut();
+      const ajaxOpts = { ajax: { headers: { Authorization: getBasicAuthHeader(username, password) } } };
+      await remoteDb.logIn(username, password, ajaxOpts);
+    } catch (e) { console.warn('Signing in with the new password', e); }
   });
 }
 
@@ -3478,114 +3473,6 @@ function addSongToSongbook(song_id, songbook_id=window.songbook._id) {
     }).catch(function(err){
       reportDbError(err, 'add the new song to this songbook');
     });
-  }
-}
-
-async function loadRawDbObject(rawDbId, elementDrop, onclick) {
-  // Security check
-  if (rawDbId !== 'categories' && rawDbId !== window.user._id) {
-    showError("That isn't yours to edit.");
-    return;
-  }
-
-  try {
-    const jsonObject = await db.get(rawDbId);
-    const keys = Object.keys(jsonObject);
-    const element = document.getElementById(elementDrop.id || elementDrop);
-
-    if (!element) {
-      console.error('Target element not found');
-      return;
-    }
-
-    // Build HTML structure
-    let html = `
-      <div id="rawObRoot" data-id="${jsonObject._id}" data-rev="${jsonObject._rev}">
-        <h3>Editing: ${jsonObject._id}</h3>
-    `;
-
-    // Add fields for each key
-    keys.forEach(key => {
-      if (key !== '_id' && key !== '_rev') {
-        let content = jsonObject[key];
-        let contentType = typeof content;
-        
-        if (Array.isArray(content)) {
-          content = content.join('\n');
-          contentType = 'array';
-        }
-
-        html += `
-          <fieldset class="key" data-name="${key}">
-            <legend>${key}</legend>
-            <pre class="key_content toTextarea" data-content-type="${contentType}">${content}</pre>
-          </fieldset>
-        `;
-      }
-    });
-
-    // Add action buttons
-    html += `
-      </div>
-      <button class="btn primary" onclick="saveRawDbObject(document.getElementById('${element.id}'));">Save</button>
-      <button class="btn" onclick="${onclick}">Cancel</button>
-    `;
-
-    // Update DOM
-    element.innerHTML = html;
-
-    // Convert pre elements to editable textareas using toTextarea.js
-    const chunks = Array.from(element.querySelectorAll('.toTextarea'));
-    convertChunksToEditable(chunks);
-
-  } catch (err) {
-    reportDbError(err, 'open it for editing');
-  }
-}
-async function saveRawDbObject(element) {
-  try {
-    const rootElement = element.querySelector('#rawObRoot');
-    if (!rootElement) {
-      throw new Error('Invalid element structure');
-    }
-
-    // Security check
-    const dbId = rootElement.dataset.id;
-    if (dbId !== 'categories' && dbId !== window.user._id) {
-      showError("That isn't yours to edit.");
-      return;
-    }
-
-    // Build the object to save
-    const jsonObject = {
-      _id: dbId,
-      _rev: rootElement.dataset.rev
-    };
-
-    // Process each key field
-    const keyElements = element.querySelectorAll('.key');
-    keyElements.forEach(keyElement => {
-      const keyName = keyElement.dataset.name;
-      const contentElement = keyElement.querySelector('.key_content');
-      const contentType = contentElement.dataset.contentType;
-      
-      let content = contentElement.textContent;
-      if (contentType === 'array') {
-        content = content.split('\n').filter(line => line.trim() !== '');
-      }
-
-      jsonObject[keyName] = content;
-    });
-
-    // Save to database
-    await db.put(jsonObject);
-    console.log('Successfully updated:', jsonObject._id);
-    
-    // Clear the container
-    element.innerHTML = '';
-
-  } catch (error) {
-    reportDbError(error, 'save it');
   }
 }
 

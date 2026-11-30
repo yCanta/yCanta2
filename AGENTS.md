@@ -74,8 +74,8 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 
 ## Design rules
 
-- **Reuse the shared styles.** Raised things use `--btn-color` (surface), `--btn-edge`
-  (edge) and `--btn-shadow-var` (shadow); buttons use the `.btn` classes; folded sections
+- **Reuse the shared styles.** Raised things use `--btn-color` (surface) and `--btn-raised`
+  (shadow plus edge, built from `--btn-shadow-var` and `--btn-edge`); buttons use the `.btn` classes; folded sections
   use the export page's `.export-more` cards. Don't add a color, shadow, variable or class
   just for one component: look for the one that already does it, and ask if nothing fits.
 - **The name button** at the top right (initials, and "Hi," on the home page) is a

@@ -119,9 +119,6 @@ function songLangs(doc) {
   const saved = savedLangs(doc);
   return saved.length ? saved : scriptLangs(doc);
 }
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // $& means the whole matched string
-}
 // Escape user-entered text before putting it into innerHTML
 function escapeHtml(text) {
   return String(text ?? '')
@@ -1186,9 +1183,6 @@ function is_chord_line(line) {
   else {
     return false;
   }
-}
-function remove_chords(line){
-  return line.replace(/<([^>]+?)([^>]*?)>(.*?)<\/\1>/ig, "");
 }
 function expand_chord(line){
   var CHORD_SPACE_RATIO = 0.45;

@@ -16,6 +16,7 @@
   --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
   --btn-color: white; /* buttons: their own surface and edge, so they stand out in dark mode too */
   --btn-edge: transparent;
+  --btn-raised: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge); /* a raised button or bar: its shadow and edge (the theme blocks below set both) */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow, in --light-text-color */
 }
 :root.dark {
@@ -216,7 +217,7 @@ select {
   background-repeat: no-repeat;
   background-position: right .6rem center;
   background-size: .9em;
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   color: var(--text-color);
   cursor: pointer;
 }
@@ -250,22 +251,12 @@ button {
   border: none;
   text-align: left;
 }
-button.circle {
-  border-radius: 100%;
-  filter: brightness(1.6);
-  background-color: var(--edit-color);
-  width: 1.2em;
-  text-align: center;
-  margin-left: 0.5rem;
-  padding: 0;
-  font-weight: bold;
-}
 .loading {
   opacity: 0;
   transform: scale3d(.8, .8, .8);
 }
 .btn {
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   font-weight: bold;
   background-color: var(--btn-color);
   border-radius: 2rem;
@@ -441,21 +432,8 @@ html._admin .admin, html.churchAdmin .admin {display: revert;}
   gap: .75rem;
 }
 /* Admin's users list and Delete DB, folded shut behind their bars (the export page's folded cards, .export-more) */
-.people-fold .people-body,
-.backup-fold .people-body,
-.server-fold .people-body,
-.delete-db-fold .people-body {
+.people-body { /* what's inside each Admin fold */
   padding: .5rem 1rem;
-}
-.backup-fold[hidden],
-.server-fold[hidden] {
-  display: none;
-}
-.backup-fold .export-more-summary,
-.server-fold .export-more-summary,
-.delete-db-fold .export-more-summary { /* the note wraps to the card's width instead of stretching it */
-  width: 0;
-  min-width: 100%;
 }
 /* name | password | level | remove. The rows share the list's columns (subgrid), so the level menus
    line up in every row whichever buttons a row has. */
@@ -668,7 +646,7 @@ legend {
   border: none;
   border-radius: 2rem;
   background-color: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   color: var(--text-color);
   font: inherit;
   font-weight: bold;
@@ -2248,7 +2226,7 @@ li.sortable-drag > a {
   cursor: pointer;
   color: var(--text-color);
   background-color: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
 }
 #songbook_content.showStatus li[data-song-status="n"] > button.status-btn::before,
 #songbook_content.showStatus li:not([data-song-status="a"]):not([data-song-status="r"]) > button.status-btn::before { --ico: var(--i-tilde); }
@@ -2277,10 +2255,6 @@ li.sortable-drag > a {
 pre, .pre {
   font-family: monospace;
 }
-.edit-icon {
-  display: inline-block;
-  transform: rotateZ(90deg);
-}
 .tr {
   display: none;
 }
@@ -2297,12 +2271,6 @@ pre, .pre {
 }
 .icon-rotate {
   transform: rotateZ(45deg);
-}
-.icon-fl-right {
-  float: right;
-  width: 1.75em;
-  height: 1.75em;
-  text-align: center;
 }
 .active .float-menu-item{
   opacity: 1;
@@ -2351,7 +2319,7 @@ ul li {
   border: none;
   border-radius: 50%;
   background-color: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   color: var(--text-color);
   font-size: 1rem;
   line-height: 1;
@@ -2880,7 +2848,7 @@ body.present.songList #presentation {
   border-radius: 1rem;
   overflow: hidden;
   background: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
 }
 .split-pill button {
   padding: .2rem .7rem;
@@ -2963,7 +2931,7 @@ body.present.songList #presentation {
   border-radius: 1rem;
   white-space: nowrap;
   background: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
 }
 .seg button[aria-pressed="true"] {
   background: var(--song-color);
@@ -3055,13 +3023,16 @@ input.seg-field {
 .export-more {
   margin-bottom: .75rem;
 }
+.export-more[hidden] {
+  display: none;
+}
 .export-more > summary {
   cursor: pointer;
   list-style: none;
   padding: .6rem 1rem;
   border-radius: 1rem;
   background: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
 }
 .export-more > summary::-webkit-details-marker {
   display: none;
@@ -3097,6 +3068,8 @@ input.seg-field {
   display: block;
   color: var(--light-text-color);
   margin-top: .15rem;
+  width: 0; /* the note wraps to the card's width instead of stretching it */
+  min-width: 100%;
 }
 .page-icon { /* Page & printing's drawing of the page */
   vertical-align: middle;
@@ -3180,17 +3153,6 @@ input[type="number"] {
 body:not(.song) .show_for_songs { /* and what's only for exporting one song */
   display: none;
 }
-#raw_edit {
-  background-color: #EEE;
-  border-radius: 1rem;
-  padding-left: 2rem;
-  padding-right: 2rem;
-  padding-top: 0.001rem;
-}
-#raw_edit .key_content {
-  padding: 0.5rem;
-}
-
 
 /* The export's Save and Share buttons, in two groups (#131) */
 .export-actions {
@@ -3359,7 +3321,7 @@ body:not(.song) .show_for_songs { /* and what's only for exporting one song */
 .version-menu button:hover,
 .lang-suggest button.active {
   background-color: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
 }
 .account-menu button:focus-visible,
 .lang-suggest button:focus-visible,
@@ -4089,7 +4051,7 @@ only screen and (max-height: 31.25rem) {
   font-size: .85rem;
   color: var(--text-color);
   background-color: var(--btn-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   cursor: pointer;
 }
 .filter-btn svg {
@@ -4299,7 +4261,7 @@ only screen and (max-height: 31.25rem) {
   font-size: .9rem;
   background: var(--btn-color);
   color: var(--text-color);
-  box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+  box-shadow: var(--btn-raised);
   cursor: pointer;
 }
 #helpOverlay .help-tab[aria-current="true"] {
@@ -4567,47 +4529,6 @@ only screen and (max-height: 31.25rem) {
 }
 
 #tooltip:after {
-  width: 0;
-  height: 0;
-  border-left: 10px solid transparent;
-  border-right: 10px solid transparent;
-  border-top: 10px solid var(--export-color);
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: -10px;
-  margin-left: -10px;
-}
-
-#tooltip.top:after {
-  border-top-color: transparent;
-  border-bottom: 10px solid var(--export-color);
-  top: -20px;
-  bottom: auto;
-}
-
-#tooltip.left:after {
-  left: 10px;
-  margin: 0;
-}
-
-#tooltip.right:after {
-  right: 10px;
-  left: auto;
-  margin: 0;
-}
-#tooltip {
-  text-align: center;
-  font-style: italic;
-  background: var(--export-color);
-  position: absolute;
-  z-index: 100;
-  padding: 15px;
-  border-radius: 2rem;
-  box-shadow: var(--box-shadow-var);
-}
- 
-#tooltip:after { /* triangle decoration */
   width: 0;
   height: 0;
   border-left: 10px solid transparent;
