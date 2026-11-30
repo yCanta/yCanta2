@@ -1200,6 +1200,7 @@ function initializeSongbooksList(){
           { name: 'link', attr: 'href'},
           'name'
         ],
+        searchColumns: ['name', 'songbook-title'], // not its id, revision code or favorite flag (#170)
         item: 'songbook-item-template'
       };
       var values = [{'songbook-id': 'sb-allSongs',

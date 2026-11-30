@@ -2412,6 +2412,9 @@ function buildSongbookList(songs, target_class='songbook_content',
       { name: 'link', attr: 'href'},
       'name'
     ],
+    // Search the title and the words only. Left out, List.js searched every value: the revision code (typing
+    // a number found songs with it in theirs), the status letter, the filter's facts as "[object Object]" (#170)
+    searchColumns: ['name', 'song-search'],
     item: template
   };
 
