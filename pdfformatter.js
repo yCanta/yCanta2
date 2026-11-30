@@ -435,10 +435,6 @@ function register_page_layout(name, klass) {
   page_layouts[name] = klass;
 }
 
-function get_page_layouts() {
-  return page_layouts.keys();
-}
-
 class PageLayoutSimple {
   constructor(options) {
     this.cfg = options;

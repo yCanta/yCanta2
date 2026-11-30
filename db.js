@@ -341,6 +341,15 @@ async function updatePresentation(change) {
   }
 }
 
+// Synced changes often come in a burst (coming back online can bring dozens). Redrawing All Songs reads and
+// lists every song, and the recent songs list read every song too, so each waits until the burst is over and
+// runs once, instead of once per song (#170).
+const afterQuiet = (fn, ms) => { let timer; return () => { clearTimeout(timer); timer = setTimeout(fn, ms); }; };
+const recentSongsSoon = afterQuiet(() => loadRecentSongs(), 600);
+const allSongsSoon = afterQuiet(() => {
+  if (window.songbook?._id === 'sb-allSongs') loadSongbook('sb-allSongs', true).catch(() => {}); // a failure is already reported
+}, 400);
+
 function dbChanges() {
   window.changeHandler = db.changes({
     since: 'now',
@@ -365,7 +374,7 @@ function dbChanges() {
       console.log('deleted: ' + id);
       const isOpen = id !== window.deletingId && location.hash.replace('#', '').split('&').some(part => part.split('?')[0] === id);
       if (id.startsWith('s-')) {
-        loadRecentSongs();
+        recentSongsSoon();
         window.songbook_list?.remove('song-id', id);
         window.songbook_edit_togglesongs_list?.remove('song-id', id);
         if (isOpen) { // someone deleted the song we're looking at (or editing): show it deleted, with Restore (#69)
@@ -391,7 +400,7 @@ function dbChanges() {
 
     // Song changes
     if (change.doc._id.startsWith('s-')) {
-      loadRecentSongs();
+      recentSongsSoon();
       
       // If currently viewing this song
       const isCurrentSong = window.song?._id === change.doc._id &&
@@ -440,7 +449,9 @@ function dbChanges() {
       // Not while the book is being edited, which would throw the edits away.
       const holdsSong = window.songbook?.songrefs?.some(ref => ref.id === change.doc._id);
       const listShowsSong = window.songbook_list?.get('song-id', change.doc._id).length;
-      if (window.songbook?._id === 'sb-allSongs' || (holdsSong && !listShowsSong && !window.songbookEditing)) {
+      if (window.songbook?._id === 'sb-allSongs') {
+        allSongsSoon(); // once the burst is over (its row above is already up to date)
+      } else if (holdsSong && !listShowsSong && !window.songbookEditing) {
         loadSongbook(window.songbook._id, true).catch(() => {}); // a failure is already reported
       } else if (songFilterOn('book') && !window.songbookEditing) {
         applySongFilter('book'); // the changed song may not match the filter now (#84)
@@ -1103,17 +1114,15 @@ function loadUsersObject() {
 }
 
 function loadRecentSongs(days = 1000, number = 15) {
-  db.changes({
+  // Only the songs (a read of the change feed went through every old version and comment too, #170).
+  // Deleted songs aren't in it, though they keep their title and edit date now (#138).
+  const since = new Date().getTime() - days * 24 * 60 * 60 * 1000;
+  db.allDocs({
     include_docs: true,
     startkey: 's-',
     endkey: 's-\ufff0',
-    since: 0,
-    filter: function(doc) {
-      // A deleted song keeps its title and edit date now (#138), so leave it out by name
-      if (doc._deleted || !doc._id.startsWith('s-')) return false; // and kept old versions (h-s-...)
-      return (doc.edited > (new Date().getTime() - days * 24 * 60 * 60 * 1000)) * !doc._id.includes('sb');
-    }
   }).then(function(result) {
+    result = { results: result.rows.filter(row => row.doc && !row.doc._deleted && row.doc.edited > since && !row.id.includes('sb')) };
     // Sort by edit date (newest first)
     result.results.sort((a, b) => {
       if (!a.doc || !b.doc) return 0;
@@ -1191,6 +1200,7 @@ function initializeSongbooksList(){
           { name: 'link', attr: 'href'},
           'name'
         ],
+        searchColumns: ['name', 'songbook-title'], // not its id, revision code or favorite flag (#170)
         item: 'songbook-item-template'
       };
       var values = [{'songbook-id': 'sb-allSongs',
@@ -1926,22 +1936,17 @@ async function reportDenied(event) {
 }
 
 // Your own password, from the profile. Server admins live in the server's settings, so theirs is
-// replaced through a short-lived helper admin; everyone else changes the password on their account.
+// replaced in place: an admin may rewrite their own entry, and the server takes the new password at once.
+// (This used to go through a second "helper" admin with a fixed password, which stayed on the server for
+// good if any step failed. #170) Everyone else changes the password on their account.
 async function changeAdminPassword(username) {
   await changeOwnPassword(username, async password => {
-    const tempAdminName = username + '-temp3';
-    const ajaxOpts = { ajax: { headers: { Authorization: null } } };
-    await remoteDb.signUpAdmin(tempAdminName, 'brucewayne');
-    // Ensure temp admin login is successful BEFORE logging out the current user
-    ajaxOpts.ajax.headers.Authorization = getBasicAuthHeader(tempAdminName, 'brucewayne');
-    await remoteDb.logOut();
-    await remoteDb.logIn(tempAdminName, 'brucewayne', ajaxOpts);
-    await remoteDb.deleteAdmin(username);
-    await remoteDb.signUpAdmin(username, password);
-    await remoteDb.logOut();
-    ajaxOpts.ajax.headers.Authorization = getBasicAuthHeader(username, password); // original username, new password
-    await remoteDb.logIn(username, password, ajaxOpts);
-    await remoteDb.deleteAdmin(tempAdminName);
+    await remoteDb.signUpAdmin(username, password); // the old sign-in stops working once this is saved
+    try { // changed already; the page reloads and signs in again next, so a slow sign-in here isn't a failure
+      await remoteDb.logOut();
+      const ajaxOpts = { ajax: { headers: { Authorization: getBasicAuthHeader(username, password) } } };
+      await remoteDb.logIn(username, password, ajaxOpts);
+    } catch (e) { console.warn('Signing in with the new password', e); }
   });
 }
 
@@ -3478,114 +3483,6 @@ function addSongToSongbook(song_id, songbook_id=window.songbook._id) {
     }).catch(function(err){
       reportDbError(err, 'add the new song to this songbook');
     });
-  }
-}
-
-async function loadRawDbObject(rawDbId, elementDrop, onclick) {
-  // Security check
-  if (rawDbId !== 'categories' && rawDbId !== window.user._id) {
-    showError("That isn't yours to edit.");
-    return;
-  }
-
-  try {
-    const jsonObject = await db.get(rawDbId);
-    const keys = Object.keys(jsonObject);
-    const element = document.getElementById(elementDrop.id || elementDrop);
-
-    if (!element) {
-      console.error('Target element not found');
-      return;
-    }
-
-    // Build HTML structure
-    let html = `
-      <div id="rawObRoot" data-id="${jsonObject._id}" data-rev="${jsonObject._rev}">
-        <h3>Editing: ${jsonObject._id}</h3>
-    `;
-
-    // Add fields for each key
-    keys.forEach(key => {
-      if (key !== '_id' && key !== '_rev') {
-        let content = jsonObject[key];
-        let contentType = typeof content;
-        
-        if (Array.isArray(content)) {
-          content = content.join('\n');
-          contentType = 'array';
-        }
-
-        html += `
-          <fieldset class="key" data-name="${key}">
-            <legend>${key}</legend>
-            <pre class="key_content toTextarea" data-content-type="${contentType}">${content}</pre>
-          </fieldset>
-        `;
-      }
-    });
-
-    // Add action buttons
-    html += `
-      </div>
-      <button class="btn primary" onclick="saveRawDbObject(document.getElementById('${element.id}'));">Save</button>
-      <button class="btn" onclick="${onclick}">Cancel</button>
-    `;
-
-    // Update DOM
-    element.innerHTML = html;
-
-    // Convert pre elements to editable textareas using toTextarea.js
-    const chunks = Array.from(element.querySelectorAll('.toTextarea'));
-    convertChunksToEditable(chunks);
-
-  } catch (err) {
-    reportDbError(err, 'open it for editing');
-  }
-}
-async function saveRawDbObject(element) {
-  try {
-    const rootElement = element.querySelector('#rawObRoot');
-    if (!rootElement) {
-      throw new Error('Invalid element structure');
-    }
-
-    // Security check
-    const dbId = rootElement.dataset.id;
-    if (dbId !== 'categories' && dbId !== window.user._id) {
-      showError("That isn't yours to edit.");
-      return;
-    }
-
-    // Build the object to save
-    const jsonObject = {
-      _id: dbId,
-      _rev: rootElement.dataset.rev
-    };
-
-    // Process each key field
-    const keyElements = element.querySelectorAll('.key');
-    keyElements.forEach(keyElement => {
-      const keyName = keyElement.dataset.name;
-      const contentElement = keyElement.querySelector('.key_content');
-      const contentType = contentElement.dataset.contentType;
-      
-      let content = contentElement.textContent;
-      if (contentType === 'array') {
-        content = content.split('\n').filter(line => line.trim() !== '');
-      }
-
-      jsonObject[keyName] = content;
-    });
-
-    // Save to database
-    await db.put(jsonObject);
-    console.log('Successfully updated:', jsonObject._id);
-    
-    // Clear the container
-    element.innerHTML = '';
-
-  } catch (error) {
-    reportDbError(error, 'save it');
   }
 }
 

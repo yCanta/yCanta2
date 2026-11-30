@@ -119,9 +119,6 @@ function songLangs(doc) {
   const saved = savedLangs(doc);
   return saved.length ? saved : scriptLangs(doc);
 }
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // $& means the whole matched string
-}
 // Escape user-entered text before putting it into innerHTML
 function escapeHtml(text) {
   return String(text ?? '')
@@ -1187,9 +1184,6 @@ function is_chord_line(line) {
     return false;
   }
 }
-function remove_chords(line){
-  return line.replace(/<([^>]+?)([^>]*?)>(.*?)<\/\1>/ig, "");
-}
 function expand_chord(line){
   var CHORD_SPACE_RATIO = 0.45;
   var tmp = document.createElement('line');
@@ -1295,15 +1289,23 @@ function updateAllLinks(whatChanged = 'all') {
     document.querySelectorAll(selector).forEach(el => el.setAttribute('href', href)); // attribute, like jQuery .attr: buttons need it for CSS too
   }
 
-  // Helper function to toggle highlighting. A list's rows that its search or filter hides are taken out of
-  // the page (List.js), so they're reached through the lists too; else one hidden while another song was
-  // picked comes back still highlighted (#154).
-  const listRows = [window.songbooks_list, window.songbook_list, window.songbook_edit_togglesongs_list]
-    .flatMap(list => list?.items || []).map(item => item.elm).filter(el => el && !el.isConnected);
-  function toggleHighlight(selector, className, condition) {
-    [...document.querySelectorAll(selector), ...listRows.filter(el => el.matches(selector))].forEach(el =>
-      el.classList.toggle(className, condition(el))
-    );
+  // Highlighting. A list's rows that its search or filter hides are taken out of the page (List.js), so the
+  // ones to light are also found through the lists, and the ones lit last time are remembered; else one hidden
+  // while another song was picked comes back still highlighted (#154). This used to check every hidden row
+  // against each selector, several times per page move (#170).
+  const listsOf = { song: [window.songbook_list, window.songbook_edit_togglesongs_list], songbook: [window.songbooks_list] };
+  function highlight(kind, id, onlyIf = () => true) {
+    const className = kind + '-highlight';
+    const lit = new Set();
+    if (id !== undefined) {
+      document.querySelectorAll(`[data-${kind}-id='${id}']`).forEach(el => lit.add(el));
+      listsOf[kind].forEach(list => list?.get(kind + '-id', id).forEach(item => item.elm && lit.add(item.elm)));
+      lit.forEach(el => { if (!onlyIf(el)) lit.delete(el); });
+    }
+    const before = [...(litBefore[kind] || []), ...document.querySelectorAll('.' + className)];
+    before.forEach(el => { if (!lit.has(el)) el.classList.remove(className); });
+    lit.forEach(el => el.classList.add(className));
+    litBefore[kind] = lit;
   }
 
   // Update all links
@@ -1322,16 +1324,16 @@ function updateAllLinks(whatChanged = 'all') {
     document.querySelector('#song .title_link')?.removeAttribute('href');
   }
 
-  // Update highlights
-  toggleHighlight('.song-highlight', 'song-highlight', () => false);
-  toggleHighlight(`[data-song-id='${song_id}']`, 'song-highlight', () => !location.hash.includes('&r-'));
-  if (location.hash.includes('&r-')) { // a reading open instead (#157)
+  // Update highlights: the open song, or the open reading instead (#157), and the open songbook
+  if (location.hash.includes('&r-')) {
     const open = decodeURIComponent(location.hash);
-    toggleHighlight(`[data-song-id='reading']`, 'song-highlight', el => decodeURIComponent(el.querySelector('a')?.getAttribute('href') || '') === open);
+    highlight('song', 'reading', el => decodeURIComponent(el.querySelector('a')?.getAttribute('href') || '') === open);
+  } else {
+    highlight('song', song_id);
   }
-  toggleHighlight('.songbook-highlight', 'songbook-highlight', () => false);
-  toggleHighlight(`[data-songbook-id='${songbook_id}']`, 'songbook-highlight', () => true);
+  highlight('songbook', songbook_id);
 }
+const litBefore = {}; // updateAllLinks: the rows it highlighted last time, by kind ('song', 'songbook')
 
 function formatSbID(songbook_id) {
   return songbook_id + (window.songbookEditing ? '?edit' : '');
@@ -2410,6 +2412,9 @@ function buildSongbookList(songs, target_class='songbook_content',
       { name: 'link', attr: 'href'},
       'name'
     ],
+    // Search the title and the words only. Left out, List.js searched every value: the revision code (typing
+    // a number found songs with it in theirs), the status letter, the filter's facts as "[object Object]" (#170)
+    searchColumns: ['name', 'song-search'],
     item: template
   };
 
@@ -2436,7 +2441,10 @@ function buildSongbookList(songs, target_class='songbook_content',
     }
     applySongFilter('book');
     const searchInput = document.querySelector('#songbook_content .search');
-    searchInput.dispatchEvent(new KeyboardEvent('keyup')); // the search box's words, on the new songs
+    // The search box's words, on the new songs. With none, searching would only draw the whole list again
+    // (#170); its count and the open song's marks still need doing, which is what a search's end runs.
+    if (searchInput.value || window.songbook_list.searched) searchInput.dispatchEvent(new KeyboardEvent('keyup'));
+    else window.songbook_list.trigger('searchComplete');
   } else {
     if (window.songbook_edit_togglesongs_list) {
       window.songbook_edit_togglesongs_list.clear();
@@ -2458,8 +2466,9 @@ function buildSongbookList(songs, target_class='songbook_content',
     clearSongFilter('adder'); // a new editor starts with everything shown
     document.querySelector('#songbook_edit_togglesongs .search')?.dispatchEvent(new KeyboardEvent('keyup'));
   }
-  // A list rebuilt by a sync change has no hrefs or current-song highlight yet
-  if (window.songbook && window.song) updateAllLinks();
+  // "Add songs" rebuilt has no current-song highlight yet. (A book's own list gets it from setSongbookInfo,
+  // which loadSongbook always runs right after this, #170.)
+  if (edit && window.songbook && window.song) updateAllLinks();
 }
 
 // ---- The song filter (#84): a Filter button beside a song list's search box, its panel, and chips
@@ -2527,19 +2536,22 @@ function applySongFilter(name) {
         if (isBookExtra(v['song-id'])) return name === 'adder'; // "New Section" and "New Reading" stay; a book's sections and readings hide
         return songFilterPasses(f, v.facts);
       });
-    } else {
+    } else if (list.filtered) { // (with no filter on before or now, this would only draw the whole list again, #170)
       list.filter();
     }
     if (songFilterSorts(name)) {
       const key = item => isBookExtra(item.values()['song-id']) ? -Infinity : item.values().facts;
       const byTitle = (a, b) => (isBookExtra(a.values()['song-id']) ? -1 : isBookExtra(b.values()['song-id']) ? 1 : (a.values().name || '').localeCompare(b.values().name || ''));
-      list.sort('name', {
-        sortFunction: f.sort === 'title' ? byTitle : (a, b) => {
-          const ka = key(a), kb = key(b);
-          if (ka === -Infinity || kb === -Infinity) return ka === -Infinity ? -1 : 1;
-          return ((kb?.[f.sort] || 0) - (ka?.[f.sort] || 0)) || byTitle(a, b);
-        },
-      });
+      const sortFunction = f.sort === 'title' ? byTitle : (a, b) => {
+        const ka = key(a), kb = key(b);
+        if (ka === -Infinity || kb === -Infinity) return ka === -Infinity ? -1 : 1;
+        return ((kb?.[f.sort] || 0) - (ka?.[f.sort] || 0)) || byTitle(a, b);
+      };
+      // Already in order (All Songs comes by title): sorting would only draw the whole list again (#170).
+      // Not in "Add songs": its "New Section" and "New Reading" both sort first, so their order there is
+      // whatever the sort leaves, and skipping it swapped them.
+      const items = list.items;
+      if (name === 'adder' || !items.every((item, i) => i === 0 || sortFunction(items[i - 1], item) <= 0)) list.sort('name', { sortFunction });
     }
   }
   renderSongFilter(name);
