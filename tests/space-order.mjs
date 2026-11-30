@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../presentation.js', import.meta.url), 'utf8');
 const start = src.indexOf('const choralType');
 const end = src.indexOf('function spaceNext(');
-const { spaceTarget, chorusTarget } = new Function(src.slice(start, end) + '; return { spaceTarget, chorusTarget };')();
+const { spaceTarget, spaceDestination, chorusTarget } = new Function(src.slice(start, end) + '; return { spaceTarget, spaceDestination, chorusTarget };')();
 
 const N = { verse: 'V', chorus: 'C', 'pre-chorus': 'P', 'final chorus': 'F', bridge: 'B', ending: 'E', 'no label': 'N' };
 const R = Object.fromEntries(Object.entries(N).map(([k, v]) => [v, k]));
@@ -28,6 +28,8 @@ const check = (what, got, want) => {
 
 // Space, from the first part to the end of the song
 const spaces = {
+  'V': 'V1',
+  'C': 'C',
   'V C V V B F': 'V1 C V2 C V3 C B F',
   'V P C V V E': 'V1 P C V2 P C V3 P C E',
   'V V C V': 'V1 V2 C V3 C',
@@ -56,7 +58,17 @@ for (const [shape, want] of Object.entries(spaces)) {
     order.push(t);
   }
   check('Space ' + shape, order.map(i => name(s.types, i)).join(' '), want);
+  check('Wrap ' + shape, spaceDestination(s), 0);
 }
+
+check('Destination V C V', spaceDestination(song('V C V')), 1);
+
+// A finished song starts another pass; a finished Bible passage still goes on to the next item.
+const passage = song('V V');
+passage.passage = {};
+check('Passage next', spaceDestination(passage), 1);
+passage.chunk_index = 1;
+check('Passage destination', spaceDestination(passage), null);
 
 // c: the chorus that goes with the part, until every verse is sung; then the final chorus
 const cs = [

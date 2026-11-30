@@ -112,7 +112,7 @@ presentation_key_map = {
   '.'         : [ function() {if(! isSearching()) nextChunk();},
                   "Go to the next verse/chorus if a search is not in progress"    ],
   ' '         : [ function() {if(! isSearching()) spaceNext();},
-                  "Go to the part people sing next (verse, chorus, verse...) if a search is not in progress" ],
+                  "Go to the part people sing next; start the song again when it is finished" ],
 
   'PageDown'  : [ nextSong,           "Go to the next song"                       ],
 
@@ -763,7 +763,7 @@ function liveFields() {
   const lang = isFollower() ? (liveNow && typeof liveNow.secondLang === 'string' ? liveNow.secondLang : '') : secondLang;
   const version = lang ? (isFollower() ? versionIn(current_song, lang, liveNow && liveNow.second) : screenSecond(current_song)) : null;
   return {
-    index: window.songbook.song_index, id: current_song.id, part: current_song.chunk_index,
+    index: window.songbook.song_index, id: current_song.id, part: current_song.chunk_index, cycle: Number(current_song.cycle) || 0,
     title: plainText(current_song.doc.title), partName: partName(current_song, current_song.chunk_index),
     secondLang: lang, second: version ? version.id : '',
   };
@@ -1036,8 +1036,21 @@ function goLive() {
   if (liveNow && songs && songs.length) {
     const index = songs[liveNow.index] && songs[liveNow.index].id === liveNow.id ? liveNow.index : songs.findIndex(song => song.id === liveNow.id);
     if (index !== -1) {
+      const previous = current_song, song = songs[index], cycle = Number(liveNow.cycle) || 0;
+      const sameSong = previous && previous.id === song.id;
+      const freshPass = !sameSong || (Number(previous.cycle) || 0) !== cycle;
       window.songbook.song_index = index;
-      current_song = songs[index];
+      current_song = song;
+      if (freshPass) {
+        current_song.sung = new Set();
+        current_song.sungOrder = [];
+        last_shown_song = current_song;
+      } else if (previous !== song) {
+        current_song.sung = previous.sung ? new Set(previous.sung) : new Set();
+        current_song.sungOrder = previous.sungOrder ? [...previous.sungOrder] : [];
+        last_shown_song = current_song;
+      }
+      current_song.cycle = cycle;
       current_song.chunk_index = Math.max(0, Math.min(Number(liveNow.part) || 0, current_song.doc.content.length - 1));
       liveMoving = true;
       try { showChunk('live'); } finally { liveMoving = false; }
@@ -1364,7 +1377,7 @@ function toggleHelp() {
       [['t'], 'Black background'], [['f'], 'White text'],
       [['h', '?'], 'This panel'], [['Esc'], 'Close this panel'],
     ] : [
-      [['Space'], 'The part people sing next: verse, chorus, verse…'],
+      [['Space'], 'The part people sing next; start the song again when it is finished'],
       [['→', '↓'], 'Next part, as written'],
       [['←', '↑'], 'Back a part'],
       [['PgDn', 'PgUp'], 'Next / previous song'],
@@ -1494,7 +1507,7 @@ function toggleMarker() {
 let part_slide_html = ''; // the part on screen, as one slide: what a mirror showing parts gets
 function wholeSongHtml(song = current_song) {
   if (!song || !song.doc) return '';
-  const target = song === current_song ? spaceTarget(song) : null;
+  const target = song === current_song ? spaceDestination(song) : null;
   let verse = 0;
   const parts = song.doc.content.map((chunk, i) => shownPart(song, i)); // each in this screen's words, a second language under it (#90)
   const first = parts.length ? parts[0].main.doc : song.doc;
@@ -1502,7 +1515,8 @@ function wholeSongHtml(song = current_song) {
     + '<author>' + first.authors.join(', ') + '</author>'
     + '<key>' + first.key + '</key>';
   song.doc.content.forEach((chunk, i) => {
-    const mark = i === song.chunk_index ? ' class="current"' : i === target ? ' class="space-next"' : '';
+    const classes = [i === song.chunk_index ? 'current' : '', i === target ? 'space-next' : ''].filter(Boolean).join(' ');
+    const mark = classes ? ' class="' + classes + '"' : '';
     html += '<chunk type="' + chunk[0].type + '"' + mark + ' data-part="' + i + '"' + (parts[i].main.lang ? ' lang="' + escapeText(parts[i].main.lang) + '"' : '') + '>';
     if (chunk[0].type === 'verse') html += '<span>' + (++verse) + ':</span>';
     html += linesHtml(parts[i].main.chunk) + secondHtml(parts[i].second, false); // right to left where it's Arabic (#90)
@@ -1533,13 +1547,13 @@ const grid_open = new Set(); // songs opened in the grid, besides the one on scr
 function gridHtml() {
   const songs = window.songbook.songs;
   const here = window.songbook.song_index;
-  const target = spaceTarget(current_song);
+  const target = spaceDestination(current_song);
   const nextSong = (here + 1) % songs.length;
   let html = '';
   songs.forEach((song, s) => {
     if (!song || !song.doc) return;
     const onScreen = s === here && !document.getElementById('pres_title');
-    // the next song opens on its own when Space goes there next, to show what comes
+    // a finished Bible passage opens the next song on its own, to show what comes
     const upNext = target === null && s === nextSong && !document.getElementById('pres_title');
     const open = onScreen || upNext || grid_open.has(s);
     html += '<div class="grid-song' + (onScreen ? ' on-screen' : '') + '">'
@@ -2099,7 +2113,7 @@ function showChunk(name) {
 
     var total = current_song.doc.content.length;
     let progress_text = ''
-    const space_target = spaceTarget(); // the part Space goes to gets a small marker (#51)
+    const space_target = spaceDestination(); // the part Space goes to gets a small marker (#51)
     for(let chunk_index = 0; chunk_index < total; chunk_index++) {
       progress_text += '<div class="'+current_song.doc.content[chunk_index][0].type.replace(/[^a-z]/g,'');
       if(chunk_index < current_song.chunk_index){
@@ -2114,7 +2128,7 @@ function showChunk(name) {
     }
     const progress = document.getElementById('progress');
     progress.innerHTML = progress_text;
-    progress.classList.toggle('space-next-song', space_target === null); // Space goes on to the next song
+    progress.classList.toggle('space-next-song', space_target === null); // a finished Bible passage goes on
 
     scaleText();
     trackSlide(); // what was presented (#158)
@@ -2135,11 +2149,16 @@ function showChunk(name) {
 }
 
 // ---- Space goes to the part people sing next (#51): verse, chorus, verse, chorus... The arrow keys still go
-// in the order the song is written. Each song keeps track of the parts sung since it came on screen, in order.
+// in the order the song is written. Each song keeps track of the parts sung in this pass, in order.
 let last_shown_song = null;
 function noteSung() {
   if (!current_song || !current_song.doc) return;
-  if (last_shown_song !== current_song) { current_song.sung = new Set(); current_song.sungOrder = []; last_shown_song = current_song; }
+  if (last_shown_song !== current_song) {
+    current_song.sung = new Set();
+    current_song.sungOrder = [];
+    current_song.cycle = 0;
+    last_shown_song = current_song;
+  }
   current_song.sung.add(current_song.chunk_index);
   current_song.sungOrder.push(current_song.chunk_index);
 }
@@ -2152,7 +2171,7 @@ function chorusFor(types, here) {
   if (chorus < 0) chorus = types.indexOf('chorus');
   return chorus > 0 && types[chorus - 1] === 'pre-chorus' ? chorus - 1 : chorus;
 }
-// The part Space goes to in this song, or null for the next song
+// The part Space goes to in this pass, or null when the pass is finished
 function spaceTarget(song = current_song) {
   if (!song || !song.doc || !Array.isArray(song.doc.content)) return null;
   const types = song.doc.content.map(chunk => chunk[0].type);
@@ -2203,12 +2222,34 @@ function chorusTarget(song = current_song) {
   const chorus = chorusFor(types, song.chunk_index);
   return chorus >= 0 ? chorus : finalChorus;
 }
+// Where Space goes next, including the first part when a song starts another pass. A finished Bible passage
+// still goes on to the next item.
+function spaceDestination(song = current_song) {
+  if (!song || !song.doc || !Array.isArray(song.doc.content)) return null;
+  const target = spaceTarget(song);
+  if (target !== null || song.passage || !song.doc.content.length) return target;
+  return 0;
+}
 function spaceNext() {
   if (!inPresentation() || !current_song || !current_song.doc) return;
   if (document.getElementById('pres_title')) return nextChunk(); // the "Presenting" screen: the first song
   const target = spaceTarget();
-  if (target === null) return nextSong();
+  if (target === null) {
+    if (current_song.passage || !current_song.doc.content.length) return nextSong();
+    return restartSong();
+  }
   current_song.chunk_index = target;
+  showChunk('space');
+}
+// Start the same song from the beginning with a fresh record of what has been sung. The cycle number tells
+// Live followers to clear their record too: the song id and first part alone look like an ordinary move back.
+function restartSong() {
+  if (!current_song || !current_song.doc || !current_song.doc.content.length) return;
+  current_song.chunk_index = 0;
+  current_song.sung = new Set();
+  current_song.sungOrder = [];
+  current_song.cycle = (Number(current_song.cycle) || 0) + 1;
+  last_shown_song = current_song;
   showChunk('space');
 }
 
@@ -2940,15 +2981,15 @@ function sungLength(song) {
   song.sungLength = count;
   return count;
 }
-// Where the presentation is in the song, 0 to 1. It never goes back within a song: going back to the chorus
-// is still going on through the song. It is the larger of the parts shown so far against the parts people
+// Where the presentation is in the song, 0 to 1. It never goes back within a pass: going back to the chorus
+// is still going on through that pass. It is the larger of the parts shown so far against the parts people
 // sing, and where the part is written (so the final chorus key jumps ahead). A mirror is told by its main
 // window; a phone following works it out from what it shows.
 let progressBest = { key: null, p: 0 };
 function songPlace() {
   if (window.mirrorProgress) return window.mirrorProgress;
   if (!current_song || !current_song.doc || !window.songbook || document.getElementById('pres_title')) return { key: 'title', song: 0, step: .25 };
-  const key = window.songbook.song_index + ':' + current_song.id;
+  const key = window.songbook.song_index + ':' + current_song.id + ':' + (Number(current_song.cycle) || 0);
   const parts = current_song.doc.content.length, total = sungLength(current_song);
   const order = current_song.sungOrder && current_song.sungOrder.length ? current_song.sungOrder : [current_song.chunk_index];
   const shown = order.filter((part, i) => i === 0 || part !== order[i - 1]).length;

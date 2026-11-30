@@ -161,8 +161,8 @@
       #progress .ending {
         background-color: red;
       }
-      /* Where Space goes next (#51): a small arrow over that part of the progress bar, or at its end for the
-         next song. Each screen can turn it off (body.nomarker). */
+      /* Where Space goes next (#51): a small arrow over that part of the progress bar, or at its end when a
+         finished Bible passage goes on. Each screen can turn it off (body.nomarker). */
       #progress {
         position: relative;
       }
@@ -225,6 +225,9 @@
       }
       body.wholesong.nomarker #cur_slide chunk.space-next {
         opacity: .4;
+      }
+      body.wholesong #cur_slide chunk.current.space-next {
+        opacity: 1;
       }
       body.wholesong.nomarker #cur_slide chunk.space-next::after {
         display: none;
@@ -313,7 +316,7 @@
         border-color: var(--pick-color);
         box-shadow: 0 0 0 1px var(--pick-color);
       }
-      /* the part (or the next song) Space goes to: a small triangle */
+      /* the part Space goes to: a small triangle */
       .grid-card.space-next::after, .grid-song-head.space-next::after {
         content: '';
         position: absolute;
