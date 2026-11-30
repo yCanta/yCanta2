@@ -796,10 +796,11 @@ button.inline-icon:focus-visible {
 }
 @media (max-width: 39.99rem) { /* a phone held upright: it covers the songs, so it can shrink out of the way */
   .task-dialog.movable .task-min { /* the arrow and the word, as on the player's Minimize */
-    display: inline-flex;
-    align-items: center;
-    gap: .25rem;
+    display: inline-block;
     white-space: nowrap;
+  }
+  .task-dialog.movable .task-grab h2 { /* its title the size of the Info window's and the player's (#103) */
+    font-size: 1rem;
   }
 }
 /* Minimize: a bar along the bottom (as the player minimizes, #playerDock); a tap on it opens the window again */
@@ -1230,11 +1231,15 @@ button.inline-icon:focus-visible {
   justify-content: center;
   gap: .5rem;
 }
-#playerDock .player-foot .btn {
+#playerDock .player-foot .btn,
+.task-dialog.movable .task-min { /* a window's Minimize: the same size in the player and in Find versions (#103) */
   padding: .3125rem .6rem;
+}
+#playerDock .player-foot .btn {
   margin: .25rem 0 0;
 }
-#playerDock .player-min span { /* only the word gets smaller; the button keeps the X button's size */
+#playerDock .player-min span, /* only the word gets smaller; the button keeps the X button's size */
+.task-dialog.movable .task-min span {
   font-size: .8em;
 }
 #playerDock[data-look="dialog"] .player-title {
@@ -3491,7 +3496,8 @@ html._admin .account-menu .admin, html.churchAdmin .account-menu .admin, html.ch
      count and the x that clears it (#84) */
   .song #songList:not(.slidout) .filter-label,
   .song #songList:not(.slidout) .filter-chips,
-  .song #songList:not(.slidout) .song-filter:not(.on) {
+  .song #songList:not(.slidout) .song-filter:not(.on),
+  .song #songList:not(.slidout) .search-tips { /* and not the search tips' ? (#103) */
     display: none;
   }
   .song #songList:not(.slidout) .song-filter.on {

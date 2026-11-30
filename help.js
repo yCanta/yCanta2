@@ -49,8 +49,9 @@ Amazing grace, how sweet the sound</pre>
       part people sing next, and h or the Menu button for Help & Settings. Esc twice, or ${icon('close')} Leave, goes back.</p>`],
     ['A second screen', `<p>In Help & Settings, "Open a mirror" opens a second window. Drag it to the projector and press F11
       for full screen. Set its look there, so the room never sees a panel.</p>`],
-    ['Phones and tablets', `<p>"Share with other devices" shows a code and a QR code. Phones and tablets that open it follow
-      along, and leaders signed in on their own device can be handed the screens.</p>`],
+    ['Phones and tablets', `<p>"Share with other devices" shows a code and a QR code, and "Copy link" puts the link on the
+      clipboard to paste in a group chat. Phones and tablets that open it follow along, and leaders signed in on their
+      own device can be handed the screens.</p>`],
     ['Views', `<p><b>w</b> shows the whole song, <b>g</b> a grid of every song's parts (click a part to show it), and
       <b>t</b> a black background. The thin bar at the bottom is the song, one piece per part; the bright piece is on
       screen.</p>`],

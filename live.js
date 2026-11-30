@@ -49,6 +49,11 @@ const Live = (() => {
     return Array.from(bytes, b => LETTERS[b % LETTERS.length]).join('');
   }
   function cleanCode(code) { return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  // Every record whose id starts with prefix (with the records themselves, or just their ids and revs)
+  function keyRange(prefix, docs = true) {
+    return '_all_docs?' + (docs ? 'include_docs=true&' : '') + 'startkey=' + encodeURIComponent(JSON.stringify(prefix))
+      + '&endkey=' + encodeURIComponent(JSON.stringify(prefix + '￰'));
+  }
 
   // Who is signed in to the server on this device (the app's sign-in cookie), or null. And this page's own id:
   // the screens follow one page, not one person (someone can share from a laptop and lead from a tablet).
@@ -128,7 +133,8 @@ const Live = (() => {
 
   // Starts sharing a set ({ title, songs, bible }); gives back the code. The set record goes up first (it
   // claims the code), then the parts; no one can follow until the code is shown, so the order is safe.
-  async function start(set) {
+  // onProgress(done, total) hears each record go up, so the page can say how far along it is.
+  async function start(set, onProgress = () => {}) {
     me = undefined; // ask again: whoever is signed in now
     owner = await whoAmI();
     if (!owner) throw new Error('Sign in to the church server to share.');
@@ -144,6 +150,7 @@ const Live = (() => {
         throw err;
       }
       code = tryCode;
+      onProgress(1, parts.length + 1);
       try {
         partWriters = [];
         partsSent = [];
@@ -151,6 +158,7 @@ const Live = (() => {
           const partRev = (await request('PUT', partId(n), partRecord(parts[n]))).rev;
           partWriters.push(recordWriter(partId(n), partRev));
           partsSent.push(JSON.stringify(parts[n]));
+          onProgress(n + 2, parts.length + 1);
         }
       } catch (err) {
         const writers = partWriters;
@@ -163,6 +171,7 @@ const Live = (() => {
       ownerTab = tab;
       setWriter = recordWriter('set:' + code, rev);
       nowWriter = recordWriter('now:' + code, null, current => !current.driverTab || current.driverTab === tab);
+      sweepLeftovers(code); // after, not before: sharing doesn't wait on it
       return code;
     }
     throw new Error("Couldn't find a free code. Try again.");
@@ -208,11 +217,36 @@ const Live = (() => {
     partsSent = [];
     await Promise.all(writers.map(w => w.remove()));
     // and the suggestions sent to it
+    try { await removeAll('sug:' + ended + ':'); } catch (err) { /* left for later */ }
+  }
+  // Deletes every record whose id starts with prefix
+  async function removeAll(prefix) {
+    const rows = (await request('GET', keyRange(prefix, false))).rows;
+    await Promise.all(rows.map(row => request('DELETE', encodeURIComponent(row.id) + '?rev=' + row.value.rev, undefined, true).catch(() => {})));
+  }
+
+  // A share is only removed by the page that started it, when it stops or closes. One left behind (a laptop
+  // closed mid-service, a phone that killed the browser) would stay on the server, its songs and all. So
+  // starting a share sweeps away the person's own old ones: any quiet for half a day, going by the set's
+  // last change and the last slide. A share of theirs still going on another device (a team sharing one
+  // account) is left alone. Their leaders' records are the leaders' own to remove, and they're tiny.
+  const LEFTOVER_AFTER = 12 * 60 * 60 * 1000;
+  async function sweepLeftovers(keep) {
     try {
-      const prefix = 'sug:' + ended + ':';
-      const rows = (await request('GET', '_all_docs?startkey=' + encodeURIComponent(JSON.stringify(prefix)) + '&endkey=' + encodeURIComponent(JSON.stringify(prefix + '￰')))).rows;
-      await Promise.all(rows.map(row => request('DELETE', encodeURIComponent(row.id) + '?rev=' + row.value.rev, undefined, true).catch(() => {})));
-    } catch (err) { /* left for later */ }
+      const sets = (await request('GET', keyRange('set:'))).rows.filter(row => row.doc && row.doc.owner === owner && row.id !== 'set:' + keep);
+      if (!sets.length) return;
+      const nows = new Map((await request('GET', keyRange('now:'))).rows.filter(row => row.doc).map(row => [row.id, row.doc]));
+      for (const row of sets) {
+        const old = row.id.slice(4), now = nows.get('now:' + old);
+        const last = Math.max(Number(row.doc.started) || 0, Number(now && now.at) || 0);
+        if (Date.now() - last < LEFTOVER_AFTER) continue;
+        // the songs and suggestions first, the set record last: if this stops partway, the next sweep finds it again
+        await removeAll('part:' + old + ':');
+        await removeAll('sug:' + old + ':');
+        if (now) await request('DELETE', encodeURIComponent('now:' + old) + '?rev=' + now._rev).catch(() => {});
+        await request('DELETE', encodeURIComponent(row.id) + '?rev=' + row.doc._rev).catch(() => {});
+      }
+    } catch (err) { /* tried again the next time they share */ }
   }
 
   // ---- Suggestions ----
@@ -290,7 +324,7 @@ const Live = (() => {
     const tellLeaders = () => onLeaders([...leaders.values()].sort((a, b) => a.name.localeCompare(b.name)));
     const tellSuggestions = () => onSuggestions([...suggestions.values()].sort((a, b) => a.at - b.at));
     const sugFrom = doc => ({ id: doc._id, text: String(doc.text || ''), name: String(doc.name || ''), status: doc.status, by: doc.by || '', at: Number(doc.at) || 0 });
-    const range = prefix => '_all_docs?include_docs=true&startkey=' + encodeURIComponent(JSON.stringify(prefix)) + '&endkey=' + encodeURIComponent(JSON.stringify(prefix + '￰'));
+    const range = keyRange;
 
     async function readAll() {
       since = (await request('GET', '')).update_seq;

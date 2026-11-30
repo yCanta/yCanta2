@@ -78,8 +78,11 @@ the person who started a share can change or end it.
 5. CORS: followers come from the same sites as the app, so the server's existing list should already cover
    them. Not checked on the live server yet.
 
-Old shares are removed when the presenter stops sharing or closes the presentation. One left behind by a
-closed laptop stays until someone deletes it; it does no harm.
+Old shares are removed when the presenter stops sharing or closes the presentation. One left behind (a
+laptop closed mid-service, a phone that killed the browser) is swept away the next time that person shares:
+`live.js` deletes their own shares that have been quiet for 12 hours (no change to the set and no slide
+moved). A share of theirs still running on another device is left alone. Someone who never shares again
+leaves theirs until a server admin deletes it.
 
 **Locally**, `setup-live.mjs` does all of this (the seed runs it), `test-live.mjs` checks the rule, and
 `tests/live-local.mjs` tries the whole thing in a browser: a presenter shares, a second tab follows.

@@ -204,6 +204,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.querySelector('#cur_slide .content').innerHTML = '<div style="width: calc(100% - 2rem);position: absolute; top: 40%;"><div style="width: 100%;text-align: center"><h1>Presenting</h1><h2><i id="pres_title">Lorem Ipsum</i></h2></div></div></div>';
       document.getElementById('pres_title').textContent = window.songbook.title; // text, not page code
       window.document.title = "yCanta2: Presenting " + window.songbook.title;
+      phoneView(); // a phone held upright starts on the whole song (#103)
       markPresentationReady();
     },300);
 });
@@ -278,6 +279,8 @@ const PRES_ICONS = {
   book: '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
   return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"'
@@ -795,14 +798,19 @@ function setSignature() {
   return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
     + songVersions(song).map(version => ';' + version.id + ':' + version.rev).join('')).join(',');
 }
+// While sharing starts: how much of the set has gone up to the server (a big book takes a while)
+let shareStarting = null;
 async function startShare() {
   const host = liveHost();
-  if (!host) return;
+  if (!host || sharing || shareStarting) return; // a second click waits for the first
   shareProblem = '';
+  shareStarting = { done: 0, total: 0 };
+  renderShare();
   host.Live.onProblem = err => { shareProblem = "Other devices may be behind: " + err.message; renderShare(); };
   try {
     host.Live.setServer(host.remoteDb.name);
-    const code = await host.Live.start(liveSet());
+    const code = await host.Live.start(liveSet(), (done, total) => { shareStarting = { done, total }; renderShare(); });
+    shareStarting = null;
     sharing = true;
     noteUse('shared');
     liveNow = null;
@@ -821,6 +829,7 @@ async function startShare() {
   } catch (err) {
     shareProblem = "Couldn't start sharing: " + err.message;
   }
+  shareStarting = null;
   renderShare();
 }
 function stopShare() {
@@ -903,6 +912,25 @@ function shareLink(code) {
   link.hash = code;
   return link.href;
 }
+// The follow-along link (with the code in it) on the clipboard, to paste in a group chat. The button says
+// "Copied" for a moment. Where the clipboard is refused, the old way: copy from a hidden text box.
+async function copyShareLink(button) {
+  const link = button.dataset.link, label = button.querySelector('span');
+  let copied = false;
+  try { await navigator.clipboard.writeText(link); copied = true; } catch (err) {
+    const box = document.createElement('textarea');
+    box.value = link;
+    box.setAttribute('readonly', '');
+    box.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(box);
+    box.select();
+    try { copied = document.execCommand('copy'); } catch (err2) { /* no clipboard at all */ }
+    box.remove();
+  }
+  label.textContent = copied ? 'Copied' : "Couldn't copy";
+  clearTimeout(button._reset);
+  button._reset = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
+}
 function renderShare() {
   const box = document.getElementById('share');
   if (!box) return;
@@ -913,7 +941,9 @@ function renderShare() {
     box.innerHTML = '<div class="share-unit"><div class="share-qr" title="Scan to follow along">' + qrSvg(link) + '</div>'
       + '<div class="share-info"><div class="share-code" title="The code to type on the other device">' + escapeText(host.Live.code) + '</div>'
       + '<span class="help-note">Scan it, or open <a target="_blank" rel="noopener" href="' + escapeText(link) + '">' + escapeText(link.replace(/[?#].*/, '').replace(/^https?:\/\//, '')) + '</a> and type the code. Each device picks its own look.</span>'
-      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div>'
+      + '<div class="share-buttons"><button type="button" class="btn" data-link="' + escapeText(link) + '" onclick="copyShareLink(this)" title="To paste in a group chat or a message">'
+      + presIcon('copy') + ' <span>Copy link</span></button>'
+      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div></div>'
       + '<div class="switches stacked">'
       + switchHtml('chngJoin', 'Show the QR code on the screens (j)', joinShown, 'setJoin(this.checked)', 'A card with the QR code and the code, on this screen, the mirrors and the screens following')
       + switchHtml('chngLinked', 'Linked: the other screens follow this one', linked, 'setLinked(this.checked)', 'Off: look ahead here without moving the other screens', !!handed)
@@ -928,6 +958,13 @@ function renderShare() {
         + ' <button type="button" class="btn" data-name="' + escapeText(leader.name) + '" data-tab="' + escapeText(leader.tab)
         + '" onclick="handOver(this.dataset.name, this.dataset.tab)">Let them lead</button></span>').join(' ') + '</p>';
     }
+  } else if (shareStarting) {
+    // the songs going up: a bar like the export's, so it's clear something is happening
+    const { done, total } = shareStarting;
+    const percent = total ? Math.round(done / total * 100) : 0;
+    box.innerHTML = '<div class="screen-row"><button type="button" class="btn" disabled>Sharing…</button>'
+      + '<div class="share-progress" role="progressbar" aria-label="Sending the songs" aria-valuenow="' + percent + '" aria-valuemin="0" aria-valuemax="100">'
+      + '<div style="width:' + percent + '%"></div><span>' + (total ? 'Sending the songs… ' + percent + '%' : 'Starting…') + '</span></div></div>';
   } else {
     box.innerHTML = '<div class="screen-row"><button type="button" class="btn" onclick="startShare()">Share with other devices</button>'
       + '<span class="help-note">A TV, leaders\' tablets, or phones follow along with a code or a QR code. Leaders signed in on their own device can be handed the screens.</span></div>';
@@ -962,6 +999,7 @@ function liveSongs(songs) {
       ]),
     });
     const item = { id: String(song.id), doc: cleanDoc(song.doc || {}) };
+    item.doc.search = liveSearchText(item.doc); // so search finds it on this phone too (#103)
     // its versions in other languages (#90): a language is a short code, nothing else
     const code = value => (typeof value === 'string' && /^[a-z]{2,3}$/.test(value) ? value : null);
     if (Array.isArray(song.versions)) {
@@ -971,6 +1009,19 @@ function liveSongs(songs) {
     }
     return item;
   });
+}
+// What search looks at in a song from the server (#103): the server doesn't send the app's search text, so it's
+// built here the same way (lib.js songSearchText): title, authors, scripture, key, then each line of words.
+// No chords, markup or punctuation, so it's safe to show in the results and "lords" finds "Lord's".
+function liveSearchText(doc) {
+  const words = html => String(html ?? '').replace(/<c>.*?<\/c>/gi, '').replace(/<[^>]*>/g, ' ')
+    .replace(/&(amp|lt|gt|quot|apos|#39);/g, '').replace(/&[#\w]+;/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s:-]/gu, '').replace(/\s+/g, ' ').trim();
+  const lines = new Set();
+  doc.content.forEach(([, chunkLines]) => chunkLines.forEach(line => { const text = words(line); if (text) lines.add(text); }));
+  const fields = ['t:' + words(doc.title), 'a:' + doc.authors.map(words).join(' a:'),
+    's:' + doc.scripture_ref.map(words).join(' s:'), 'k:' + words(doc.key)];
+  return fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
 }
 // The languages' names from the server: text, by code (#90)
 function liveLangNames(names) {
@@ -1069,6 +1120,7 @@ function noteFollowerMove() {
 function setupFollower() {
   document.body.classList.add('follower');
   setupLiveBar();
+  setupSearchButton(); // (#103)
 }
 function setupLiveBar() {
   if (document.getElementById('liveBar')) return renderLiveBar();
@@ -1315,7 +1367,7 @@ function toggleHelp() {
     content += '<section><h4>' + (mirror ? 'Look' : 'This screen') + '</h4>';
     const view = currentView();
     const choice = (value, label, title) => '<label title="' + title + '"><input type="radio" name="showView" value="' + value + '"'
-      + (view === value ? ' checked' : '') + ' onchange="setView(this.value)">' + label + '</label>';
+      + (view === value ? ' checked' : '') + ' onchange="pickView(this.value)">' + label + '</label>';
     content += '<div class="segmented" role="radiogroup" aria-label="Show">' + choice('part', 'One part', 'One part at a time, as big as fits (w and g go back to it)')
       + choice('whole', 'Whole song', 'Every part of the song, the one on screen outlined. Click a part to show it. (w)')
       + (mirror ? '' : choice('grid', 'Grid', 'The whole book, the song on screen open. Click a part to show it. (g)')) + '</div>';
@@ -1436,6 +1488,7 @@ function setupMenuButton() {
   const leave = canLeave() ? '<button type="button" id="leaveButton" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">' + presIcon('close') + ' Leave</button>' : '';
   document.body.insertAdjacentHTML('beforeend', '<div id="cornerButtons">' + leave
     + '<button type="button" id="menuButton" onclick="toggleHelp()" title="Help & Settings (h)">' + presIcon('menu') + ' Menu</button></div>');
+  setupSearchButton(); // its partner in the lower left, shown and hidden with it
   document.body.classList.toggle('can-leave', !!leave);
   cornerButtons().forEach(b => b.classList.add('start'));
   peekMenu(45000);
@@ -1454,7 +1507,14 @@ function setupMenuButton() {
     tapAt = null;
   }, { passive: true });
 }
-const cornerButtons = () => ['leaveButton', 'menuButton'].map(id => document.getElementById(id)).filter(Boolean);
+const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton'].map(id => document.getElementById(id)).filter(Boolean);
+// The Search button (#103): a phone had only a double tap to open the search. In the lower left, on the same
+// terms as the Menu button; always there for people following on their own devices.
+function setupSearchButton() {
+  if (document.getElementById('searchButton')) return;
+  document.body.insertAdjacentHTML('beforeend', '<button type="button" id="searchButton" onclick="beginSearch()" title="Search (s)">'
+    + presIcon('search') + ' Search</button>');
+}
 function peekMenu(ms) {
   const buttons = cornerButtons();
   if (!buttons.length) return;
@@ -1528,17 +1588,31 @@ function currentView() {
   return document.body.classList.contains('gridview') ? 'grid' : document.body.classList.contains('wholesong') ? 'whole' : 'part';
 }
 // One part, the whole song, or a grid of the song's parts (a mirror: no grid)
-function setView(view) {
+function setView(view, auto = false) {
   if (view === 'grid' && isMirror()) view = 'part';
-  if (view !== 'part' && !isMirror()) noteUse(view === 'whole' ? 'whole song' : 'grid');
+  if (view !== 'part' && !isMirror() && !auto) noteUse(view === 'whole' ? 'whole song' : 'grid');
   document.body.classList.toggle('wholesong', view === 'whole');
   document.body.classList.toggle('gridview', view === 'grid');
   document.querySelectorAll('input[name="showView"]').forEach(box => { box.checked = box.value === view; });
   if (isMirror()) { try { window.opener.updateMirror(window); } catch (err) { /* the main window is gone */ } }
   else if (current_song && !document.getElementById('pres_title')) { liveMoving = true; try { showChunk('view'); } finally { liveMoving = false; } }
 }
-function toggleWholeSong() { setView(currentView() === 'whole' ? 'part' : 'whole'); }
-function toggleGrid() { setView(currentView() === 'grid' ? 'part' : 'grid'); }
+function toggleWholeSong() { pickView(currentView() === 'whole' ? 'part' : 'whole'); }
+function toggleGrid() { pickView(currentView() === 'grid' ? 'part' : 'grid'); }
+// A view the person chose (a key or the Menu): it stays, and turning a phone no longer changes it
+let viewPicked = false;
+function pickView(view) { viewPicked = true; setView(view); }
+// On a phone (#103): held upright, the whole song (it scrolls if it's long); turned sideways, one part.
+// Until the person picks a view themselves. Tablets and computers start on one part.
+function isPhone() {
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) && Math.min(screen.width, screen.height) < 600;
+}
+function phoneView() {
+  if (viewPicked || isMirror() || !isPhone() || currentView() === 'grid') return;
+  const view = window.innerHeight > window.innerWidth ? 'whole' : 'part';
+  if (view !== currentView()) setView(view, true); // (not counted as a choice in the stats)
+}
+window.addEventListener('resize', () => { clearTimeout(window.phoneViewTimer); window.phoneViewTimer = setTimeout(phoneView, 300); });
 
 // ---- Grid (#51): the whole book. The song on screen is open, a card for each part: the one on screen outlined,
 // a small triangle on the one Space goes to. Every other song is a row that opens to show its parts; clicking a
@@ -1870,7 +1944,7 @@ function searchDatabase(){
     .replace(/\u0901/g, '\u0902').replace(/\u0940/g, '\u093f').replace(/\u0942/g, '\u0941').replace(/\u0908/g, '\u0907').replace(/\u090a/g, '\u0909');
   const pattern = Array.from(typed).map(ch => (SAME_LETTER[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + MARKS).join('');
   var re = new RegExp('(' + pattern + ')([^\0\n]*)', 'i');
-  const searchText = item => (item.searchNFD ??= String((item.doc && item.doc.search) || '').normalize('NFD')); // (a follower's songs have none)
+  const searchText = item => (item.searchNFD ??= String((item.doc && item.doc.search) || '').normalize('NFD')); // (a follower's songs: liveSearchText)
   var match_object = []
   var total_matches = 0;
   var matches = window.songbook.songs.filter(function(item) {
@@ -1945,6 +2019,7 @@ function isSearching(){
 
 function beginSearch(touch=false){
   document.getElementById('searchbox').style.display = 'block';
+  document.body.classList.add('searching'); // (the Search button steps aside)
   if(!touch){
     document.querySelector('#searchbox input').focus();
   }
@@ -1954,6 +2029,7 @@ function beginSearch(touch=false){
 function endSearch(){
   const searchbox = document.getElementById('searchbox');
   searchbox.style.display = 'none';
+  document.body.classList.remove('searching');
   searchbox.querySelector('input').value = '';
   document.getElementById('searchresults').innerHTML = '';
   const infoSpan = searchbox.querySelector('span.info');
@@ -2453,9 +2529,33 @@ function resetText() {
   slide.style.fontSize = "100%";
 }
 
+// Whole song (#103): a long song squeezed onto a phone got too small to read. Below this size the song goes to
+// one column that scrolls instead: as big as fits the screen's width, never under the floor, never over the top.
+const WHOLE_MIN_PX = 18, WHOLE_MAX_PX = 32;
+function fitWholeSong(slide, container) {
+  if (parseFloat(getComputedStyle(container).fontSize) >= WHOLE_MIN_PX) return; // it all fits at a readable size
+  document.body.classList.add('wholescroll', 'fitting'); // (fitting: lines stay whole while measuring)
+  let small = 50, big = 1500;
+  while (big - small > 10) {
+    const percent = (big + small) / 2;
+    container.style.fontSize = percent + '%';
+    if (slide.scrollWidth > slide.clientWidth) big = percent; else small = percent;
+  }
+  container.style.fontSize = small + '%';
+  const px = parseFloat(getComputedStyle(container).fontSize);
+  const want = Math.min(WHOLE_MAX_PX, Math.max(WHOLE_MIN_PX, px));
+  container.style.fontSize = (small * want / px) + '%';
+  document.body.classList.remove('fitting'); // with chords off, a line too wide for the screen now wraps
+  // the part being sung, in the middle of the screen
+  const current = container.querySelector('chunk.current');
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (current) current.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+}
+
 function scaleText() {
   // reset font to normal size to start
   resetText();
+  document.body.classList.remove('wholescroll'); // (fitWholeSong puts it back when a whole song needs it)
   fittedFor = slideBoxSize(); // (fitted again when this changes: refitForSize)
   if (document.body.classList.contains('gridview')) return; // the grid keeps its size and scrolls (#51)
   if(! inPresentation()){
@@ -2491,6 +2591,8 @@ function scaleText() {
     if(overflows(slide)){ // too big
       container.style.fontSize = small + "%";
     }
+
+    if (slide.id === 'cur_slide' && document.body.classList.contains('wholesong')) fitWholeSong(slide, container);
 
     if (calm) {
       // a fifth smaller than filling the screen, and a line of words at most a tenth of the screen tall;
@@ -2640,7 +2742,15 @@ function makeDraggable() {
 
   document.getElementById('slides').addEventListener('touchmove', function(e){
     if (document.body.classList.contains('gridview')) { startx = 0; return; } // the grid scrolls (#51)
-    e.preventDefault();   
+    // a whole song that scrolls (#103): up and down scrolls it, side to side still changes the part
+    // (not held back until it's clear which way: holding back the first move stops the scroll for good)
+    if (document.body.classList.contains('wholescroll')) {
+      if (!startx) return;
+      const t = e.changedTouches[0], dx = Math.abs(t.clientX - startx), dy = Math.abs(t.clientY - starty);
+      if (dx < 8 && dy < 8) return;
+      if (dy > dx) { startx = 0; return; }
+    }
+    e.preventDefault();
 
     if(startx){
       var touchobj = e.changedTouches[0]; // reference first touch point for this event
@@ -2666,6 +2776,7 @@ function makeDraggable() {
 
     document.querySelectorAll('.slide').forEach(el => el.removeAttribute('style'));
     document.getElementById('cur_slide').style.removeProperty('transition');
+    if (!startx) return; // the touch scrolled the grid or a whole song, so it doesn't change the part
 
     if(dist > 100 ){ //make sure that distance isn't just accidental
       const preSlide = document.getElementById('pre_slide');

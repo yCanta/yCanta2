@@ -329,7 +329,7 @@ class TaskDialog {
     const heading = `<h2 id="${titleId}">${escapeHtml(title)}</h2>`;
     this.dialog.innerHTML = `<form method="dialog">
         ${movable ? `<div class="task-grab" title="Drag to move it aside"><span class="task-grip" aria-hidden="true">${icon('drag')}</span>${heading}
-          <button type="button" class="btn btn-tiny task-min" title="Minimize it to the bottom, to see the songs behind it">${icon('chevron-down')} Minimize</button>
+          <button type="button" class="btn btn-tiny task-min" title="Minimize it to the bottom, to see the songs behind it"><span>${icon('chevron-down')} Minimize</span></button>
           <small class="task-back">Tap to open it again ${icon('chevron-up')}</small></div>` : heading}
         <fieldset>
           <div class="task-body"></div>
