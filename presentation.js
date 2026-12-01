@@ -159,6 +159,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // The whole page as it starts, with its songs (#53): what "Download" saves and what a mirrored
     // window is made from, so neither needs the site
     window.presentationSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    // this page's own errors go to the app's error reports (analytics.js logError), when it's in the app
+    try {
+      const host = window.parent !== window && typeof window.parent.logError === 'function' ? window.parent : null;
+      if (host) window.addEventListener('error', event => host.logError('present', event.error || event.message));
+    } catch (err) { /* not in the app */ }
     watchTheme(); // the panels take the app's theme colors (#51)
     if (document.getElementById('data').getAttribute('data') === 'mirror') return startMirror();
     // the style (#169): this device's changes and the built-in now, the church's as soon as it's read

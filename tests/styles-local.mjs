@@ -300,6 +300,19 @@ try {
   const after = await d.ev(`Promise.all([db.get(${JSON.stringify(saved && saved._id)}).then(() => 'there', () => 'gone'), db.get('settings')]).then(([s, set]) => ({ s, pick: set.presentationStyle }))`);
   ok(after.s === 'gone' && after.pick === 'plain', "deleting the church's style puts the church back on Plain", after);
 
+  // ---------- (sharing this sign-in) error reports and the way to reach us ----------
+  const reported = await d.ev(`(() => {
+    logError('test a thing', new TypeError('boom for ann@example.com'));
+    logError('test a thing', new TypeError('boom for ann@example.com')); // the same again: once a visit
+    const queue = JSON.parse(localStorage.getItem(ANALYTICS_QUEUE));
+    return queue.events.filter(e => e.e === 'error' && /^test a thing/.test(e.v)).map(e => e.v); })()`);
+  ok(reported.length === 1 && /^test a thing \| TypeError: boom for \[email\] \| /.test(reported[0]),
+    'an unexpected error is queued for the analytics sheet once, with no email address in it', reported);
+  await d.ev(`openHelp(), 'ok'`);
+  const contact = await d.ev(`document.querySelector('#helpOverlay .help-contact a').getAttribute('href')`);
+  ok(/^mailto:info\.ycanta@gmail\.com\?subject=/.test(contact), 'Help says how to email us', contact);
+  await d.ev(`closeHelp(), 'ok'`);
+
   ok(d.errors.length === 0, 'no page errors', d.errors);
 } catch (err) {
   failed++;

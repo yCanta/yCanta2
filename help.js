@@ -89,6 +89,10 @@ Amazing grace, how sweet the sound</pre>
   ]},
 ];
 
+// The way to reach us, under every section of Help (written in two parts, as lib.js does, so it isn't one
+// string for address-collecting robots)
+const CONTACT_EMAIL = 'info.ycanta' + '@' + 'gmail.com';
+
 function helpOverlay() {
   let dialog = document.getElementById('helpOverlay');
   if (dialog) return dialog;
@@ -102,7 +106,8 @@ function helpOverlay() {
         <button type="button" class="help-x close-x" aria-label="Close" title="Close (Esc)">${icon('close')}</button>
       </div>
       <nav class="help-tabs" aria-label="Help sections">${tabs}</nav>
-      <div class="help-body">${sections}<p class="help-none" hidden>Nothing in Help matches that.</p></div>
+      <div class="help-body">${sections}<p class="help-none" hidden>Nothing in Help matches that.</p>
+        <p class="help-contact">Questions or ideas? Email <a href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('A question about yCanta')}">${CONTACT_EMAIL}</a>.</p></div>
     </dialog>`);
   dialog = document.getElementById('helpOverlay');
   dialog.querySelector('.help-x').addEventListener('click', () => closeHelp());

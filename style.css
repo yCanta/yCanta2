@@ -4330,8 +4330,13 @@ only screen and (max-height: 31.25rem) {
   font: .85em/1.5 system-ui, sans-serif;
   text-align: center;
 }
-#helpOverlay .help-none {
+#helpOverlay .help-none,
+#helpOverlay .help-contact { /* the way to reach us, under every section of Help */
   color: var(--light-text-color);
+}
+#helpOverlay .help-contact {
+  margin-top: 1.5rem;
+  font-size: .9rem;
 }
 @media (max-width: 39.99rem) {
   #helpOverlay {
