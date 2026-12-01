@@ -291,6 +291,7 @@ const PRES_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
+  next: '<path d="M9 6l6 6-6 6"/>', // the app's chevron-right (icons.svg)
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
@@ -1752,6 +1753,10 @@ function setupMenuButton() {
   document.body.insertAdjacentHTML('beforeend', '<div id="cornerButtons">' + leave
     + '<button type="button" id="menuButton" onclick="toggleHelp()" title="Help & Settings (h)">' + presIcon('menu') + ' Menu</button></div>');
   setupSearchButton(); // its partner in the lower left, shown and hidden with it
+  // Next, in the lower right: what Space does (the part people sing next), for a phone or tablet. On a phone a
+  // swipe in Whole song changes songs, so this is how a touch screen goes part by part there.
+  document.body.insertAdjacentHTML('beforeend', '<button type="button" id="nextButton" onclick="spaceNext()" title="The part people sing next (Space)">'
+    + 'Next ' + presIcon('next') + '</button>');
   document.body.classList.toggle('can-leave', !!leave);
   cornerButtons().forEach(b => b.classList.add('start'));
   peekMenu(45000);
@@ -1770,7 +1775,7 @@ function setupMenuButton() {
     tapAt = null;
   }, { passive: true });
 }
-const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton'].map(id => document.getElementById(id)).filter(Boolean);
+const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton', 'nextButton'].map(id => document.getElementById(id)).filter(Boolean);
 // The Search button (#103): a phone had only a double tap to open the search. In the lower left, on the same
 // terms as the Menu button; always there for people following on their own devices.
 function setupSearchButton() {
@@ -2996,7 +3001,9 @@ function makeDraggable() {
   let height = 0;
 
   document.body.addEventListener('touchstart', function(e) {
-    //e.preventDefault();   
+    //e.preventDefault();
+    // a button (Next tapped twice, say) is a button, not a double tap that opens the search or a swipe
+    if (e.target.closest && e.target.closest('button')) { startx = 0; return; }
     var touchobj = e.changedTouches[0]; // reference first touch point (ie: first finger)
     startx = parseInt(touchobj.clientX);
     starty = parseInt(touchobj.clientY);

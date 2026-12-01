@@ -355,6 +355,26 @@ try {
   ph = await slideNow();
   ok(JSON.stringify(inFrom(trail)) === '[1,-1]', 'going back, it slides off to the right and comes in from the left', trail);
   ok(ph.id === LONG && ph.whole, 'a swipe right goes back a song', ph);
+  // Next in the lower right does what Space does; two quick taps are two Nexts, not a double tap to search
+  const nextBox = await d.ev(`(() => { const b = ${D}.getElementById('nextButton'), r = b.getBoundingClientRect();
+    return { shown: ${P}.getComputedStyle(b).display !== 'none', right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  ok(nextBox.shown && nextBox.right < 30 && nextBox.bottom < 40, 'Whole song on a phone has a Next button in the lower right', nextBox);
+  const tap = async () => {
+    await d.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: nextBox.x, y: nextBox.y }] });
+    await d.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(100);
+  };
+  await tap();
+  await tap();
+  await sleep(400);
+  const searching = await d.ev(`${P}.isSearching()`);
+  ph = await slideNow();
+  ok(!searching && ph.id === LONG && ph.part > 0, 'two quick taps on Next move on, and no search opens', { part: ph.part, searching });
+  const partBefore = ph.part;
+  await d.ev(`${D}.getElementById('nextButton').click(), 'ok'`);
+  await sleep(300);
+  ph = await slideNow();
+  ok(ph.part === partBefore + 1, 'Next goes to the part people sing next, as Space does', { partBefore, part: ph.part });
   await d.ev(`${P}.setView('part'), 'ok'`);
   await d.send('Emulation.clearDeviceMetricsOverride');
   await d.send('Emulation.setTouchEmulationEnabled', { enabled: false });

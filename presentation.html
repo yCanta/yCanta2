@@ -1123,7 +1123,7 @@
         gap: .5rem;
         align-items: flex-start;
       }
-      #menuButton, #leaveButton, #searchButton {
+      #menuButton, #leaveButton, #searchButton, #nextButton {
         display: none;
         min-height: 2.75rem;
         padding: .5rem 1.1rem;
@@ -1139,15 +1139,17 @@
       }
       body.wholesong #menuButton, body.gridview #menuButton, #menuButton.peek,
       body.wholesong #leaveButton, body.gridview #leaveButton, #leaveButton.peek,
-      body.wholesong #searchButton, body.gridview #searchButton, #searchButton.peek, body.follower #searchButton {
+      body.wholesong #searchButton, body.gridview #searchButton, #searchButton.peek, body.follower #searchButton,
+      body.wholesong #nextButton, body.gridview #nextButton, #nextButton.peek {
         display: block;
       }
-      #menuButton, #leaveButton, #searchButton {
+      #menuButton, #leaveButton, #searchButton, #nextButton {
         transition: opacity .8s;
       }
       body:not(.wholesong):not(.gridview) #menuButton.fade,
       body:not(.wholesong):not(.gridview) #leaveButton.fade,
-      body:not(.wholesong):not(.gridview):not(.follower) #searchButton.fade {
+      body:not(.wholesong):not(.gridview):not(.follower) #searchButton.fade,
+      body:not(.wholesong):not(.gridview) #nextButton.fade {
         opacity: 0;
       }
       #menuButton.start::after, #leaveButton.start::after, #searchButton.start::after {
@@ -1161,6 +1163,12 @@
       }
       #searchButton.start::after {
         content: '  ·  press s';
+      }
+      #nextButton.start::after {
+        content: '  ·  Space';
+        font-weight: normal;
+        color: var(--light-text-color);
+        white-space: pre;
       }
       body.has-livebar #menuButton, body.has-livebar #leaveButton {
         display: none;
@@ -1176,16 +1184,30 @@
       body.searching #searchButton {
         display: none;
       }
+      /* Next (#169 follow-up): its partner in the lower right; Space for a touch screen. Out of the way while the
+         search, a suggestion card or the join code has the corner. */
+      #nextButton {
+        position: fixed;
+        right: .75rem;
+        bottom: 1.25rem;
+        z-index: 4;
+      }
+      #nextButton .icon {
+        vertical-align: -.2em;
+      }
+      body.searching #nextButton, body.has-sugcard #nextButton, body:has(#joinCard) #nextButton {
+        display: none;
+      }
       /* On a black background (t) they go dark too, so a bright button doesn't glare on the projector */
-      body.black #menuButton, body.black #leaveButton, body.black #searchButton {
+      body.black #menuButton, body.black #leaveButton, body.black #searchButton, body.black #nextButton {
         background-color: #222;
         color: #ddd;
         box-shadow: 0 2px 6px rgba(0, 0, 0, .6), inset 0 0 0 1px #444;
       }
-      body.black #menuButton.start::after, body.black #leaveButton.start::after, body.black #searchButton.start::after {
+      body.black #menuButton.start::after, body.black #leaveButton.start::after, body.black #searchButton.start::after, body.black #nextButton.start::after {
         color: #999;
       }
-      #menuButton:active, #leaveButton:active, #searchButton:active {
+      #menuButton:active, #leaveButton:active, #searchButton:active, #nextButton:active {
         transform: scale3d(0.9, 0.9, 1);
       }
       /* After one Esc: a second one within a few seconds leaves the presentation */

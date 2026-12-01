@@ -85,7 +85,8 @@ Amazing grace, how sweet the sound</pre>
     ['On a phone', `<p>Swipe sideways on a song for the next or previous one. Pull a column down to close it. Swipe in from
       the left edge to see the column behind. Swipe a side panel ("Add songs", Categories, Preview) to open or close it, or
       tap its tab. Hold a row or a part still for a moment, then drag it. In a presentation, tap once for the Menu and
-      double-tap to search.</p>`],
+      double-tap to search. Next, in the lower right, goes to the part people sing next, like Space. Swipe sideways for the
+      next part, or in Whole song for the next song.</p>`],
   ]},
 ];
 
