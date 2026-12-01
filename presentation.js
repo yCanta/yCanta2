@@ -144,6 +144,10 @@ presentation_key_map = {
                   "Show the list of what's been presented (#158)" ],
   '/'         : [ function() {if(! isSearching()) beginSearch();},
                   "Begin a search if a search is not in progress" ],
+  'B'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('B');},
+                  "Blank the screen in the style's first color (#169)" ],
+  'W'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('W');},
+                  "Blank the screen in the style's second color (#169)" ],
 }
 
 
@@ -157,8 +161,11 @@ document.addEventListener('DOMContentLoaded', function() {
     window.presentationSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
     watchTheme(); // the panels take the app's theme colors (#51)
     if (document.getElementById('data').getAttribute('data') === 'mirror') return startMirror();
+    // the style (#169): this device's changes and the built-in now, the church's as soon as it's read
+    loadStylePrefs();
+    applyStyle();
     if (isFollower()) setupFollower(); // following a shared presentation in live.html (#51)
-    else { setupMenuButton(); loadPictures(); }
+    else { setupMenuButton(); loadPictures(); loadChurchStyles(); }
     document.getElementById('slides').addEventListener('click', pickPart);
 
     document.querySelectorAll('stitle').forEach(el => el.addEventListener('click', toggleSongVisible));
@@ -679,6 +686,10 @@ function updateMirror(win) {
     winDoc.querySelector('#slides').innerHTML = '<div id="cur_slide" class="slide"><div class="content">'
       + (whole ? wholeSongHtml() : part_slide_html) + '</div></div>';
     winDoc.querySelector('#statusbar').innerHTML = document.getElementById('progress').outerHTML;
+    // the main window's style and blank screen (#169), and whether this is a CCLI song (its copyright stays)
+    winDoc.body.dataset.ccli = current_song && current_song.doc ? String(current_song.doc.cclis ?? '').trim() : '';
+    if (win.styleShown !== styleNow) { win.styleShown = styleNow; win.showStyle(styleNow); }
+    win.setBlank(blankNow);
     win.scaleText();
     const card = winDoc.getElementById('joinCard');
     if (card) card.remove();
@@ -778,6 +789,7 @@ function liveSet() {
     suggest: suggestionsOn,
     join: joinShown,
     art: sharedArt(), // the built-in drawing on the main screen, if any (#133)
+    style: sharedStyle(), // the style picked here, before this device's own changes (#169)
     langNames: window.songbook.langNames || {}, // (#90)
     songs: window.songbook.songs.map(song => {
       if (song.passage) return { id: song.id, passage: song.passage, reading: true };
@@ -794,7 +806,7 @@ function liveSet() {
   };
 }
 function setSignature() {
-  return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
+  return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + JSON.stringify(sharedStyle()) + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
     + songVersions(song).map(version => ';' + version.id + ':' + version.rev).join('')).join(',');
 }
 // While sharing starts: how much of the set has gone up to the server (a big book takes a while)
@@ -1034,6 +1046,7 @@ function followSet(set) {
   liveJoin = !!set.join;
   leaderArt = typeof set.art === 'string' ? set.art : ''; // the drawing on the main screen of the person sharing (#133)
   applyArt(followBg === 'same' ? leaderArt : followBg); // or this phone's own choice
+  followSharedStyle(set.style); // the style of the person sharing (#169), with this phone's own changes
   renderJoin();
   window.songbook.title = liveText(set.title);
   window.songbook.langNames = liveLangNames(set.langNames); // (#90)
@@ -1571,7 +1584,7 @@ async function sendSuggestion() {
 function savePresentation() {
   const title = (window.songbook ? plainText(window.songbook.title) : '') || 'yCanta';
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([window.presentationSource], { type: 'text/html' }));
+  link.href = URL.createObjectURL(new Blob([withSavedStyle(window.presentationSource)], { type: 'text/html' })); // with its look (#169)
   link.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' presentation.html';
   document.body.append(link);
   link.click();
@@ -1631,16 +1644,21 @@ function toggleHelp() {
       content += '<div id="langRows"></div>'; // a second language, or a follower's own (#90): renderLangRows
     }
     if (main) {
+      // each picture: one of the church's (#169), None, or this device's own; Add puts a new one in the church's
+      // pictures (a church admin) or on this device (anyone else)
       const picture = (which, label, note) => '<div class="picture-row" id="picture-' + which + '"><span>' + label + '</span>'
-        + '<span class="picture-pick"><input type="file" accept="image/*" onchange="pickPicture(\'' + which + '\', this)">'
-        + '<span class="picture-state"></span><button type="button" class="btn picture-remove" onclick="clearPicture(\'' + which + '\')" hidden>Remove</button></span>'
+        + '<span class="picture-pick"><select class="picture-choice" aria-label="' + label + '" onchange="pickLibraryPicture(\'' + which + '\', this.value)"></select>'
+        + '<label class="btn picture-add">Add<input type="file" accept="image/*" hidden onchange="pickPicture(\'' + which + '\', this)"></label>'
+        + '<button type="button" class="btn picture-remove" onclick="clearPicture(\'' + which + '\')" hidden>Remove from this device</button></span>'
         + '<span class="help-note">' + note + '</span></div>';
       const motionChoice = (value, label) => '<label><input type="radio" name="motion" value="' + value + '"' + (motionLevel === value ? ' checked' : '')
         + ' onchange="setMotion(this.value)">' + label + '</label>';
       // open to start when a drawing or a picture is in use, so it's easy to see what's on and change it
       const inUse = !!(screenBg || pictureBlobs.back || pictureBlobs.still || pictureBlobs.front);
       content += '<details id="helpBackgrounds"' + (inUse ? ' open' : '') + '><summary>Backgrounds</summary>'
-        + picture('back', 'Background picture', 'Behind the words. It drifts slowly, and moves left to right as the song goes on. Remembered on this device.')
+        + '<p class="help-note">' + (isChurchAdmin() && appHost() ? 'Pictures you add go in the church\'s pictures, for every device. Save for the church (under Style) keeps your picks in the style.'
+          : 'The church\'s pictures, picked here for this device. A picture you add stays on this device; a church admin can add one for everyone.') + '</p>'
+        + picture('back', 'Background picture', 'Behind the words. It drifts slowly, and moves left to right as the song goes on.')
         + '<div class="picture-row"><span>Motion</span><span class="segmented">' + motionChoice(0, 'Off') + motionChoice(1, 'Gentle') + motionChoice(2, 'Lively') + '</span>'
         + '<span class="help-note">For the pictures and the drawings, on every screen.</span></div>'
         + '<details class="more"' + (pictureBlobs.still || pictureBlobs.front ? ' open' : '') + '><summary>More</summary>'
@@ -1649,6 +1667,7 @@ function toggleHelp() {
         + '</details></details>';
     }
     content += '</section>';
+    if (main || follower) content += styleSectionHtml(); // the words' look (#169)
 
     if (main) {
       content += '<section><h4>Screens & Sharing</h4>'
@@ -1684,6 +1703,7 @@ function toggleHelp() {
       [['g'], 'Grid, or one part'],
       [['C'], 'Chords on or off (capital C)'],
       [['t'], 'Black background'], [['f'], 'White text'],
+      ...(follower ? [] : [[['B', 'W'], 'Blank the screen and the mirrors, in the style\'s colors (capital B, W); again to come back']]),
       ...(follower ? [] : [[['j'], 'While sharing: the QR code on the screens'], [['l'], 'Presentation Stats']]),
       [['h', '?'], 'This panel'],
       [['Esc'], 'Close search, this panel, or the stats' + (canLeave() ? '; press it twice to leave' : '')],
@@ -1708,6 +1728,7 @@ function toggleHelp() {
     });
     renderShare();
     renderPictures();
+    renderStyleBox();
   }
   renderMirrors(); // the mirrors as they are now
   renderLangRows(); // the song on screen's languages (#90)
@@ -2834,8 +2855,10 @@ function scaleText() {
     if (calm) {
       // a fifth smaller than filling the screen, and a line of words at most a tenth of the screen tall;
       // then the words go to the middle
-      const cap = window.innerHeight * .1, px = parseFloat(getComputedStyle(container).fontSize) * .82;
-      container.style.fontSize = (parseFloat(container.style.fontSize) * .82 * Math.min(1, cap / px)) + '%';
+      // (the style's sizes, #169: calmSize and calmCap, 82% and a tenth of the screen to start)
+      const share = (Number(styleNow.values.calmSize) || 82) / 100;
+      const cap = window.innerHeight * (Number(styleNow.values.calmCap) || 10) / 100, px = parseFloat(getComputedStyle(container).fontSize) * share;
+      container.style.fontSize = (parseFloat(container.style.fontSize) * share * Math.min(1, cap / px)) + '%';
       const pad = parseFloat(getComputedStyle(slide).paddingTop) || 0;
       container.style.marginTop = Math.max(0, (slide.clientHeight - container.offsetHeight) / 2 - pad) + 'px';
     }
@@ -2844,6 +2867,7 @@ function scaleText() {
     //console.log('c:', container_width(), container, 'w:', $(window).width());
 
   });
+  guardCopyright(); // a CCLI song's copyright line stays on screen (#169)
 }
 
 function togglePresentation() {
@@ -3062,8 +3086,7 @@ function makeDraggable() {
 // during each part, so nothing jumps or speeds up at the moment a part changes.
 const PICTURES = ['back', 'still', 'front'];
 const pictureBlobs = {}, pictureUrls = {};
-let motionLevel = 1; // 0 off, 1 gentle, 2 lively
-try { const saved = localStorage.getItem('yCantaMotion'); if (saved !== null) motionLevel = Number(saved) || 0; } catch (err) { /* private window */ }
+let motionLevel = 1; // 0 off, 1 gentle, 2 lively: the style's (applyStyle); this device's pick is one of its changes (#169)
 
 function pictureStore(mode, work) {
   return new Promise((resolve, reject) => {
@@ -3092,36 +3115,52 @@ async function shrinkPicture(file, which) {
   // the front picture keeps its see-through parts
   return new Promise(resolve => canvas.toBlob(resolve, which === 'front' ? 'image/png' : 'image/jpeg', 0.88));
 }
+// A picture added under Backgrounds (#169): a church admin's goes in the church's pictures, for every device and
+// for the style when they save it; anyone else's stays on this device. An SVG is small and sharp as it is.
 async function pickPicture(which, input) {
   const file = input.files && input.files[0];
   if (!file) return;
+  const row = input.closest('.picture-row');
   try {
-    const blob = file.type === 'image/svg+xml' ? file : await shrinkPicture(file, which); // an SVG is small and sharp as it is
-    pictureBlobs[which] = blob;
-    pictureStore('readwrite', store => store.put(blob, which)).catch(err => console.error('Backgrounds:', err));
+    if (isChurchAdmin() && appHost()) {
+      setTweak(which + 'Picture', await addLibraryPicture(which, file), false);
+    } else {
+      const blob = file.type === 'image/svg+xml' ? new Blob([cleanSvg(await file.text())], { type: 'image/svg+xml' }) : await shrinkPicture(file, which);
+      devicePictures[which] = blob;
+      pictureStore('readwrite', store => store.put(blob, which)).catch(err => console.error('Backgrounds:', err));
+      setTweak(which + 'Picture', '', false); // this device's own
+      await choosePictures();
+    }
   } catch (err) {
-    panelProblem(input.closest('.picture-row'), "Couldn't use that picture: " + err.message);
+    panelProblem(row, "Couldn't use that picture: " + (err.reason || err.message));
   }
   input.value = '';
   if (!screenBg) setBackground('picture'); // a picture just added shows here, unless a drawing is picked
-  applyPictures();
+  renderPictures();
 }
+// One of the church's pictures picked, or None, or this device's own ('')
+function pickLibraryPicture(which, value) {
+  setTweak(which + 'Picture', value, false);
+  renderPictures();
+}
+// This device's own picture, forgotten
 function clearPicture(which) {
-  delete pictureBlobs[which];
+  delete devicePictures[which];
   pictureStore('readwrite', store => store.delete(which)).catch(() => {});
-  applyPictures();
+  choosePictures();
 }
-// The remembered pictures, when the presentation starts
+// This device's own pictures, from before styles (#169), when the presentation starts; then the style's
 async function loadPictures() {
   try {
     for (const which of PICTURES) {
       const blob = await pictureStore('readonly', store => store.get(which));
-      if (blob) pictureBlobs[which] = blob;
+      if (blob) devicePictures[which] = blob;
     }
   } catch (err) { /* no storage here (a downloaded file, a private window) */ }
-  if (screenBg === null) screenBg = PICTURES.some(which => pictureBlobs[which]) ? 'picture' : ''; // as it was before
-  document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
-  applyPictures();
+  // a device from before with pictures and no background picked showed its pictures: it still does
+  if (legacyNoBgChoice && !screenBg && PICTURES.some(which => devicePictures[which])) setTweak('background', 'picture', false);
+  legacyNoBgChoice = false;
+  await choosePictures();
 }
 function applyPictures() {
   PICTURES.forEach(which => {
@@ -3158,9 +3197,8 @@ window.picturesHere = {}; let artShown = '';
 function backdropClass() {
   const body = document.body;
   body.classList.toggle('has-backdrop', !!(window.picturesHere.back || window.picturesHere.still || artShown));
-  // calm words come with any picture or drawing; the words are sized again when that changes
-  const calm = body.classList.contains('has-backdrop') || body.classList.contains('has-front');
-  if (calm !== body.classList.contains('calm-words')) { body.classList.toggle('calm-words', calm); scaleText(); }
+  // centered words: always, never, or with a background, as the style says (#169); sized again when that changes
+  if (styleClasses()) scaleText();
   startBackdrop();
 }
 
@@ -3186,12 +3224,7 @@ const ART_ECHOES = [1.07, 1.15]; // each echo's size around the bottom middle, b
 // remembered on the device; each mirror has its own ('same' as this screen, to start); a phone following shows
 // the drawing on the main screen of the person sharing, or one of its own.
 const bgChoice = value => value === 'picture' || ART[value] ? value : '';
-let screenBg = null; // null until known: an older device that only had pictures gets 'picture' once they load
-try {
-  const saved = localStorage.getItem('yCantaBackground');
-  if (saved !== null) screenBg = bgChoice(saved);
-  else if (ART[localStorage.getItem('yCantaArt')]) screenBg = localStorage.getItem('yCantaArt'); // the drawing picked before
-} catch (err) { /* private window */ }
+let screenBg = ''; // the style's background (applyStyle): this device's pick is one of its changes (#169)
 let followBg = 'same', leaderArt = ''; // a phone following: its own choice, and the leader's drawing
 try { const saved = localStorage.getItem('yCantaFollowBackground'); if (saved === '' || ART[saved]) followBg = saved; } catch (err) { /* private window */ }
 const sharedArt = () => ART[screenBg] ? screenBg : ''; // what phones following are told
@@ -3282,20 +3315,22 @@ function setBackground(value) {
     applyArt(followBg === 'same' ? leaderArt : followBg);
     return;
   }
-  screenBg = bgChoice(value);
-  try { localStorage.setItem('yCantaBackground', screenBg); } catch (err) { /* private window */ }
-  document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
-  showBackground(window, screenBg);
-  secondary_windows.filter(win => !win.closed).forEach(pictureMirror); // the mirrors set to Same as main
-  if (sharing) publishLive(); // phones following show its drawing too
+  // one of this device's changes to the style (#169): applyStyle shows it here, on the mirrors set to Same as
+  // main, and to phones following (its drawing)
+  setTweak('background', bgChoice(value), false);
 }
 // The panel's Backgrounds section: which pictures are in use
 function renderPictures() {
   PICTURES.forEach(which => {
     const row = document.getElementById('picture-' + which);
     if (!row) return;
-    row.querySelector('.picture-state').textContent = pictureBlobs[which] ? 'In use' : '';
-    row.querySelector('.picture-remove').hidden = !pictureBlobs[which];
+    // the church's pictures (#169), None, and this device's own if it has one
+    const pick = styleNow.values[which + 'Picture'] || '', own = !!devicePictures[which];
+    const options = (own ? [['', "This device's own"]] : []).concat([['none', 'None']], libraryPictures.map(pic => [pic.id, pic.name]));
+    const value = pick === '' && !own ? 'none' : pick;
+    row.querySelector('.picture-choice').innerHTML = options.map(([id, name]) => '<option value="' + escapeText(id) + '"'
+      + (id === value ? ' selected' : '') + '>' + escapeText(name) + '</option>').join('');
+    row.querySelector('.picture-remove').hidden = !own;
   });
   // pictures load after the panel can be made: open its sections for the ones in use (never closes them)
   const section = document.getElementById('helpBackgrounds');
@@ -3304,10 +3339,7 @@ function renderPictures() {
   if (more && (pictureBlobs.still || pictureBlobs.front)) more.open = true;
 }
 function setMotion(level) {
-  motionLevel = Number(level);
-  try { localStorage.setItem('yCantaMotion', String(motionLevel)); } catch (err) { /* private window */ }
-  document.querySelectorAll('input[name="motion"]').forEach(box => { box.checked = Number(box.value) === motionLevel; });
-  secondary_windows.filter(win => !win.closed).forEach(win => { try { win.mirrorMotion = motionLevel; } catch (err) { /* closed */ } });
+  setTweak('motion', Number(level), false); // one of this device's changes to the style (#169): applyStyle shows it everywhere
 }
 
 // The motion: drift on its own time, plus a spring that carries the pictures left to right through the song.
@@ -3508,4 +3540,416 @@ function renderMirrors() {
       + '<div class="picture-row bg-row"><span>Background</span><span class="segmented">' + bgOption('same', 'Same as main') + bgOption('', 'None')
       + bgOption('picture', 'Picture') + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span></div></div>';
   }).join('');
+}
+
+// ---- Styles (#169, and the rest of #103): how the words look, from presstyle.js. A screen shows the built-in
+// style, then the church's style (its records "style-...", the church's pick in its "settings" record), then
+// this device's own changes. Mirrors show the main window's. A phone following shows the style of the person
+// sharing, with its own changes. A downloaded presentation keeps the style it had when it was saved.
+let styleNow = resolveStyle('plain', {}); // what this screen shows: { values, css }
+let churchStyles = [];       // the church's own styles (presstyle.js upgradeStyle)
+let churchStyleId = 'plain'; // the church's style: a built-in's name or a style record's id
+let stylePrefs = { pick: '', tweaks: {} }; // this device: a style picked here ('' is the church's), and its changes
+let followStyle = null;      // a phone following: the style the person sharing uses
+let savedStyle = null;       // a downloaded presentation: the style it was saved with
+let cssDraft = null;         // a church admin's custom CSS while they write it (saved with Save for the church)
+let libraryPictures = [];    // the church's pictures: [{ id, name }]
+const libraryBlobs = {};     // and each one's file, once loaded
+let legacyNoBgChoice = false; // a device from before styles with no background picked: its pictures show, as before
+function appHost() { // the app around the presentation, with the church's database
+  try { return window.parent !== window && window.parent.db && typeof window.parent.db.get === 'function' ? window.parent : null; }
+  catch (err) { return null; }
+}
+function isChurchAdmin() { try { const host = appHost(); return !!(host && host.church && host.church.admin); } catch (err) { return false; } }
+function stylePrefsKey() {
+  if (isFollower()) return 'yCantaStyleFollow';
+  let name = '';
+  try { name = appHost() ? appHost().db.name : ''; } catch (err) { /* no app */ }
+  return 'yCantaStyle' + (name ? ':' + name : '');
+}
+function loadStylePrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(stylePrefsKey()) || 'null');
+    if (saved) stylePrefs = { pick: typeof saved.pick === 'string' ? saved.pick : '', tweaks: cleanValues(saved.tweaks) };
+    // before styles, this device's background and motion were settings of their own: they become its changes
+    if (!saved && !isFollower()) {
+      const bg = localStorage.getItem('yCantaBackground'), art = localStorage.getItem('yCantaArt'), motionWas = localStorage.getItem('yCantaMotion');
+      if (bg !== null) stylePrefs.tweaks.background = bgChoice(bg);
+      else if (ART[art]) stylePrefs.tweaks.background = art;
+      else legacyNoBgChoice = true;
+      if (motionWas !== null) stylePrefs.tweaks.motion = Number(motionWas) || 0;
+      stylePrefs.tweaks = cleanValues(stylePrefs.tweaks);
+    }
+  } catch (err) { /* a private window */ }
+  const meta = document.getElementById('savedStyle');
+  if (meta && !appHost()) { try { savedStyle = upgradeStyle({ ...JSON.parse(meta.getAttribute('content')), _id: 'saved' }); } catch (err) { /* not readable */ } }
+}
+function saveStylePrefs() {
+  try { localStorage.setItem(stylePrefsKey(), JSON.stringify(stylePrefs)); } catch (err) { /* a private window */ }
+}
+// The style picked, before this device's changes: a church style or a built-in's name
+function pickedStyle() {
+  if (isFollower()) return followStyle || 'plain';
+  if (savedStyle) return savedStyle;
+  const id = stylePrefs.pick || churchStyleId;
+  return churchStyles.find(style => style.id === id) || (BUILT_IN_STYLES[id] ? id : 'plain');
+}
+function styleName(style) { return typeof style === 'string' ? BUILT_IN_STYLES[style].name : style.name; }
+function styleId(style) { return typeof style === 'string' ? style : style.id; }
+function deviceChanged() { return !!stylePrefs.pick || Object.keys(stylePrefs.tweaks).length > 0; }
+// Work out this screen's style and show it here, on the mirrors and to the phones following
+function applyStyle() {
+  if (isMirror()) return; // a mirror shows the main window's (updateMirror)
+  const style = resolveStyle(pickedStyle(), stylePrefs.tweaks);
+  if (cssDraft !== null) style.css = cssDraft;
+  const pictures = PICTURES.map(which => style.values[which + 'Picture']).join('|');
+  const picturesBefore = PICTURES.map(which => styleNow.values[which + 'Picture']).join('|');
+  showStyle(style);
+  if (!isFollower()) {
+    const bg = bgChoice(style.values.background);
+    if (bg !== screenBg) {
+      screenBg = bg;
+      document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
+      showBackground(window, screenBg);
+      openMirrors().forEach(pictureMirror); // the mirrors set to Same as main
+    }
+    if (pictures !== picturesBefore) choosePictures();
+  }
+  const level = Number(style.values.motion) || 0;
+  if (level !== motionLevel) {
+    motionLevel = level;
+    document.querySelectorAll('input[name="motion"]').forEach(box => { box.checked = Number(box.value) === motionLevel; });
+    openMirrors().forEach(win => { try { win.mirrorMotion = motionLevel; } catch (err) { /* closed */ } });
+  }
+  openMirrors().forEach(win => { try { win.showStyle(styleNow); win.styleShown = styleNow; } catch (err) { /* closed */ } });
+  if (sharing) publishLive();
+}
+// A style on this page: its variables, its classes, its custom CSS (a mirror gets this from the main window)
+function showStyle(style) {
+  styleNow = style;
+  const root = document.documentElement.style;
+  for (const [name, value] of Object.entries(styleVariables(style.values))) {
+    if (value) root.setProperty(name, value); else root.removeProperty(name);
+  }
+  const css = cleanCss(style.css);
+  let tag = document.getElementById('styleCss');
+  if (css && !tag) {
+    tag = document.createElement('style');
+    tag.id = 'styleCss';
+    document.head.append(tag); // after the page's own rules, so it wins
+  }
+  if (tag) tag.textContent = css;
+  styleClasses();
+  updateBlank();
+  if (inPresentation()) scaleText();
+}
+// The classes that come from the style and whether a background is on: centered words, lined up how, the labels
+// where. True when centering changed (the words are sized again).
+function styleClasses() {
+  const body = document.body, v = styleNow.values;
+  const background = body.classList.contains('has-backdrop') || body.classList.contains('has-front');
+  const calm = v.layout === 'calm' || (v.layout === 'auto' && background);
+  const changed = calm !== body.classList.contains('calm-words');
+  body.classList.toggle('calm-words', calm);
+  body.classList.toggle('words-center', v.align === 'center' || (v.align === 'auto' && calm));
+  const labels = v.labelPlace === 'auto' ? (calm ? 'corner' : 'above') : v.labelPlace;
+  body.classList.toggle('labels-corner', labels === 'corner');
+  body.classList.toggle('labels-none', labels === 'none');
+  return changed;
+}
+// This device's change to one setting: kept only while it differs from the style picked
+function setTweak(key, value, redraw = true) {
+  const clean = cleanValue(key, value);
+  const base = resolveStyle(pickedStyle(), {}).values[key];
+  if (clean === undefined || clean === base) delete stylePrefs.tweaks[key];
+  else stylePrefs.tweaks[key] = clean;
+  saveStylePrefs();
+  applyStyle();
+  if (redraw) renderStyleControls(); // some settings show only with others
+  renderStyleStatus();
+}
+function pickStyle(id) {
+  stylePrefs.pick = id === churchStyleId ? '' : id;
+  saveStylePrefs();
+  applyStyle();
+  renderStyleBox();
+}
+function backToChurchStyle() {
+  stylePrefs = { pick: '', tweaks: {} };
+  cssDraft = null;
+  saveStylePrefs();
+  applyStyle();
+  renderStyleBox();
+  renderPictures();
+}
+
+// The church's styles and pictures, from its database (and again after a church admin saves one)
+async function loadChurchStyles() {
+  const host = appHost();
+  if (!host) return;
+  try {
+    const settings = await host.db.get('settings').catch(() => ({}));
+    const rows = (await host.db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows;
+    churchStyles = rows.map(row => row.doc).filter(doc => doc && doc.type === 'style').map(upgradeStyle)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const pick = settings.presentationStyle;
+    churchStyleId = BUILT_IN_STYLES[pick] || churchStyles.some(style => style.id === pick) ? pick : 'plain';
+    const pics = (await host.db.allDocs({ startkey: 'bg-', endkey: 'bg-￿', include_docs: true })).rows;
+    libraryPictures = pics.map(row => row.doc).filter(doc => doc && doc.type === 'background')
+      .map(doc => ({ id: doc._id, name: String(doc.name || 'Picture') })).sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) { console.error('Styles:', err); }
+  applyStyle();
+  renderStyleBox();
+  renderPictures();
+}
+// What phones following are sent: the style picked here, before this device's own changes, and none of the
+// church's pictures (a phone following has the built-in drawings only)
+function sharedStyle() {
+  const style = pickedStyle();
+  if (typeof style === 'string') return { basedOn: style, values: {}, css: '' };
+  const values = { ...style.values };
+  ['background', 'backPicture', 'stillPicture', 'frontPicture'].forEach(key => delete values[key]);
+  return { name: style.name, basedOn: style.basedOn, values, css: style.css };
+}
+// A phone following: the style the person sharing uses
+function followSharedStyle(shared) {
+  const next = shared && typeof shared === 'object' ? upgradeStyle({ ...shared, _id: 'shared' }) : null;
+  if (JSON.stringify(next) === JSON.stringify(followStyle)) return;
+  followStyle = next;
+  applyStyle();
+  renderStyleBox();
+}
+
+// ---- Blank screens (#169): capital B and W fill the screen with the style's color for each; again to come back.
+// Mirrors blank with the main window (the room's screen is often a mirror). Search still shows.
+let blankNow = ''; // 'B' or 'W' while blanked
+function blankScreen(which) {
+  setBlank(blankNow === which ? '' : which);
+  openMirrors().forEach(win => { try { win.setBlank(blankNow); } catch (err) { /* closed */ } });
+}
+function setBlank(which) {
+  blankNow = which;
+  updateBlank();
+}
+function updateBlank() {
+  const v = styleNow.values, body = document.body;
+  body.classList.toggle('blanked', !!blankNow);
+  body.classList.toggle('blank-keep', !!blankNow && !!v['blank' + blankNow + 'Keep']);
+  if (blankNow) document.documentElement.style.setProperty('--blank-color', v['blank' + blankNow] || (blankNow === 'B' ? '#000000' : '#ffffff'));
+}
+
+// ---- The copyright line of a CCLI song stays on screen (#169): a style's custom CSS may move it or restyle it,
+// but if it hides it, it's put back, plainly, at the bottom of the words. Other songs: the style's call.
+function guardCopyright() {
+  if (!styleNow.css) return; // only custom CSS can hide it
+  const song = typeof current_song === 'object' && current_song && current_song.doc ? current_song : null;
+  const ccli = song ? String(song.doc.cclis ?? '').trim() : (document.body.dataset.ccli || '');
+  if (!ccli) return;
+  document.querySelectorAll('#cur_slide copyright').forEach(el => {
+    el.removeAttribute('style');
+    if (!el.textContent.trim()) return;
+    const look = getComputedStyle(el), box = el.getBoundingClientRect();
+    const hidden = look.display === 'none' || look.visibility === 'hidden' || Number(look.opacity) < .4 || parseFloat(look.fontSize) < 10
+      || box.width < 1 || box.height < 1 || box.bottom < 0 || box.top > window.innerHeight || box.right < 0 || box.left > window.innerWidth
+      || look.color === getComputedStyle(document.body).backgroundColor;
+    if (hidden) {
+      el.setAttribute('style', 'display: block !important; visibility: visible !important; opacity: 1 !important; position: relative !important;'
+        + ' left: auto !important; right: auto !important; top: auto !important; bottom: auto !important; transform: none !important;'
+        + ' font-size: max(12px, 1.8vmin) !important; color: var(--font-color) !important; clip-path: none !important;');
+    }
+  });
+}
+
+// ---- The church's pictures (#169): shared by every device, kept in the church's database ("bg-..." records,
+// which only church admins can save). A device from before keeps its own pictures for itself.
+const devicePictures = {}; // this device's own, from before (or added by someone who isn't a church admin)
+async function libraryBlob(id) {
+  if (libraryBlobs[id]) return libraryBlobs[id];
+  const host = appHost();
+  if (!host) return null;
+  try { return (libraryBlobs[id] = await host.db.getAttachment(id, 'file')); } catch (err) { return null; }
+}
+// The pictures this screen shows: each one the style's pick ('' this device's own, if it has one; 'none')
+async function choosePictures() {
+  for (const which of PICTURES) {
+    const pick = styleNow.values[which + 'Picture'] || '';
+    const blob = pick === 'none' ? null : pick ? await libraryBlob(pick) : devicePictures[which];
+    if (blob) pictureBlobs[which] = blob; else delete pictureBlobs[which];
+  }
+  applyPictures();
+}
+// An SVG made safe to keep: no scripts or links out (as a background picture it can't run them anyway)
+function cleanSvg(text) {
+  return String(text)
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href\s*=\s*["'])\s*(?!#|data:)[^"']*/gi, '$1#');
+}
+async function addLibraryPicture(which, file) {
+  const host = appHost();
+  const blob = file.type === 'image/svg+xml' ? new Blob([cleanSvg(await file.text())], { type: 'image/svg+xml' }) : await shrinkPicture(file, which);
+  const id = 'bg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Picture';
+  await host.db.put({ _id: id, type: 'background', name, addedBy: host.user ? host.user._id : '', addedAt: new Date().toISOString(),
+    _attachments: { file: { content_type: blob.type || 'image/jpeg', data: blob } } });
+  libraryBlobs[id] = blob;
+  libraryPictures.push({ id, name });
+  libraryPictures.sort((a, b) => a.name.localeCompare(b.name));
+  return id;
+}
+
+// ---- The Menu's Style section: pick a style, change it on this device, and (church admins) save it for the
+// church, with its custom CSS. Made from presstyle.js's list, so a new setting shows here with no more work.
+// The Background group is shown under This screen and Backgrounds instead.
+function styleSectionHtml() {
+  return '<section id="styleSection"><h4>Style</h4><div id="styleBox"></div></section>';
+}
+function renderStyleBox() {
+  const box = document.getElementById('styleBox');
+  if (!box) return;
+  const follower = isFollower(), picked = pickedStyle(), admin = !follower && isChurchAdmin() && !!appHost();
+  let html = '';
+  if (follower) {
+    html += '<p class="help-note">This phone shows the style of the person sharing' + (followStyle ? ' (' + escapeText(followStyle.name) + ')' : '') + '. Change it here for this phone only.</p>';
+  } else if (savedStyle) {
+    html += '<p class="help-note">This downloaded presentation keeps the style it was saved with. Change it here for this device only.</p>';
+  } else {
+    const option = (id, name) => '<option value="' + escapeText(id) + '"' + (id === styleId(picked) ? ' selected' : '') + '>' + escapeText(name)
+      + (id === churchStyleId ? ' (the church\'s)' : '') + '</option>';
+    html += '<div class="picture-row"><span>Style</span><span><select id="stylePick" onchange="pickStyle(this.value)">'
+      + Object.keys(BUILT_IN_STYLES).map(id => option(id, BUILT_IN_STYLES[id].name)).join('')
+      + churchStyles.map(style => option(style.id, style.name)).join('') + '</select></span>'
+      + '<span class="help-note">' + escapeText(typeof picked === 'string' ? BUILT_IN_STYLES[picked].about : 'One of the church\'s own styles, based on ' + BUILT_IN_STYLES[picked.basedOn].name + '.') + '</span></div>';
+  }
+  html += '<div id="styleStatus"></div>';
+  html += '<details id="styleLook"' + (styleLookOpen ? ' open' : '') + ' ontoggle="styleLookOpen = this.open"><summary>Change the look</summary><div id="styleControls"></div></details>';
+  if (admin) {
+    html += '<div class="style-admin"><button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>'
+      + '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
+      + (styleId(picked) !== churchStyleId ? '<button type="button" class="btn" onclick="useForChurch()">Use for the whole church</button>' : '') + '</div>'
+      + '<p class="help-note">Church admins: Save for the church keeps these changes in the style for everyone. Other people\'s changes stay on their own device.</p>'
+      + '<details id="styleCssBox"' + (cssDraft !== null ? ' open' : '') + '><summary>Custom CSS</summary>'
+      + '<p class="help-note">For anything the settings above don\'t cover. It shows as you type, and is saved with Save for the church. '
+      + '<b>It can hide the Menu button: press h to open the Menu. If it hides the Menu too, remove it from the style in Admin, Presentation styles.</b></p>'
+      + '<textarea id="styleCssText" spellcheck="false" rows="8" oninput="setCssDraft(this.value)">' + escapeText(cssDraft !== null ? cssDraft : (typeof picked === 'string' ? '' : picked.css)) + '</textarea>'
+      + '<details class="more"><summary>Parts you can style</summary>' + stylePartsHtml(escapeText) + '</details></details>';
+  }
+  html += '<p id="styleProblem" class="help-note problem" hidden></p>';
+  box.innerHTML = html;
+  renderStyleStatus();
+  renderStyleControls();
+}
+let styleLookOpen = false;
+function renderStyleStatus() {
+  const box = document.getElementById('styleStatus');
+  if (!box) return;
+  box.innerHTML = deviceChanged() || cssDraft !== null
+    ? '<p class="help-note style-changed">' + (cssDraft !== null ? 'Custom CSS not saved yet. ' : '') + (deviceChanged() ? 'Changed on this device. ' : '')
+      + '<button type="button" class="btn" onclick="backToChurchStyle()">Back to ' + (isFollower() ? 'theirs' : 'the church style') + '</button></p>'
+    : '';
+}
+function renderStyleControls() {
+  const box = document.getElementById('styleControls');
+  if (!box) return;
+  const v = styleNow.values, base = resolveStyle(pickedStyle(), {}).values;
+  let html = '', group = '';
+  for (const s of STYLE_SETTINGS) {
+    if (s.group === 'Background') continue; // under This screen and Backgrounds
+    if (s.when && !s.when(v)) continue;
+    if (s.group !== group) { group = s.group; html += '<h5>' + escapeText(group) + '</h5>'; }
+    const id = 'style-' + s.key, value = v[s.key], changed = s.key in stylePrefs.tweaks && value !== base[s.key];
+    let control = '';
+    if (s.kind === 'choice') {
+      control = '<select id="' + id + '" onchange="setTweak(\'' + s.key + '\', ' + (typeof s.default === 'number' ? 'Number(this.value)' : 'this.value') + ')">'
+        + s.choices.map(([val, label]) => '<option value="' + escapeText(String(val)) + '"' + (val === value ? ' selected' : '') + '>' + escapeText(label) + '</option>').join('') + '</select>';
+    } else if (s.kind === 'number') {
+      control = '<input type="range" id="' + id + '" min="' + s.min + '" max="' + s.max + '" step="' + s.step + '" value="' + value + '"'
+        + ' oninput="this.nextElementSibling.textContent = this.value + \' ' + escapeText(s.unit) + '\'; setTweak(\'' + s.key + '\', Number(this.value), false)">'
+        + '<span class="style-value">' + value + ' ' + escapeText(s.unit) + '</span>';
+      if (s.key === 'titleSize' && !value) control = control.replace('>0 ' + escapeText(s.unit), '>automatic');
+    } else if (s.kind === 'toggle') {
+      control = switchHtml(id, '', !!value, 'setTweak(\'' + s.key + '\', this.checked)');
+    } else if (s.kind === 'color') {
+      const auto = s.default === '' ? '<label class="style-auto"><input type="checkbox"' + (value === '' ? ' checked' : '')
+        + ' onchange="setTweak(\'' + s.key + '\', this.checked ? \'\' : this.parentElement.previousElementSibling.value)"> Automatic</label>' : '';
+      control = '<input type="color" id="' + id + '" value="' + escapeText(value || autoColor(s.key)) + '"' + (value === '' && s.default === '' ? ' disabled' : '')
+        + ' oninput="setTweak(\'' + s.key + '\', this.value, false)">' + auto;
+    }
+    html += '<div class="picture-row style-row' + (changed ? ' style-row-changed' : '') + '"><label for="' + id + '">' + escapeText(s.label) + '</label>'
+      + '<span class="picture-pick">' + control + '</span>' + (s.help ? '<span class="help-note">' + escapeText(s.help) + '</span>' : '') + '</div>';
+  }
+  box.innerHTML = html;
+}
+// The color an automatic color setting shows as now, for its color box
+function autoColor(key) {
+  const probe = { wordColor: '#slides', screenColor: 'body', labelColor: '#slides chunk', chordColor: '#slides c' }[key];
+  const el = probe && document.querySelector(probe);
+  if (!el) return '#808080';
+  const look = getComputedStyle(el, key === 'labelColor' ? '::before' : null);
+  const rgb = (key === 'screenColor' ? look.backgroundColor : look.color).match(/[\d.]+/g);
+  if (!rgb || rgb.length < 3) return '#808080';
+  return '#' + rgb.slice(0, 3).map(n => Math.round(Number(n)).toString(16).padStart(2, '0')).join('');
+}
+function setCssDraft(text) {
+  cssDraft = text;
+  applyStyle();
+  renderStyleStatus();
+}
+function styleProblem(text) {
+  const p = document.getElementById('styleProblem');
+  if (!p) return;
+  p.textContent = text;
+  p.hidden = !text;
+}
+// Church admins: this screen's look, kept in a church style for everyone (the one picked, or a new one)
+async function saveStyleForChurch(asNew) {
+  const host = appHost();
+  if (!host || !isChurchAdmin()) return;
+  const picked = pickedStyle(), church = typeof picked === 'string' ? null : picked;
+  let name = church ? church.name : '';
+  if (asNew || !church) {
+    name = prompt('A name for this style', church ? church.name + ' 2' : 'Our style');
+    if (!name || !name.trim()) return;
+    name = name.trim().slice(0, 60);
+  }
+  const basedOn = church ? church.basedOn : picked;
+  const values = { ...(church ? church.values : {}), ...stylePrefs.tweaks };
+  const builtIn = resolveStyle(basedOn, {}).values; // keep only what differs from the built-in it's based on
+  for (const key of Object.keys(values)) if (values[key] === builtIn[key]) delete values[key];
+  const css = cssDraft !== null ? cssDraft : (church ? church.css : '');
+  const id = asNew || !church ? 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : church.id;
+  try {
+    await host.db.upsert(id, doc => ({ ...doc, type: 'style', v: STYLE_VERSION, name, basedOn, values, css,
+      updatedBy: host.user ? host.user._id : '', updatedAt: new Date().toISOString() }));
+  } catch (err) {
+    return styleProblem("Couldn't save the style: " + (err.reason || err.message || err));
+  }
+  stylePrefs = { pick: id === churchStyleId ? '' : id, tweaks: {} };
+  cssDraft = null;
+  saveStylePrefs();
+  await loadChurchStyles();
+}
+async function useForChurch() {
+  const host = appHost();
+  if (!host || !isChurchAdmin()) return;
+  const id = styleId(pickedStyle());
+  try {
+    await host.db.upsert('settings', doc => ({ ...doc, presentationStyle: id }));
+  } catch (err) {
+    return styleProblem("Couldn't change the church's style: " + (err.reason || err.message || err));
+  }
+  churchStyleId = id;
+  stylePrefs.pick = '';
+  saveStylePrefs();
+  renderStyleBox();
+}
+// Download: the presentation keeps the look it has now
+function withSavedStyle(source) {
+  const page = new DOMParser().parseFromString(source, 'text/html');
+  const meta = page.createElement('meta');
+  meta.id = 'savedStyle';
+  meta.setAttribute('content', JSON.stringify({ name: styleName(pickedStyle()), basedOn: 'plain', values: styleNow.values, css: styleNow.css }));
+  page.head.append(meta);
+  return '<!DOCTYPE html>\n' + page.documentElement.outerHTML;
 }

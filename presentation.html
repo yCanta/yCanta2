@@ -396,7 +396,14 @@
       body.presentation chunk,
       body.presentation .booktitle {
         clear: both;
-        font-weight: bold;
+        font-weight: var(--word-weight, bold);
+      }
+      /* The style's font and title size (presstyle.js: wordFont, titleSize); unset, the usual ones */
+      body.presentation #slides {
+        font-family: var(--word-font);
+      }
+      body.presentation stitle {
+        font-size: var(--title-size, 1em);
       }
 
       body.presentation copyright {
@@ -405,17 +412,20 @@
           browser-prefix lines with // notes, which CSS doesn't have, cancelled this one, #170) */
       }
 
-      body.presentation author, 
+      /* The song info grows and shrinks with the words (#103): a share of their size (presstyle.js metaSize),
+         never smaller than easy to read */
+      body.presentation author,
       body.presentation copyright,
       body.presentation scripture_ref {
         padding-right: 1em;
-        font-size: x-large;
+        font-size: max(16px, var(--meta-size, .3em));
         font-style: italic;
         float: left;
       }
       body.presentation key {
+        display: var(--key-display, inline);
         padding-right: 1em;
-        font-size: x-large;
+        font-size: max(16px, var(--meta-size, .3em));
         font-style: italic;
         float: right;
       }
@@ -426,9 +436,9 @@
          slide is fitted with it in, so both always fit. */
       .second-lang {
         clear: both;
-        font-weight: bold;
-        font-size: .8em;
-        opacity: .75;
+        font-weight: var(--word-weight, bold);
+        font-size: var(--second-size, .8em);
+        opacity: var(--second-opacity, .75);
         margin-top: .5em;
       }
       body.wholesong .second-lang {
@@ -768,6 +778,72 @@
       }
       #help .picture-row .segmented label {
         padding: .35rem .75rem;
+      }
+      /* Add a picture: a button that opens the file picker (its input is hidden) */
+      #help .picture-add {
+        margin: 0;
+        padding: .15rem .6rem;
+        font-size: .8rem;
+        cursor: pointer;
+      }
+      #help .picture-pick select {
+        font: inherit;
+        font-size: .85rem;
+        max-width: 14rem;
+      }
+      /* The Style section (#169): its settings in groups, made from presstyle.js's list. Rows are the picture
+         rows above; a setting this device changed is marked with a bar in the song color. */
+      #help #styleControls h5 {
+        margin: .8rem 0 .4rem;
+        font-size: .85rem;
+        color: var(--light-text-color);
+      }
+      #help .style-row {
+        padding-left: .4rem;
+        border-left: 3px solid transparent;
+      }
+      #help .style-row-changed {
+        border-left-color: var(--song-color);
+      }
+      #help .style-row input[type=range] {
+        width: 10rem;
+      }
+      #help .style-value, #help .style-auto {
+        font-size: .8rem;
+        color: var(--light-text-color);
+      }
+      #help .style-changed .btn, #help .style-admin .btn {
+        margin: .2rem .4rem .2rem 0;
+      }
+      #help .style-admin {
+        display: flex;
+        flex-wrap: wrap;
+        margin-top: .6rem;
+      }
+      #help textarea#styleCssText {
+        width: 100%;
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: .8rem;
+        color: var(--text-color);
+        background-color: var(--background-color);
+        border: 1px solid var(--line-color, rgba(128, 128, 128, .4));
+        border-radius: 6px;
+        padding: .4rem;
+      }
+      #help .style-parts {
+        font-size: .8rem;
+        border-collapse: collapse;
+      }
+      #help .style-parts th {
+        text-align: left;
+        padding: .5rem 0 .2rem;
+      }
+      #help .style-parts td {
+        padding: .1rem .6rem .1rem 0;
+        vertical-align: top;
+      }
+      #help .help-note.problem {
+        color: var(--danger-text);
       }
       /* a screen's Background: the name above its choices, so they fit on one line */
       #help .picture-row.bg-row {
@@ -1302,15 +1378,24 @@
       /*====================================*/
       /* Chord style overrides below        */
       /*====================================*/
+      /* Part labels and chords (#103): a gray between the words and the screen, so they read apart from the
+         words; the style can pick its own color and size (presstyle.js labelColor, labelSize, chordColor,
+         chordSize). The grays are worked out here on body, so they follow f and t. */
+      body {
+        --label-auto: color-mix(in srgb, var(--font-color) 55%, var(--bg-color));
+        --chord-auto: color-mix(in srgb, var(--font-color) 65%, var(--bg-color));
+      }
       chunk:before {
         display: block;
-        margin-bottom: 1em;
-        font-size: 60%;
-        font-style: italic; 
+        margin-bottom: calc(.6em / var(--label-size, .6)); /* the same room for chords, whatever the label's size */
+        font-size: calc(var(--label-size, .6) * 1em);
+        font-style: italic;
+        color: var(--label-color, var(--label-auto));
       }
       body.presentation chunk[type=verse] span {
-        font-size: 60%;
-        font-style: italic; 
+        font-size: calc(var(--label-size, .6) * 1em);
+        font-style: italic;
+        color: var(--label-color, var(--label-auto));
       }
       body.nochords chunk:before {
         margin-bottom: 0em;
@@ -1320,8 +1405,10 @@
       }
       c {
         position: absolute;
-        bottom: 1em;
+        bottom: calc(1em / var(--chord-size, 1)); /* a line's height up, in the line's size, whatever the chord's */
         white-space: nowrap;
+        font-size: calc(var(--chord-size, 1) * 1em);
+        color: var(--chord-color, var(--chord-auto));
       }
       body.nochords c {
         display: none;
@@ -1456,45 +1543,51 @@
       body.has-backdrop #slides .content, body.has-front #slides .content {
         text-shadow: 0 0 .3em rgba(var(--veil-rgb), .85), 0 .04em .12em rgba(var(--veil-rgb), .9);
       }
-      /* Calm words: with a background picture or drawing, the words stop at a set size and sit in the middle,
-         so the picture shows around them (scaleText sets the size and the top margin). Bible verses stay left. */
-      body.calm-words:not(.wholesong):not(.gridview) #slides .content {
+      /* Centered words (calm-words): the words stop at a set size and sit in the middle, so a background shows
+         around them (scaleText sets the size and the top margin). The style says when (presstyle.js layout:
+         always, never, or with a background), and presentation.js styleClasses() sets these classes:
+         calm-words, words-center (align), labels-corner and labels-none (labelPlace). Bible verses stay left. */
+      body.words-center:not(.wholesong):not(.gridview) #slides .content {
         text-align: center;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides line {
+      body.words-center:not(.wholesong):not(.gridview) #slides line {
         margin-right: 2em; /* matches the room on the left for chords, so lines center */
       }
-      body.calm-words.nochords:not(.wholesong):not(.gridview) #slides line {
+      body.words-center.nochords:not(.wholesong):not(.gridview) #slides line {
         margin-right: 0;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type="bible"] {
+      body.words-center:not(.wholesong):not(.gridview) #slides chunk[type="bible"] {
         text-align: left;
       }
       /* the small text, out of the way of the words, in a plain sans-serif that stays sharp on a projector:
          the part's name in the bottom left corner (no colon), the song's author in the bottom right on its
          first part with the key (musicians read the main screen too), and the copyright at the bottom in the
-         middle on its last. The title is a little smaller than the words. */
+         middle on its last. The title is a little smaller than the words. Its size: presstyle.js cornerSize. */
       body.calm-words:not(.wholesong):not(.gridview) #slides stitle {
-        font-size: .8em;
+        font-size: var(--title-size, .8em);
         padding-bottom: .5em; /* padding, not margin: a margin would merge with the room kept for chords */
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides .song-info,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
       body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
         position: absolute;
         bottom: 1.2rem;
         margin: 0;
         padding: 0;
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
-        font-size: max(14px, 2.2vmin);
+        font-size: max(14px, calc(var(--corner-size, 2.2) * 1vmin));
         font-weight: normal;
         font-style: normal;
         opacity: .75;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
         left: 1rem;
+        color: var(--label-color, currentColor); /* automatic: the words' color, dimmed like the other corners */
+      }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
+        color: inherit;
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides .song-info {
         right: 1rem;
@@ -1512,42 +1605,52 @@
         font-size: inherit;
         font-style: inherit;
       }
+      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info key {
+        display: var(--key-display, inline);
+      }
       body.calm-words:not(.wholesong):not(.gridview) #slides .song-info :empty {
         display: none;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
         font-size: 0;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
         content: 'Verse ' attr(data-verse);
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=pre-chorus]:before { content: 'Pre-Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=chorus]:before { content: 'Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type="final chorus"]:before { content: 'Final Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=bridge]:before { content: 'Bridge'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=ending]:before { content: 'Ending'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=pre-chorus]:before { content: 'Pre-Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=chorus]:before { content: 'Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type="final chorus"]:before { content: 'Final Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=bridge]:before { content: 'Bridge'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=ending]:before { content: 'Ending'; }
       body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
         left: 25%;
         right: 25%;
         text-align: center;
-        font-size: max(12px, 1.8vmin);
+        font-size: max(12px, calc(var(--corner-size, 2.2) * .82vmin));
       }
       /* a song with one part has its author and copyright on the same screen: the copyright goes above */
       body.calm-words:not(.wholesong):not(.gridview) #slides .song-info ~ copyright {
         bottom: 3.4rem;
       }
+      /* Part labels hidden (labels-none) */
+      body.labels-none:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-none:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
+        display: none;
+      }
       /* chords sit above each line and reach up into what comes before it; the part's label kept that room
-         open, so with the label moved to a corner, the part keeps the room itself */
-      body.calm-words:not(.nochords):not(.wholesong):not(.gridview) #slides chunk {
+         open, so with the label moved to a corner or hidden, the part keeps the room itself */
+      body.labels-corner:not(.nochords):not(.wholesong):not(.gridview) #slides chunk,
+      body.labels-none:not(.nochords):not(.wholesong):not(.gridview) #slides chunk {
         padding-top: 1em;
       }
-      /* chords a soft gold and lighter than the words, so a musician's eye can tell the chord rows from the
-         words at a glance (a darker gold for dark words, a light gold for white words) */
-      :root {
-        --chord-color: #8a5a00;
+      /* chords, when centered, a soft gold and lighter than the words, so a musician's eye can tell the chord
+         rows from the words at a glance (a darker gold for dark words, a light gold for white words). The
+         style's own chord color wins (the c rule above). */
+      body.calm-words:not(.wholesong):not(.gridview) #slides {
+        --chord-auto: #8a5a00;
       }
-      body.white, body.has-art {
-        --chord-color: #fde68a;
+      body.calm-words.white:not(.wholesong):not(.gridview) #slides, body.calm-words.has-art:not(.wholesong):not(.gridview) #slides {
+        --chord-auto: #fde68a;
       }
       /* T and F with a background: T alone (dark words on a black screen) and F alone (white words on a white
          screen) are how the screen is blanked, so the background picture or drawing and the words go too */
@@ -1560,9 +1663,20 @@
         visibility: hidden;
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides c {
-        color: var(--chord-color);
         font-weight: normal;
         opacity: .9;
+      }
+      /* Blank screens (#169): capital B and W fill the screen with the style's color for each (presstyle.js
+         blankB, blankW), the words and the thin bar gone and the background too unless the style keeps it.
+         Search still shows. presentation.js blankScreen() sets the classes and --blank-color. */
+      body.blanked {
+        background-color: var(--blank-color) !important;
+      }
+      body.blanked #slides, body.blanked #progress, body.blanked #joinCard, body.blanked #sugCard {
+        visibility: hidden !important;
+      }
+      body.blanked:not(.blank-keep) #backdrop, body.blanked:not(.blank-keep) #bdFront {
+        display: none !important;
       }
       #bdVeil {
         position: absolute;

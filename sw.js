@@ -31,6 +31,7 @@ var prefetchedURLs = [
   'index.html',
   'presentation.html',
   'presentation.js',
+  'presstyle.js',
   'live.js',
   'live.html',
   'qrcode.min.js',
