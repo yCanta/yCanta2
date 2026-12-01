@@ -11,12 +11,17 @@
   --background-color-rgb: 255,255,255;
   --text-color: black;
   --light-text-color: #555;
+  --danger-color: crimson; /* a button or mark for deleting, and error pop-ups */
+  --danger-text: crimson; /* a problem said in words: errors, a deleted or old version, a rejected song */
 
   --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
   --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
   --btn-color: white; /* buttons: their own surface and edge, so they stand out in dark mode too */
   --btn-edge: transparent;
   --btn-raised: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge); /* a raised button or bar: its shadow and edge (the theme blocks below set both) */
+  --scrim: rgba(0, 0, 0, .4); /* the dark layer behind an open window or panel, in both modes */
+  --line-color: rgba(128, 128, 128, .35); /* a border or divider (grey, so it shows in both modes) */
+  --line-strong: rgba(128, 128, 128, .5); /* a border that needs to stand out more */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow, in --light-text-color */
 }
 :root.dark {
@@ -32,6 +37,8 @@
   --background-color-rgb: 18,18,18;
   --text-color: white;
   --light-text-color: #bbb;
+  --danger-color: crimson; /* a button or mark for deleting, and error pop-ups */
+  --danger-text: #ff8080; /* lighter, to read on the dark background */
 
   --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.5);
   --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.3);
@@ -53,6 +60,8 @@
     --background-color-rgb: 18,18,18;
     --text-color: white;
     --light-text-color: #bbb;
+    --danger-color: crimson; /* a button or mark for deleting, and error pop-ups */
+    --danger-text: #ff8080; /* lighter, to read on the dark background */
 
     --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.5);
     --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.3);
@@ -73,6 +82,8 @@
     --background-color-rgb: 255,255,255;
     --text-color: black;
     --light-text-color: #555;
+    --danger-color: crimson; /* a button or mark for deleting, and error pop-ups */
+    --danger-text: crimson; /* a problem said in words: errors, a deleted or old version, a rejected song */
 
     --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
     --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
@@ -311,7 +322,7 @@ html::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(0, 0, 0, .35);
+  background-color: var(--scrim);
   opacity: 0;
   transition: opacity .25s;
 }
@@ -384,7 +395,7 @@ html::after {
 .download-tip {
   margin: .8rem 0 0;
   padding-top: .6rem;
-  border-top: 1px solid rgba(128, 128, 128, .25);
+  border-top: 1px solid var(--line-color);
   font-size: .8rem;
   color: var(--light-text-color);
 }
@@ -595,7 +606,7 @@ legend {
 }
 #songbook_content.showStatus li[data-song-status="r"] a:before {
   --ico: var(--i-close);
-  color: orangered;
+  color: var(--danger-text);
 }
 #songbook_content.showStatus li[data-song-status="a"] a:before {
   --ico: var(--i-check);
@@ -730,7 +741,7 @@ button.inline-icon:focus-visible {
   box-shadow: 0 10px 40px rgba(0, 0, 0, .35);
 }
 .task-dialog::backdrop {
-  background: rgba(0, 0, 0, .45);
+  background: rgba(0, 0, 0, .4); /* --scrim, written out: older browsers give a ::backdrop none of the page's variables */
 }
 /* One that works with songs shown behind it (TaskDialog { movable }: Find versions, Link versions, Find Spanish
    songs, #90 #117): the page isn't dimmed or locked (the songs scroll), and its title bar drags it aside
@@ -821,7 +832,7 @@ button.inline-icon:focus-visible {
 .notyf__toast.notyf__toast--error {
   background: var(--btn-color) !important;
   color: var(--text-color);
-  border-left: 5px solid orangered;
+  border-left: 5px solid var(--danger-color);
   border-radius: 1rem; /* rounded like the app's cards and dialogs */
   box-shadow: 0 3px 12px rgba(0, 0, 0, .2), inset 0 0 0 1px var(--btn-edge);
 }
@@ -829,7 +840,7 @@ button.inline-icon:focus-visible {
   background: var(--btn-color) !important;
 }
 .notyf__toast--error .notyf__icon--error {
-  background: orangered;
+  background: var(--danger-color);
   color: white;
   width: 1.3rem;
   height: 1.3rem;
@@ -947,31 +958,26 @@ button.inline-icon:focus-visible {
 .task-dialog .btn {
   margin: 0;
 }
-.task-dialog .btn.danger {
-  background-color: crimson;
+.btn.danger { /* a button that deletes or can't be undone */
+  background-color: var(--danger-color);
   color: white;
 }
 .task-dialog :focus-visible {
   outline: 3px solid var(--song-color);
   outline-offset: 2px;
 }
-.task-dialog {
-  --task-error: #b3001b;
-}
 :root.dark .task-dialog {
-  --task-error: #ff8080;
   background-color: #262626;
   border: 1px solid #555;
 }
 @media (prefers-color-scheme: dark) {
   :root:not(.light) .task-dialog {
-    --task-error: #ff8080;
     background-color: #262626;
     border: 1px solid #555;
   }
 }
 .task-dialog .task-error {
-  color: var(--task-error);
+  color: var(--danger-text);
   font-weight: bold;
 }
 .task-dialog .task-status:empty {
@@ -1066,7 +1072,7 @@ button.inline-icon:focus-visible {
   padding: 0;
   border: 0;
   background: none;
-  color: gray;
+  color: var(--light-text-color);
   cursor: nwse-resize;
   touch-action: none; /* a finger drags the corner, not the page */
 }
@@ -1085,7 +1091,7 @@ button.inline-icon:focus-visible {
 }
 #chunkPreview .preview-head h5 {
   margin: 0;
-  color: darkgray;
+  color: var(--light-text-color);
 }
 #chunkPreview .preview-part {
   flex: 1;
@@ -1201,7 +1207,7 @@ button.inline-icon:focus-visible {
 }
 #playerDock .player-head {
   margin: 0;
-  color: darkgray;
+  color: var(--light-text-color);
   cursor: grab;
 }
 #playerDock .player-foot {
@@ -1534,18 +1540,18 @@ body > .version-menu { /* "body >": over the language list's panel rules further
 .deleted button,
 .deleted a,
 .deleted {
-  color: gray !important;
+  color: var(--light-text-color) !important;
 }
 .deleted .float-menu {
   pointer-events: none;
   cursor: default;
 }
 .revision .revision{
-  color: gray;
+  color: var(--light-text-color);
 }
 /* An open deleted song: read-only, with who deleted it and a Restore button (#69) */
 .deleted-song .deleted-note {
-  color: red;
+  color: var(--danger-text);
   font-weight: bold;
   margin: .5rem 0;
 }
@@ -1562,12 +1568,12 @@ body > .version-menu { /* "body >": over the language list's panel rules further
 }
 /* An old version: who saved it and when, under its header (like the deleted note) */
 .rev-note {
-  color: red;
+  color: var(--danger-text);
   font-weight: bold;
   margin: 0 0 .5rem;
 }
 li[data-song-deleted="true"] a {
-  color: gray;
+  color: var(--light-text-color);
   text-decoration: line-through;
 }
 li[data-song-id="section"] {
@@ -1598,17 +1604,17 @@ li[data-song-id="reading"] > a {
   white-space: pre-line;
 }
 .reading-text sup {
-  color: gray;
+  color: var(--light-text-color);
 }
 .reading-text .reading-credit {
-  color: gray;
+  color: var(--light-text-color);
   font-size: .75rem;
   margin-top: 1rem;
 }
 /* Under the song editor's scripture box: how the references will be written, and any the Bible doesn't
    know, and why (#157) */
 .ref-note {
-  color: gray;
+  color: var(--light-text-color);
   font-size: .8rem;
   font-style: italic;
   margin: .25rem 0 1.25rem;
@@ -1629,13 +1635,13 @@ li[data-song-id="reading"] > a {
 }
 .row-hint {
   flex-basis: 100%;
-  color: gray;
+  color: var(--light-text-color);
   font-size: .8rem;
   font-style: italic;
   margin: .2rem 0 .4rem;
 }
 .ref-note .problem, .row-hint.problem, .export-help.problem {
-  color: orangered;
+  color: var(--danger-text);
 }
 .edit_pencil {
   margin-right: 1.5rem;
@@ -1707,7 +1713,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   font: inherit;
   color: var(--text-color);
   background: rgba(var(--edit-color-rgb), .5);
-  border: 1px solid rgba(128, 128, 128, .45);
+  border: 1px solid var(--line-strong);
   border-radius: 2rem;
   padding: .15rem .65rem;
   margin-right: .75rem;
@@ -1853,7 +1859,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   gap: .3rem;
   max-width: 100%;
   padding: .2rem .4rem;
-  border: 1px solid rgba(128, 128, 128, .45);
+  border: 1px solid var(--line-strong);
   border-radius: .5rem;
   background-color: var(--background-color);
   cursor: text;
@@ -2142,7 +2148,7 @@ li.sortable-drag > a {
   padding: .25rem .6rem;
   font-size: 1.3rem;
   line-height: 1;
-  color: gray;
+  color: var(--light-text-color);
   cursor: grab;
 }
 .list {
@@ -2231,7 +2237,7 @@ li.sortable-drag > a {
 #songbook_content.showStatus li[data-song-status="n"] > button.status-btn::before,
 #songbook_content.showStatus li:not([data-song-status="a"]):not([data-song-status="r"]) > button.status-btn::before { --ico: var(--i-tilde); }
 #songbook_content.showStatus li[data-song-status="a"] > button.status-btn::before { --ico: var(--i-check); color: mediumseagreen; } /* readable in dark mode too */
-#songbook_content.showStatus li[data-song-status="r"] > button.status-btn::before { --ico: var(--i-close); color: orangered; }
+#songbook_content.showStatus li[data-song-status="r"] > button.status-btn::before { --ico: var(--i-close); color: var(--danger-text); }
 #songbook_content.showStatus li:has(> .status-btn) > a::before {
   content: none;
 }
@@ -2249,7 +2255,7 @@ li.sortable-drag > a {
 .contenteditable-disabled {color: var(--light-text-color); cursor: pointer}
 .contenteditable-disabled:focus {cursor: pointer; color: black;}
 [contenteditable=true]:empty:not(:focus):before{
-  color:grey;
+  color: var(--light-text-color);
   font-style:italic;
 }
 pre, .pre {
@@ -2612,7 +2618,7 @@ select:has(option[value=""]:checked) ~ :is(input) {
   margin: -2px 1rem .5rem; /* -2px: up against the row's edge, over the gap under it */
   padding: .6rem .75rem;
   background-color: var(--edit-color);
-  border: 1px solid rgba(128, 128, 128, .2); /* the row's own edge */
+  border: 1px solid var(--line-color); /* the row's own edge */
   border-top: none;
   border-radius: 0 0 1rem 1rem;
   cursor: auto;
@@ -2626,7 +2632,7 @@ select:has(option[value=""]:checked) ~ :is(input) {
 }
 .comment-item {
   padding: .35rem 0;
-  border-bottom: 1px solid rgba(128, 128, 128, .25);
+  border-bottom: 1px solid var(--line-color);
 }
 .comment-item.removed {
   color: var(--light-text-color);
@@ -2666,7 +2672,7 @@ select:has(option[value=""]:checked) ~ :is(input) {
   width: 100%;
   margin: .5rem 0 0;
   padding: .4rem .6rem;
-  border: 1px solid rgba(128, 128, 128, .45);
+  border: 1px solid var(--line-strong);
   border-radius: .75rem;
   font: inherit;
   resize: vertical;
@@ -2770,6 +2776,14 @@ body.present.songList #presentation {
   background: var(--background-color);
   box-shadow: inset 0 0 0 1px var(--light-text-color);
 }
+#progress_bar { /* an import's bar (import.js colors it by what's been read), with the PDF bar's edge and corners */
+  width: min(100%, 400px);
+  height: 1rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--background-color);
+  box-shadow: inset 0 0 0 1px var(--light-text-color);
+}
 #pdf_progress {
   width: 0%;
   height: 100%;
@@ -2808,7 +2822,7 @@ body.present.songList #presentation {
 }
 .export-card {
   background: var(--background-color);
-  border: 1px solid rgba(128, 128, 128, .35);
+  border: 1px solid var(--line-color);
   border-radius: 1rem;
   padding: .25rem 1rem;
   margin-bottom: 1rem;
@@ -2824,7 +2838,7 @@ body.present.songList #presentation {
   align-items: center;
   gap: .25rem .75rem;
   padding: .55rem 0;
-  border-bottom: 1px solid rgba(128, 128, 128, .2);
+  border-bottom: 1px solid var(--line-color);
 }
 .export-row:last-child {
   border-bottom: none;
@@ -2857,7 +2871,7 @@ body.present.songList #presentation {
   white-space: nowrap;
 }
 .split-pill button + button {
-  border-left: 1px solid rgba(128, 128, 128, .35);
+  border-left: 1px solid var(--line-color);
 }
 .split-pill button:active {
   background: var(--song-color);
@@ -3049,7 +3063,7 @@ input.seg-field {
 }
 /* Open, the bar and what's in it are one box */
 .export-more[open] {
-  border: 1px solid rgba(128, 128, 128, .35);
+  border: 1px solid var(--line-color);
   border-radius: 1rem;
   background: var(--background-color);
   overflow: hidden;
@@ -3057,7 +3071,7 @@ input.seg-field {
 .export-more[open] > summary {
   border-radius: 0;
   box-shadow: none;
-  border-bottom: 1px solid rgba(128, 128, 128, .35);
+  border-bottom: 1px solid var(--line-color);
 }
 .export-more .export-card {
   border: none;
@@ -3179,7 +3193,7 @@ body:not(.song) .show_for_songs { /* and what's only for exporting one song */
 }
 .export-actions-note { /* what a group's button does, under it */
   flex-basis: 100%;
-  color: gray;
+  color: var(--light-text-color);
 }
 #export .btn { /* the export's buttons stay on one line ("Export JSON" wrapped in its narrow table cell) */
   white-space: nowrap;
@@ -3342,7 +3356,7 @@ body:not(.song) .show_for_songs { /* and what's only for exporting one song */
   width: 100%;
   margin: .3rem 0;
   border: 0;
-  border-top: 1px solid rgba(128, 128, 128, .35);
+  border-top: 1px solid var(--line-color);
 }
 /* Admin only for admins, Install only when it's offered (their own rules elsewhere would lose to the flex above) */
 html:not(._admin):not(.churchAdmin) .account-menu .admin,
@@ -3380,8 +3394,8 @@ html._admin .account-menu .admin, html.churchAdmin .account-menu .admin, html.ch
   ul li a{
     padding: .3125rem .625rem;
     margin: 5px 0 5px 0;
-    border-top: 1px solid rgba(128, 128, 128, .25); /* faint in light and dark mode (#EEE glared white in dark) */
-    border-bottom: 1px solid rgba(128, 128, 128, .25);
+    border-top: 1px solid var(--line-color); /* faint in light and dark mode (#EEE glared white in dark) */
+    border-bottom: 1px solid var(--line-color);
     border-radius: 20px;
   }
   /* an editor's row buttons, level with the middle of these taller rows (the row's 1px edge, the link's 5px gap,
@@ -3889,7 +3903,7 @@ only screen and (max-height: 31.25rem) {
     bottom: 0;
   }
   ul li a{
-    border: 1px solid rgba(128, 128, 128, .2); /* the whole faint outline: a left edge alone showed as a "(" before each name */
+    border: 1px solid var(--line-color); /* the whole faint outline: a left edge alone showed as a "(" before each name */
     border-radius: 20px;
     padding: .125rem .5rem;
     margin: 2px 0 2px 0;
@@ -3910,7 +3924,7 @@ only screen and (max-height: 31.25rem) {
     border: 3px gray dashed;
     padding-top: 40vh;
     font-size: 2rem;
-    color: gray;
+    color: var(--light-text-color);
     text-align: center;
     z-index: 10;
   }
@@ -4114,7 +4128,7 @@ only screen and (max-height: 31.25rem) {
   width: .6rem;
   height: .6rem;
   border-radius: 50%;
-  background-color: crimson;
+  background-color: var(--danger-color);
   box-shadow: 0 0 0 2px var(--background-color);
 }
 .install-dot .accountBtn:not(.closed) .install-btn::after { /* in the menu: right after the words, on their line */
@@ -4141,7 +4155,7 @@ only screen and (max-height: 31.25rem) {
 .category-divider {
   margin: .6rem 0;
   border: 0;
-  border-top: 1px dashed rgba(128, 128, 128, .5);
+  border-top: 1px dashed var(--line-strong);
 }
 /* Editing the categories (UX audit #21): one row each, a grip to drag, a box to rename, the trash can to remove. About
    as wide as the list it edits, not the whole column (the help line and the boxes would stretch it). */
@@ -4170,7 +4184,7 @@ only screen and (max-height: 31.25rem) {
   font: inherit;
   padding: .2rem .4rem;
   border-radius: .4rem;
-  border: 1px solid rgba(128, 128, 128, .5);
+  border: 1px solid var(--line-strong);
   background: var(--background-color);
   color: var(--text-color);
 }
@@ -4221,7 +4235,7 @@ only screen and (max-height: 31.25rem) {
   flex-direction: column;
 }
 #helpOverlay::backdrop {
-  background: rgba(0, 0, 0, .35);
+  background: rgba(0, 0, 0, .4); /* --scrim (see .task-dialog::backdrop) */
 }
 #helpOverlay .help-top {
   display: flex;
@@ -4239,7 +4253,7 @@ only screen and (max-height: 31.25rem) {
   font: inherit;
   padding: .3rem .7rem;
   border-radius: 2rem;
-  border: 1px solid rgba(128, 128, 128, .5);
+  border: 1px solid var(--line-strong);
   background: var(--background-color);
   color: var(--text-color);
 }
@@ -4249,7 +4263,7 @@ only screen and (max-height: 31.25rem) {
   gap: .4rem;
   overflow-x: auto;
   padding: .3rem 1.25rem .6rem;
-  border-bottom: 1px solid rgba(128, 128, 128, .25);
+  border-bottom: 1px solid var(--line-color);
   scrollbar-width: none;
 }
 #helpOverlay .help-tab {
@@ -4298,8 +4312,8 @@ only screen and (max-height: 31.25rem) {
   min-width: 1.2em;
   padding: 0 .35em;
   border-radius: .3em;
-  border: 1px solid rgba(128, 128, 128, .5);
-  box-shadow: 0 1px 0 rgba(128, 128, 128, .5);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 0 var(--line-strong);
   font: .85em/1.5 system-ui, sans-serif;
   text-align: center;
 }
@@ -4335,7 +4349,7 @@ only screen and (max-height: 31.25rem) {
   align-items: center;
   gap: .3rem;
   padding: .125rem .625rem;
-  border: 1px solid rgba(128, 128, 128, .45);
+  border: 1px solid var(--line-strong);
   border-radius: 2rem;
   font-size: .85rem;
   color: var(--text-color);
@@ -4425,7 +4439,7 @@ only screen and (max-height: 31.25rem) {
   width: 100%;
   margin: .5rem 0 .2rem;
   padding: .2rem .75rem;
-  border: 1px solid rgba(128, 128, 128, .5);
+  border: 1px solid var(--line-strong);
   border-radius: 2rem;
   font-size: .85rem;
   color: var(--text-color);
@@ -4433,7 +4447,7 @@ only screen and (max-height: 31.25rem) {
 }
 .filter-group {
   padding: .1rem 0 .35rem;
-  border-top: 1px solid rgba(128, 128, 128, .3);
+  border-top: 1px solid var(--line-color);
 }
 .filter-group.unnamed {
   padding-top: .5rem;
@@ -4490,7 +4504,7 @@ only screen and (max-height: 31.25rem) {
   position: fixed;
   inset: 0;
   z-index: 49;
-  background-color: rgba(0, 0, 0, .4);
+  background-color: var(--scrim);
   opacity: 0;
   pointer-events: none;
   transition: opacity .2s;

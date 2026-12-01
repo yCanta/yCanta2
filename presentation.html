@@ -20,6 +20,7 @@
         --background-color-rgb: 255,255,255;
         --text-color: black;
         --light-text-color: #555;
+        --danger-text: crimson; /* a problem said in words (style.css) */
         --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
         --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
         --btn-color: white;
@@ -32,6 +33,7 @@
           --background-color-rgb: 18,18,18;
           --text-color: white;
           --light-text-color: #bbb;
+          --danger-text: #ff8080; /* a problem said in words (style.css) */
           --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.5);
           --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.3);
           --btn-color: #2c2c2c;
@@ -398,11 +400,9 @@
       }
 
       body.presentation copyright {
-        white-space: pre-wrap;                  //css-3
-        white-space: -moz-pre-wrap !important;  //Mozilla, since 1999
-        white-space: -pre-wrap;                 //Opera 4-6
-        white-space: -o-pre-wrap;               //Opera 7
-        word-wrap: break-word;                  //Internet Explorer 5.5+
+        white-space: pre-wrap;
+        overflow-wrap: break-word; /* a long word or link wraps instead of running off the screen. (Old
+          browser-prefix lines with // notes, which CSS doesn't have, cancelled this one, #170) */
       }
 
       body.presentation author, 
@@ -511,7 +511,7 @@
         transform: scale3d(0.9, 0.9, 1);
       }
       #help .btn.btn-stop {
-        color: #e0524a;
+        color: var(--danger-text);
       }
       #help .btn:disabled, #sugCard .btn:disabled { /* busy, like the app's export button; on the suggestion card, waiting for a song */
         opacity: .55;
@@ -624,7 +624,7 @@
       }
       /* presentation.js panelProblem: what went wrong, in the row of the button that failed (the app's problem color) */
       #help .help-note.panel-problem {
-        color: orangered;
+        color: var(--danger-text);
         font-weight: bold;
       }
       #help .screen-row .panel-problem {
