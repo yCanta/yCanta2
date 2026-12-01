@@ -135,6 +135,15 @@ await put('editor changes categories', true, 'eddie', { ...(await get('categorie
 const login = await put('viewer login re-puts categories with no rev (putIfNotExists)', false, 'vera', { _id: 'categories', categories: [] });
 rows.push(`      -> status the app sees at login: ${login.status} (putIfNotExists only ignores 409)`);
 
+// --- presentation styles and the church's pictures (#169): church admins only, by the rule's last line
+await put('church admin saves a presentation style', true, 'alice', { _id: 'style-test1', type: 'style', name: 'Ours', basedOn: 'plain', values: {}, css: '' });
+await put('editor changes a presentation style', false, 'eddie', { ...(await get('style-test1')), css: 'body { display: none }' });
+await put('viewer saves a presentation style', false, 'vera', { _id: 'style-test2', type: 'style', name: 'Mine', basedOn: 'plain', values: {}, css: '' });
+await put("church admin adds a picture to the church's pictures", true, 'alice', { _id: 'bg-test1', type: 'background', name: 'Sky' });
+await put("editor adds a picture to the church's pictures", false, 'eddie', { _id: 'bg-test2', type: 'background', name: 'Sea' });
+const settingsDoc = await get('settings');
+await put("viewer picks the church's style", false, 'vera', { ...(settingsDoc && settingsDoc._id ? settingsDoc : { _id: 'settings' }), presentationStyle: 'calm' });
+
 // --- kept old versions (#138 phase 2)
 const hist = (by, of = 's-vera1', rev = '3-abc123') => {
   let [n, h] = rev.split('-'); n = n.padStart(6, '0');

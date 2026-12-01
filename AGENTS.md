@@ -55,8 +55,8 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
   `CACHE_VERSION` in `sw.js`, then ask.
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
   push. While working, check changes by hand in the browser. The two quick tests that need
-  no server (`tests/space-order.mjs`, `tests/chords.mjs`) are fine whenever you change the
-  code they cover.
+  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/styles.mjs`) are fine whenever
+  you change the code they cover.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
   when the commit reaches `master`, before anyone has it). Close an issue once the change
   is on `production`, with a short comment on what shipped and in which version.
@@ -93,6 +93,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | Search, chords, songbook lists, export form, icons, toasts, editor UI | `lib.js` (the biggest file; find sections by their `// ---- … ----` comments) |
 | Login, sync, saving/loading songs & songbooks, comments, history, trash, admin panel | `db.js` — **`dbChanges()` routes every doc change by id prefix** |
 | What the audience sees (slides, Bible passages, keyboard control, Live sharing) | `presentation.js` (+ `presentation.html`) |
+| How a presentation looks: the settings list, church styles, custom CSS (#169) | `presstyle.js` (one list; `presentation.html`'s rules read its variables) |
 | Follower screens / the Live module | `live.js` (module `Live`, shared by index and `live.html`) |
 | PDF songbook layout | `pdfformatter.js` with `pdfkit.standalone.js` |
 | PDF export triggers | `generatePdf()` in `lib.js` → `pdfformatter.js` |

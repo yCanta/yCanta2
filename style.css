@@ -490,6 +490,15 @@ html._admin .admin, html.churchAdmin .admin {display: revert;}
 .people-list button {
   white-space: nowrap;
 }
+/* Admin, Presentation styles (#169): a style or picture's name, then its buttons, wrapping on a narrow column */
+.style-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem .75rem;
+  padding: .4rem 0;
+}
 html .editor-only {display: none;}
 html.churchEditor .editor-only {display: revert;}
 
@@ -4321,8 +4330,13 @@ only screen and (max-height: 31.25rem) {
   font: .85em/1.5 system-ui, sans-serif;
   text-align: center;
 }
-#helpOverlay .help-none {
+#helpOverlay .help-none,
+#helpOverlay .help-contact { /* the way to reach us, under every section of Help */
   color: var(--light-text-color);
+}
+#helpOverlay .help-contact {
+  margin-top: 1.5rem;
+  font-size: .9rem;
 }
 @media (max-width: 39.99rem) {
   #helpOverlay {

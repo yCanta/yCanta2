@@ -178,7 +178,7 @@
       let building = null;
       function showPresentation(set) {
         building = building || (async () => {
-          const [html, bible, code] = await Promise.all(['presentation.html', 'bible.js', 'presentation.js'].map(file => fetch(file).then(r => r.text())));
+          const [html, bible, styles, code] = await Promise.all(['presentation.html', 'bible.js', 'presstyle.js', 'presentation.js'].map(file => fetch(file).then(r => r.text())));
           // a new frame each time: a page written over an old one would keep the old one's script
           const frameEl = document.createElement('iframe');
           frameEl.id = 'show';
@@ -186,7 +186,7 @@
           document.getElementById('show').replaceWith(frameEl);
           const win = frameEl.contentWindow;
           win.document.open();
-          win.document.write(html.replace('presentation_embed', () => bible + '\n' + code));
+          win.document.write(html.replace('presentation_embed', () => bible + '\n' + styles + '\n' + code)); // styles: #169
           // the page cleans the songs as it starts (they came from the server); it starts on "Presenting"
           const data = win.document.getElementById('data');
           data.setAttribute('data', JSON.stringify({ title: set.title, songs: set.songs, bible: set.bible || null }));

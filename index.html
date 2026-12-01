@@ -182,6 +182,11 @@
                 <label for="church_lang"><b>Usual language of songs</b></label>
                 <div><select id="church_lang" onchange="setChurchLang(this)"></select></div>
               </div>
+              <!-- Presentation styles (#169, db.js loadStyleAdmin): the church's style, its own styles and pictures -->
+              <details class="export-more styles-fold" ontoggle="if (this.open) loadStyleAdmin()">
+                <summary><span class="export-more-title">Presentation styles</span> <small class="export-more-summary">How presentations look: the church's style, its own styles and pictures.</small></summary>
+                <div class="people-body" id="style_admin"></div>
+              </details>
               <!-- The nightly backups (db.js restoreFromBackup), folded shut like the users list -->
               <details class="export-more backup-fold">
                 <summary><span class="export-more-title">Backups</span> <small class="export-more-summary">A copy of this church is saved every night. Put back songs, songbooks or lists from one.</small></summary>
@@ -725,6 +730,7 @@
     <script src="lib.js"></script>
     <script src="help.js"></script>
     <script src="bible.js"></script>
+    <script src="presstyle.js"></script> <!-- presentation styles, for Admin (#169) -->
     <script src="myTransposer.js"></script>
     <script src="toTextarea.js"></script>
     <script src="list.min.js"></script>
@@ -1349,15 +1355,16 @@ async function _handleSongbookRoute(piece, oldHashOb) { // bodyClassList removed
       window.presentedSongbook = { _id: window.songbook._id, title: window.songbook.title, songrefs: window.songbook.songrefs };
 
       // Load presentation resources
-      const [presHtmlRes, presentationRes, bibleRes] = await Promise.all([
+      const [presHtmlRes, presentationRes, bibleRes, styleRes] = await Promise.all([
         fetch('presentation.html'),
         fetch('presentation.js'),
-        fetch('bible.js') // Bible verses on screen (#157)
+        fetch('bible.js'), // Bible verses on screen (#157)
+        fetch('presstyle.js') // its styles (#169)
       ]);
 
       let presHtml = await presHtmlRes.text();
       // a function, so a "$&" or "$'" in the code isn't read as a replacement pattern
-      const presCode = (await bibleRes.text()) + '\n' + (await presentationRes.text());
+      const presCode = (await bibleRes.text()) + '\n' + (await styleRes.text()) + '\n' + (await presentationRes.text());
       presHtml = presHtml.replace('presentation_embed', () => presCode);
 
       // Always in the page (#53); an old "?present+new" link presents here too
