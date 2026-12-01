@@ -55,7 +55,7 @@ async function importSongV1(f){
     span.className = 'small';
     span.textContent = ` (${window.import.file_count} files loaded . . . starting import)`;
     title.appendChild(span);
-    let progress =  "<div id='progress_bar' style='width:min(100%, 400px); height: 1rem; border: 1px solid black; background: linear-gradient(to right, white 0);'>"+
+    let progress =  "<div id='progress_bar'>"+
                     "</div>";
     const progressText = document.createElement('div');
     progressText.id = 'progress_text';
@@ -215,7 +215,7 @@ async function importSongV2(f){
   title.textContent = f.name;
   result.appendChild(title);
 
-  let progress =  "<div id='progress_bar' style='width:min(100%, 400px); height: 1rem; border: 1px solid black; background: linear-gradient(to right, white 0);'>"+
+  let progress =  "<div id='progress_bar'>"+
                   "</div>";
   const progressText = document.createElement('div');
   progressText.id = 'progress_text';

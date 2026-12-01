@@ -1152,7 +1152,7 @@ if ('serviceWorker' in navigator) {
 }
 
 function scaleRemove(el, time=250) {
-  el.style = "transform: scale(1.2,0); background-color: orangered;";
+  el.style = "transform: scale(1.2,0); background-color: var(--danger-color);";
   setTimeout(function(){ el.remove(); }, time);
 }
 
@@ -4073,7 +4073,7 @@ function drawChunkPreview() {
   doc.body.className = 'presentation' + (win.querySelector('[name="chords"]').checked ? '' : ' nochords');
   const content = doc.querySelector('#cur_slide .content');
   if (chunk.getAttribute('type') === 'comment') {
-    content.innerHTML = `<p style="font-family: sans-serif; color: gray">A comment doesn't show in a presentation.</p>`;
+    content.innerHTML = `<p style="font-family: sans-serif; color: var(--light-text-color)">A comment doesn't show in a presentation.</p>`;
     content.style.fontSize = '400%';
   } else {
     content.innerHTML = previewSlideHtml(card, chunk);
