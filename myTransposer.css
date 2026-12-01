@@ -34,13 +34,13 @@ span.c {
 	border: solid 1px transparent;
 	outline: none;
 }
-/* The song's own key is orange (Carl's look); the key it's in now is filled like a main button (.btn.primary)
-   in the song color (it was a fixed blue, #170) */
+/* The song's own key is orange, and the key it's in now is blue: the focus glow's blue (style.css *:focus),
+   a little brighter than the old #2159D6 (#170) */
 .transpose-keys a.default {
   background: orange;
   color: white;
 }
 .transpose-keys a.selected {
-  background: var(--song-color);
-  color: black;
+  background: rgb(0, 123, 255);
+  color: white;
 }
