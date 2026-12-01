@@ -2835,7 +2835,8 @@ function scaleText() {
   }
 
   // Calm words: with a background, the words are smaller, stop at a set size and sit in the middle
-  const calm = document.body.classList.contains('calm-words') && !document.body.classList.contains('wholesong');
+  // (not the "Presenting" start screen: it keeps its own look whatever the style, #169)
+  const calm = document.body.classList.contains('calm-words') && !document.body.classList.contains('wholesong') && !document.getElementById('pres_title');
   document.querySelectorAll('.slide').forEach(slide => {
     const container = slide.querySelector(".content");
     container.style.marginTop = '';

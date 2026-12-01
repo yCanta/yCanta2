@@ -144,6 +144,14 @@ try {
   await present();
   const P = `document.getElementById('presentation').contentWindow`;
   const D = `${P}.document`;
+  // the "Presenting" start screen keeps its own look, whatever the style
+  const start = () => d.ev(`(() => { const h = ${D}.querySelector('#cur_slide h1'), c = ${D}.querySelector('#cur_slide .content');
+    return h ? { font: ${P}.getComputedStyle(h).fontFamily, size: ${P}.getComputedStyle(h).fontSize, top: c.style.marginTop || '0' } : null; })()`);
+  const startPlain = await start();
+  await d.ev(`${P}.setTweak('layout', 'calm'), ${P}.setTweak('wordFont', 'sans'), ${P}.scaleText(), 'ok'`);
+  await sleep(300);
+  const startCalm = await start();
+  ok(startPlain && JSON.stringify(startCalm) === JSON.stringify(startPlain), 'the Presenting start screen looks the same in any style', { startPlain, startCalm });
   await d.ev(`${P}.backToChurchStyle(), ${P}.toggleChords(), ${P}.nextChunk(), 'ok'`); // chords on, the first part
   await sleep(400);
   ok(await d.ev(`${P}.current_song.id === ${JSON.stringify(SONG)} && !!${D}.querySelector('#cur_slide c')`), 'alice presents the CCLI song, chords on');

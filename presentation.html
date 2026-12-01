@@ -400,8 +400,9 @@
         clear: both;
         font-weight: var(--word-weight, bold);
       }
-      /* The style's font and title size (presstyle.js: wordFont, titleSize); unset, the usual ones */
-      body.presentation #slides {
+      /* The style's font and title size (presstyle.js: wordFont, titleSize); unset, the usual ones. The
+         "Presenting" start screen keeps its own look, whatever the style. */
+      body.presentation #slides .content:not(:has(#pres_title)) {
         font-family: var(--word-font);
       }
       body.presentation stitle {
