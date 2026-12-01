@@ -3,6 +3,7 @@
   --songList-color: lightsalmon;
   --song-color: lightblue;
   --song-color-rgb: 173,216,230;
+  --song-ring-color: rgba(0, 123, 255, .5); /* a song-color ring in light mode, where lightblue is faint on grey: the focus glow's color */
   --export-color: bisque;
   --edit-color: gainsboro;
   --edit-color-rgb: 220,220,220;
@@ -29,6 +30,7 @@
   --songList-color: #be5917;
   --song-color: #008296;
   --song-color-rgb: 0,130,150;
+  --song-ring-color: var(--song-color);
   --export-color: #83643f; /* a dark tan: bisque's color family, as each section keeps its own in both modes (#159) */
   --edit-color: #222;
   --edit-color-rgb: 34,34,34;
@@ -52,6 +54,7 @@
     --songList-color: #be5917;
     --song-color: #008296;
     --song-color-rgb: 0,130,150;
+    --song-ring-color: var(--song-color);
     --export-color: #83643f; /* a dark tan: bisque's color family, as each section keeps its own in both modes (#159) */
     --edit-color: #222;
     --edit-color-rgb: 34,34,34;
@@ -74,6 +77,7 @@
     --songList-color: lightsalmon;
     --song-color: lightblue;
     --song-color-rgb: 173,216,230;
+    --song-ring-color: rgba(0, 123, 255, .5); /* a song-color ring in light mode, where lightblue is faint on grey: the focus glow's color */
     --export-color: bisque;
     --edit-color: gainsboro;
     --edit-color-rgb: 220,220,220;

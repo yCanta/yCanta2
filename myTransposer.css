@@ -35,10 +35,10 @@ span.c {
 	outline: none;
 }
 /* The key it's in now is filled with the song color like a main button (.btn.primary), and the song's own key
-   is ringed in the focus glow's color (style.css *:focus, the line under a key just picked) once another is
-   picked (#170) */
+   is ringed once another is picked: the song color in dark mode, the focus glow's color in light mode
+   (--song-ring-color in style.css, #170) */
 .transpose-keys a.default {
-  box-shadow: inset 0 0 0 2px rgba(0, 123, 255, .5);
+  box-shadow: inset 0 0 0 2px var(--song-ring-color);
 }
 .transpose-keys a.selected {
   background: var(--song-color);
