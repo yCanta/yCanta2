@@ -1974,8 +1974,14 @@ function pickPart(event) {
     current_song = songs[s];
   }
   current_song.chunk_index = part;
+  // a part clicked in a whole song that scrolls is already in view: it's marked where it is, with no jump
+  // (moving with the keys still brings the part to the middle)
+  const slide = document.getElementById('cur_slide');
+  if (document.body.classList.contains('wholescroll') && slide && s === window.songbook.song_index) keepWholeScroll = slide.scrollTop;
   showChunk('picked');
+  keepWholeScroll = null;
 }
+let keepWholeScroll = null; // pickPart: where a whole song that scrolls stays when a part in it is clicked
 function hideHelp() {
   const help = document.getElementById('help'); // only exists once help has been opened
   if (help) help.style.display = 'none';
@@ -2809,6 +2815,8 @@ function fitWholeSong(slide, container) {
   const want = Math.min(WHOLE_MAX_PX, Math.max(WHOLE_MIN_PX, px));
   container.style.fontSize = (small * want / px) + '%';
   document.body.classList.remove('fitting'); // with chords off, a line too wide for the screen now wraps
+  // a part clicked: the song stays where it was (pickPart)
+  if (keepWholeScroll !== null) { slide.scrollTop = keepWholeScroll; return; }
   // the part being sung, in the middle of the screen
   const current = container.querySelector('chunk.current');
   const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -3049,6 +3057,14 @@ function makeDraggable() {
     document.querySelectorAll('.slide').forEach(el => el.removeAttribute('style'));
     document.getElementById('cur_slide').style.removeProperty('transition');
     if (!startx) return; // the touch scrolled the grid or a whole song, so it doesn't change the part
+
+    // Whole song: a swipe goes to the next or previous song, since every part is on screen already (the keys
+    // still go part by part)
+    if (document.body.classList.contains('wholesong')) {
+      if (dist > 100) { nextSong(); e.preventDefault(); }
+      else if (dist < -100) { prevSong(); e.preventDefault(); }
+      return;
+    }
 
     if(dist > 100 ){ //make sure that distance isn't just accidental
       const preSlide = document.getElementById('pre_slide');

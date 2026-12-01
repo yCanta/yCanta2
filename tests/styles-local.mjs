@@ -113,8 +113,12 @@ const song = (id, title, cclis, copyright) => ({ title, addedBy: 'u-alice', edit
     [{ type: 'chorus' }, ['<c>C</c>This is the <c>G</c>chorus', 'it <c>D</c>sings again']]] });
 await req('alice', 'PUT', '/church_a/' + SONG, song(SONG, 'Style Test Song', '1234567', 'Copyright 2020 Test Music'));
 await req('alice', 'PUT', '/church_a/' + PLAIN, song(PLAIN, 'Free Test Song', '', 'Public domain'));
+// a long song, for Whole song on a phone: too long to fit, so it scrolls
+const LONG = 's-styletest-long-' + tag;
+await req('alice', 'PUT', '/church_a/' + LONG, { ...song(LONG, 'Long Test Song', '', ''), content: Array.from({ length: 12 }, (_, i) =>
+  [{ type: i % 2 ? 'chorus' : 'verse' }, [`Line one of part ${i + 1} goes on a while here`, `line two of part ${i + 1}`, `and line three of part ${i + 1}`]]) });
 await req('alice', 'PUT', '/church_a/' + BOOK, { title: 'Style Test Book', addedBy: 'u-alice', editedBy: 'u-alice', added: stamp, edited: stamp,
-  showStatus: false, showComments: true, songrefs: [{ id: SONG, status: 'n', key: 'G' }, { id: PLAIN, status: 'n', key: 'G' }] });
+  showStatus: false, showComments: true, songrefs: [{ id: SONG, status: 'n', key: 'G' }, { id: PLAIN, status: 'n', key: 'G' }, { id: LONG, status: 'n', key: 'G' }] });
 const settingsBefore = (await req('alice', 'GET', '/church_a/settings')).json;
 try {
   const d = await tab(await firstPage());
@@ -299,6 +303,42 @@ try {
   await d.ev(`deleteStyle(${JSON.stringify(saved && saved._id)}).then(() => 'ok')`); // its confirm is answered yes
   const after = await d.ev(`Promise.all([db.get(${JSON.stringify(saved && saved._id)}).then(() => 'there', () => 'gone'), db.get('settings')]).then(([s, set]) => ({ s, pick: set.presentationStyle }))`);
   ok(after.s === 'gone' && after.pick === 'plain', "deleting the church's style puts the church back on Plain", after);
+
+  // ---------- Whole song on a phone: a swipe changes songs, a tapped part is marked where it is ----------
+  await d.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await d.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await sleep(500);
+  await d.ev(`(() => { const P = ${P}; while (P.current_song.id !== ${JSON.stringify(LONG)}) P.nextSong(); P.setView('whole'); })(), 'ok'`);
+  await sleep(800);
+  const slideNow = () => d.ev(`(() => { const s = ${D}.getElementById('cur_slide'), cur = s.querySelector('chunk.current');
+    return { id: ${P}.current_song.id, part: ${P}.current_song.chunk_index, top: s.scrollTop, scrolls: ${D}.body.classList.contains('wholescroll'),
+      whole: ${D}.body.classList.contains('wholesong'), curTop: cur ? Math.round(cur.getBoundingClientRect().top) : null }; })()`);
+  let ph = await slideNow();
+  ok(ph.whole && ph.scrolls && ph.id === LONG, 'a long song in Whole song on a phone scrolls', ph);
+  await d.ev(`(() => { const s = ${D}.getElementById('cur_slide'); s.scrollTop = 600; })(), 'ok'`);
+  await sleep(300);
+  const before = await slideNow();
+  await d.ev(`(() => { const parts = [...${D}.querySelectorAll('#cur_slide chunk[data-part]')];
+    const seen = parts.find(c => { const r = c.getBoundingClientRect(); return r.top > 100 && r.bottom < 700 && c.dataset.part !== '0'; });
+    seen.dispatchEvent(new (${P}.MouseEvent)('click', { bubbles: true })); return seen.dataset.part; })()`);
+  await sleep(700);
+  ph = await slideNow();
+  ok(ph.part > 0 && Math.abs(ph.top - before.top) < 2, 'a tapped part is marked where it is, with no jump', { before: before.top, after: ph.top, part: ph.part });
+  const swipe = async (from, to) => {
+    await d.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: 420 }] });
+    for (let i = 1; i <= 6; i++) { await d.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (to - from) * i / 6, y: 420 }] }); await sleep(16); }
+    await d.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(700);
+  };
+  await swipe(330, 60);
+  ph = await slideNow();
+  ok(ph.id === SONG && ph.part === 0 && ph.whole, 'a swipe left goes to the next song (the book starts again), still Whole song', ph);
+  await swipe(60, 330);
+  ph = await slideNow();
+  ok(ph.id === LONG && ph.whole, 'a swipe right goes back a song', ph);
+  await d.ev(`${P}.setView('part'), 'ok'`);
+  await d.send('Emulation.clearDeviceMetricsOverride');
+  await d.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   // ---------- (sharing this sign-in) error reports and the way to reach us ----------
   const reported = await d.ev(`(() => {
