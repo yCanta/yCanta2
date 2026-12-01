@@ -1793,7 +1793,7 @@ function menuHintDone() {
 // ---- The app's theme (#51): the panels take the app's colors, and change when its theme does. A mirror takes
 // them from the window that opened it; a follower from live.html; a downloaded file keeps the light ones.
 const THEME_VARS = ['--background-color', '--background-color-rgb', '--text-color', '--light-text-color', '--box-shadow-var',
-  '--btn-shadow-var', '--btn-color', '--btn-edge', '--song-color'];
+  '--btn-shadow-var', '--btn-color', '--btn-edge', '--song-color', '--select-chevron'];
 function themeSource() {
   try { if (window.parent !== window && window.parent.document) return window.parent.document; } catch (err) { /* another site */ }
   try { if (window.opener && window.opener.document) return window.opener.document; } catch (err) { /* closed */ }
@@ -3883,13 +3883,18 @@ function renderStyleControls() {
 }
 // The color an automatic color setting shows as now, for its color box
 function autoColor(key) {
-  const probe = { wordColor: '#slides', screenColor: 'body', labelColor: '#slides chunk', chordColor: '#slides c' }[key];
+  // the part on screen: a verse's label is its number, any other part's is drawn before it
+  const verse = document.querySelector('#cur_slide span[data-verse]');
+  const probe = { wordColor: '#cur_slide line', screenColor: 'body', labelColor: verse ? '#cur_slide span[data-verse]' : '#cur_slide chunk',
+    chordColor: '#cur_slide c' }[key];
   const el = probe && document.querySelector(probe);
   if (!el) return '#808080';
-  const look = getComputedStyle(el, key === 'labelColor' ? '::before' : null);
-  const rgb = (key === 'screenColor' ? look.backgroundColor : look.color).match(/[\d.]+/g);
+  const look = getComputedStyle(el, key === 'labelColor' && !verse ? '::before' : null);
+  const color = key === 'screenColor' ? look.backgroundColor : look.color;
+  const rgb = color.match(/[\d.]+/g);
   if (!rgb || rgb.length < 3) return '#808080';
-  return '#' + rgb.slice(0, 3).map(n => Math.round(Number(n)).toString(16).padStart(2, '0')).join('');
+  const scale = /^color\(srgb/.test(color) ? 255 : 1; // a mixed gray comes back as color(srgb 0.5 0.5 0.5)
+  return '#' + rgb.slice(0, 3).map(n => Math.min(255, Math.round(Number(n) * scale)).toString(16).padStart(2, '0')).join('');
 }
 function setCssDraft(text) {
   cssDraft = text;

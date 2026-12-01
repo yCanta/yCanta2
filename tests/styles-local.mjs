@@ -212,6 +212,16 @@ try {
   await d.ev(`${D}.getElementById('styleLook').open = true, 'ok'`);
   await sleep(200);
   await d.shot('5-menu-style');
+  if (process.env.SHOTS) { // the rest of the Style section, a screen at a time, and Backgrounds
+    for (let i = 1; i <= 4; i++) {
+      await d.ev(`(() => { const el = ${D}.querySelector('#help > div'); el.scrollTop += el.clientHeight * .8; })(), 'ok'`);
+      await sleep(150);
+      await d.shot('5-menu-style-' + i);
+    }
+    await d.ev(`(() => { const b = ${D}.getElementById('helpBackgrounds'); b.open = true; b.scrollIntoView(); })(), 'ok'`);
+    await sleep(200);
+    await d.shot('5-menu-backgrounds');
+  }
 
   // ---------- saving for the church ----------
   await d.ev(`${P}.prompt = () => 'Test Style ${tag}', ${P}.saveStyleForChurch(true).then(() => 'ok')`);
@@ -253,6 +263,18 @@ try {
   ok(free.id === PLAIN && free.display === 'none', "a song with no CCLI number: the style's call", free);
   await d.ev(`${P}.backToChurchStyle(), 'ok'`);
   ok(!(await d.ev(`!!${D}.getElementById('styleCss') && ${D}.getElementById('styleCss').textContent`)), 'Back to the church style drops the unsaved CSS');
+
+  // ---------- Admin, Presentation styles ----------
+  await d.ev(`loadStyleAdmin().then(() => 'ok')`);
+  const admin = await d.ev(`({ text: document.getElementById('style_admin').textContent, pick: document.getElementById('church_style').value })`);
+  ok(admin.text.includes('Test Style ' + tag) && admin.pick === (saved && saved._id), "Admin lists the church's styles, its own picked", admin.pick);
+  const file = JSON.stringify({ yCantaStyle: 1, name: 'Test Style ' + tag + ' file', basedOn: 'calm', values: { chordSize: 75, backPicture: 'bg-elsewhere' }, css: '' });
+  await d.ev(`importStyle({ files: [new File([${JSON.stringify(file)}], 'style.json')], value: '' }).then(() => 'ok')`);
+  const brought = await d.ev(`db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true }).then(r => r.rows.map(x => x.doc).find(doc => doc.name === ${JSON.stringify('Test Style ' + tag + ' file')}) || null)`);
+  ok(brought && brought.basedOn === 'calm' && brought.values.chordSize === 75 && !('backPicture' in brought.values), 'a style comes in from a file, without the other church\'s picture', brought);
+  await d.ev(`deleteStyle(${JSON.stringify(saved && saved._id)}).then(() => 'ok')`); // its confirm is answered yes
+  const after = await d.ev(`Promise.all([db.get(${JSON.stringify(saved && saved._id)}).then(() => 'there', () => 'gone'), db.get('settings')]).then(([s, set]) => ({ s, pick: set.presentationStyle }))`);
+  ok(after.s === 'gone' && after.pick === 'plain', "deleting the church's style puts the church back on Plain", after);
 
   ok(d.errors.length === 0, 'no page errors', d.errors);
 } catch (err) {

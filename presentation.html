@@ -26,6 +26,7 @@
         --btn-color: white;
         --btn-edge: transparent;
         --song-color: lightblue;
+        --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow (style.css) */
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -39,6 +40,7 @@
           --btn-color: #2c2c2c;
           --btn-edge: rgba(255, 255, 255, .16);
           --song-color: #008296; /* dark mode: white text reads on it (4.5:1) */
+          --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bbb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
         }
       }
       body.black {
@@ -786,10 +788,28 @@
         font-size: .8rem;
         cursor: pointer;
       }
-      #help .picture-pick select {
+      /* Dropdowns in the panel look like the app's (style.css select, #159): rounded on the button surface, with
+         the app's own arrow (--select-chevron comes from the app's theme, syncTheme) */
+      #help select {
+        -webkit-appearance: none;
+        appearance: none;
         font: inherit;
         font-size: .85rem;
-        max-width: 14rem;
+        max-width: 100%;
+        padding: .3rem 1.9rem .3rem .75rem;
+        border: none;
+        border-radius: 2rem;
+        background-color: var(--btn-color);
+        background-image: var(--select-chevron);
+        background-repeat: no-repeat;
+        background-position: right .6rem center;
+        background-size: .9em;
+        box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+        color: var(--text-color);
+        cursor: pointer;
+      }
+      #help input[type=range], #help input[type=checkbox] {
+        accent-color: var(--song-color);
       }
       /* The Style section (#169): its settings in groups, made from presstyle.js's list. Rows are the picture
          rows above; a setting this device changed is marked with a bar in the song color. */

@@ -149,12 +149,12 @@ try {
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(300);
   const panel = await d.ev(`(() => { const h = ${P}.document.getElementById('help'); return { html: h.innerHTML, text: h.textContent }; })()`);
-  ok(!/Child Windows|data:image\/svg|Image backgrounds|<select/.test(panel.html), 'setup panel: no cast icon or dead controls');
+  ok(!/Child Windows|data:image\/svg|Image backgrounds/.test(panel.html), 'setup panel: no cast icon or dead controls');
   ok(/This screen/.test(panel.text) && /Open a mirror/.test(panel.text) && /Share with other devices/.test(panel.text), 'setup panel: this screen, a mirror, share', panel.text.slice(0, 200));
   const head = await d.ev(`[...${P}.document.querySelectorAll('#help .help-head .btn')].map(b => b.textContent).join('|')`);
   ok(head === 'Download|Presentation Stats|Help|Leave', "the panel's buttons: Download, Presentation Stats, Help, Leave", head);
   const order = await d.ev(`[...${P}.document.querySelectorAll('#help section h4')].map(h => h.textContent).join('|')`);
-  ok(order === 'This screen|Screens & Sharing', 'This screen comes before Screens & Sharing', order);
+  ok(order === 'This screen|Style|Screens & Sharing', 'This screen, then Style (#169), then Screens & Sharing', order);
   // a click outside the panel closes it
   await d.ev(`${P}.document.getElementById('help').dispatchEvent(new (${P}.MouseEvent)('click', { bubbles: true })), 'ok'`);
   ok((await d.ev(`getComputedStyle(${P}.document.getElementById('help')).display`)) === 'none', 'a click outside the panel closes it');
@@ -198,6 +198,15 @@ try {
     nudge: ${F}.document.getElementById('livePill').classList.contains('nudge'), cls: ${F}.document.body.className })`);
   let fol = await followerSlide();
   ok(fol.text === drv.text && !fol.wandering && /Live/.test(fol.pill), 'the follower shows the same slide, live', fol);
+
+  // the presenter's style reaches the follower (#169): Calm there centers the words here; the presenter's own
+  // changes on its device stay there
+  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('chordSize', 70), 'ok'`);
+  await f.until(`${F}.document.body.classList.contains('calm-words')`, 'the follower to take the Calm style', 8000).catch(() => {});
+  const folStyle = await f.ev(`({ calm: ${F}.document.body.classList.contains('calm-words'), chord: ${F}.document.documentElement.style.getPropertyValue('--chord-size') })`);
+  ok(folStyle.calm && folStyle.chord === '1', "the follower shows the presenter's style, not the presenter's own changes", folStyle);
+  await d.ev(`${P}.backToChurchStyle(), 'ok'`);
+  await f.until(`!${F}.document.body.classList.contains('calm-words')`, 'the follower back on Plain', 8000).catch(() => {});
 
   // the QR code on the screens: the presenter's and the follower's
   await d.ev(`${P}.setJoin(true), 'ok'`);

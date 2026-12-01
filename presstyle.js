@@ -26,10 +26,10 @@ const STYLE_VERSION = 1;
 const STYLE_SETTINGS = [
   // ---- Words
   { key: 'layout', group: 'Words', label: 'Layout', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Fill the screen, centered over a background'], ['fill', 'Fill the screen'], ['calm', 'Centered, a set size']],
-    help: 'Filling the screen makes the words as big as fits. Centered leaves room around them, for a background, with the small text in the corners.' },
+    choices: [['auto', 'Automatic'], ['fill', 'Fill the screen'], ['calm', 'Centered']],
+    help: 'Fill the screen makes the words as big as fits. Centered keeps them a set size in the middle, with the small text in the corners. Automatic fills the screen, and centers when a background is on.' },
   { key: 'align', group: 'Words', label: 'Line up', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Left, or centered when centered'], ['left', 'Left'], ['center', 'Center']] },
+    choices: [['auto', 'Automatic'], ['left', 'Left'], ['center', 'Center']], help: 'Automatic: left, or centered when the words are centered.' },
   { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color',
     help: 'White text (f) still makes them white.' },
   { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color',
@@ -46,7 +46,8 @@ const STYLE_SETTINGS = [
 
   // ---- Part labels (Verse 1, Chorus)
   { key: 'labelPlace', group: 'Part labels', label: 'Where', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Above the part, or in a corner when centered'], ['above', 'Above the part'], ['corner', 'Bottom left corner'], ['none', 'Hidden']] },
+    choices: [['auto', 'Automatic'], ['above', 'Above the part'], ['corner', 'Bottom left corner'], ['none', 'Hidden']],
+    help: 'Automatic: above the part, or in the corner when the words are centered.' },
   { key: 'labelColor', group: 'Part labels', label: 'Color', kind: 'color', default: '', var: '--label-color',
     help: 'Automatic: a gray between the words and the screen (#103).' },
   { key: 'labelSize', group: 'Part labels', label: 'Size', kind: 'number', default: 60, min: 30, max: 100, step: 5, unit: '% of the words',

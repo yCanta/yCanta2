@@ -30,6 +30,8 @@ phone-size pass in `app-local.mjs`.
 | `tests/app-local.mjs` | Full click-through as alice: login, songs, songbooks; any page error fails |
 | `tests/ux-local.mjs` | UX-audit behaviors (Help overlay, menus, undo, export cards, icons) |
 | `tests/live-local.mjs` | Live sharing end-to-end: presenter tab + follower tab on `live.html` |
+| `tests/styles-local.mjs` | Presentation styles (#169): the Plain look, device changes, B and W, the Menu's Style section, saving a church style, custom CSS and the CCLI copyright, Admin's Presentation styles |
+| `tests/styles.mjs` | Unit test, **no browser/CouchDB**: `presstyle.js`'s settings list (every variable used in `presentation.html`), how styles stack, safe custom CSS, style files |
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
@@ -60,7 +62,8 @@ the app test time out, so reseed where shown.
 7. `node database/seed-local-church.mjs`
 8. `node tests/ux-local.mjs`
 9. `node tests/live-local.mjs`
-10. `node tests/space-order.mjs` and `node tests/chords.mjs`
+10. `node tests/styles-local.mjs`
+11. `node tests/space-order.mjs`, `node tests/chords.mjs` and `node tests/styles.mjs`
 
 Every step should end with 0 failed. A single failure that passes on a rerun is worth a
 note in the release message, not a silent retry.

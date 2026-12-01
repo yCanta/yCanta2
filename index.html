@@ -182,6 +182,11 @@
                 <label for="church_lang"><b>Usual language of songs</b></label>
                 <div><select id="church_lang" onchange="setChurchLang(this)"></select></div>
               </div>
+              <!-- Presentation styles (#169, db.js loadStyleAdmin): the church's style, its own styles and pictures -->
+              <details class="export-more styles-fold" ontoggle="if (this.open) loadStyleAdmin()">
+                <summary><span class="export-more-title">Presentation styles</span> <small class="export-more-summary">How presentations look: the church's style, its own styles and pictures.</small></summary>
+                <div class="people-body" id="style_admin"></div>
+              </details>
               <!-- The nightly backups (db.js restoreFromBackup), folded shut like the users list -->
               <details class="export-more backup-fold">
                 <summary><span class="export-more-title">Backups</span> <small class="export-more-summary">A copy of this church is saved every night. Put back songs, songbooks or lists from one.</small></summary>
