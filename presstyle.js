@@ -60,8 +60,12 @@ const STYLE_SETTINGS = [
     var: '--chord-size', css: v => String(v / 100) },
 
   // ---- Song info (title, authors, key, copyright)
+  { key: 'titlePlace', group: 'Song info', label: 'Title', kind: 'choice', default: 'auto',
+    choices: [['auto', 'Automatic'], ['above', 'Above the words'], ['corner', 'Top left corner'], ['none', 'Hidden']],
+    help: "Automatic: above the words, or in the top left corner when the words are centered. It shows on the song's first part." },
   { key: 'titleSize', group: 'Song info', label: 'Title size', kind: 'number', default: 0, min: 0, max: 120, step: 5, unit: '% of the words',
-    var: '--title-size', css: v => v ? v / 100 + 'em' : '', help: '0 is automatic: as big as the words, or a little smaller when centered.' },
+    var: '--title-size', css: v => v ? v / 100 + 'em' : '', help: '0 is automatic: as big as the words, or a little smaller when centered.',
+    when: s => s.titlePlace === 'above' || (s.titlePlace === 'auto' && s.layout === 'fill') },
   { key: 'metaSize', group: 'Song info', label: 'Authors and copyright', kind: 'number', default: 30, min: 15, max: 70, step: 5, unit: '% of the words',
     var: '--meta-size', css: v => v / 100 + 'em', help: 'They grow and shrink with the words, never smaller than easy to read.',
     when: s => s.layout !== 'calm' },

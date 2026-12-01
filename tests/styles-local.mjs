@@ -179,6 +179,9 @@ try {
   L = await look();
   ok(/calm-words/.test(L.body) && /words-center/.test(L.body) && /labels-corner/.test(L.body), 'Centered: centered words, labels in the corner', L.body);
   ok(L.chord === 'rgb(253, 230, 138)', 'centered, chords are gold (light gold on white words)', L.chord);
+  const title = await d.ev(`(() => { const t = ${D}.querySelector('#cur_slide .content > stitle'), r = t.getBoundingClientRect(), w = ${D}.querySelector('#cur_slide line').getBoundingClientRect();
+    return { cls: /title-corner/.test(${D}.body.className), top: Math.round(r.top), left: Math.round(r.left), aboveWords: r.bottom < w.top - 40, weight: ${P}.getComputedStyle(t).fontWeight }; })()`);
+  ok(title.cls && title.top < 40 && title.left < 40 && title.aboveWords && title.weight === '400', 'centered, the title is small in the top left corner', title);
   await d.shot('3-calm');
   await d.ev(`${P}.setTweak('layout', 'fill'), ${P}.setTweak('labelPlace', 'none'), 'ok'`);
   await sleep(200);

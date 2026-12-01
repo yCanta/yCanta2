@@ -24,7 +24,8 @@ for (const s of S.STYLE_SETTINGS) {
   ok(['color', 'number', 'choice', 'toggle', 'picture'].includes(s.kind) && s.label && s.group, `${s.key}: a kind, a label and a group`);
   ok(S.cleanValue(s.key, s.default) === s.default, `${s.key}: its default passes its own check`, s.default);
   if (s.var) ok(page.includes('var(' + s.var), `${s.key}: presentation.html uses ${s.var}`);
-  else ok(code.includes("values." + s.key) || code.includes("'" + s.key + "'") || code.includes("+ 'Picture'") || /blank/.test(s.key),
+  // (a picture is read as which + 'Picture', a blank as 'blank' + which)
+  else ok(new RegExp('\\.' + s.key + '\\b').test(code) || (s.kind === 'picture' && code.includes("+ 'Picture'")) || (/^blank/.test(s.key) && code.includes("'blank' + blankNow")),
     `${s.key}: presentation.js reads it`);
   if (s.kind === 'number') ok(s.min <= s.default && s.default <= s.max && s.step > 0, `${s.key}: its default is in range`);
 }

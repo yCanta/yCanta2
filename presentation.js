@@ -3676,7 +3676,11 @@ function styleClasses() {
   const labels = v.labelPlace === 'auto' ? (calm ? 'corner' : 'above') : v.labelPlace;
   body.classList.toggle('labels-corner', labels === 'corner');
   body.classList.toggle('labels-none', labels === 'none');
-  return changed;
+  const title = v.titlePlace === 'auto' ? (calm ? 'corner' : 'above') : v.titlePlace;
+  const titleChanged = body.classList.contains('title-corner') !== (title === 'corner') || body.classList.contains('title-none') !== (title === 'none');
+  body.classList.toggle('title-corner', title === 'corner');
+  body.classList.toggle('title-none', title === 'none');
+  return changed || titleChanged;
 }
 // This device's change to one setting: kept only while it differs from the style picked
 function setTweak(key, value, redraw = true) {

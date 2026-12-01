@@ -1587,6 +1587,27 @@
         font-size: var(--title-size, .8em);
         padding-bottom: .5em; /* padding, not margin: a margin would merge with the room kept for chords */
       }
+      /* The title in the top left corner (title-corner, presstyle.js titlePlace; Calm's own), in the corners'
+         small plain text, so the middle is only the words. A second language's title stays out of the corner. */
+      body.title-corner:not(.wholesong):not(.gridview) #slides .content > stitle {
+        position: absolute;
+        top: 1.2rem;
+        left: 1rem;
+        max-width: 45%;
+        margin: 0;
+        padding: 0;
+        white-space: normal;
+        text-align: left;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
+        font-size: max(14px, calc(var(--corner-size, 2.2) * 1vmin));
+        font-weight: normal;
+        font-style: normal;
+        opacity: .75;
+      }
+      body.title-corner:not(.wholesong):not(.gridview) #slides .second-lang > stitle,
+      body.title-none:not(.wholesong):not(.gridview) #slides stitle {
+        display: none;
+      }
       body.calm-words:not(.wholesong):not(.gridview) #slides .song-info,
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
