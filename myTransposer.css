@@ -34,10 +34,11 @@ span.c {
 	border: solid 1px transparent;
 	outline: none;
 }
-/* The app's colors (style.css): the key it's in now filled like a main button (.btn.primary), and the song's
-   own key ringed in the same color once another is picked (they were orange and a fixed blue, #170) */
+/* The song's own key is orange (Carl's look); the key it's in now is filled like a main button (.btn.primary)
+   in the song color (it was a fixed blue, #170) */
 .transpose-keys a.default {
-  box-shadow: inset 0 0 0 var(--song-ring) var(--song-color);
+  background: orange;
+  color: white;
 }
 .transpose-keys a.selected {
   background: var(--song-color);
