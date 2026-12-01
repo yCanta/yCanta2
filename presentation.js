@@ -3055,17 +3055,30 @@ function makeDraggable() {
     var dist = startx - parseInt(touchobj.clientX);
     var disty = Math.abs(parseInt(touchobj.clientY) - starty);
 
+    // Whole song: a swipe goes to the next or previous song, since every part is on screen already (the keys
+    // still go part by part). The song slides off the way it was swiped, and the new one slides in from the
+    // other side: from the right for the next song, from the left for the one before.
+    if (startx && document.body.classList.contains('wholesong') && Math.abs(dist) > 100) {
+      e.preventDefault();
+      const dir = dist > 0 ? 1 : -1, slide = document.getElementById('cur_slide');
+      slide.style.transition = 'transform .18s ease-in';
+      slide.style.transform = 'translateX(' + (-dir * 100) + '%)';
+      setTimeout(() => {
+        if (dir > 0) nextSong(); else prevSong();
+        slide.style.transition = 'none';
+        slide.style.transform = 'translateX(' + (dir * 100) + '%)';
+        slide.getBoundingClientRect(); // (start the slide-in from there)
+        slide.style.transition = 'transform .22s ease-out';
+        slide.style.transform = 'translateX(0)';
+        setTimeout(() => slide.removeAttribute('style'), 260);
+      }, 180);
+      return;
+    }
+
     document.querySelectorAll('.slide').forEach(el => el.removeAttribute('style'));
     document.getElementById('cur_slide').style.removeProperty('transition');
     if (!startx) return; // the touch scrolled the grid or a whole song, so it doesn't change the part
-
-    // Whole song: a swipe goes to the next or previous song, since every part is on screen already (the keys
-    // still go part by part)
-    if (document.body.classList.contains('wholesong')) {
-      if (dist > 100) { nextSong(); e.preventDefault(); }
-      else if (dist < -100) { prevSong(); e.preventDefault(); }
-      return;
-    }
+    if (document.body.classList.contains('wholesong')) return; // a short swipe: the song goes back in place
 
     if(dist > 100 ){ //make sure that distance isn't just accidental
       const preSlide = document.getElementById('pre_slide');

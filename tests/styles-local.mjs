@@ -338,14 +338,22 @@ try {
   const swipe = async (from, to) => {
     await d.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: 420 }] });
     for (let i = 1; i <= 6; i++) { await d.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (to - from) * i / 6, y: 420 }] }); await sleep(16); }
+    // where the song is on screen, every frame after letting go: off one side, then in from the other
+    await d.ev(`(() => { const W = ${P}, s = W.document.getElementById('cur_slide'); W.swipeTrail = []; const t0 = W.performance.now();
+      const step = () => { W.swipeTrail.push(Math.round(new W.DOMMatrix(W.getComputedStyle(s).transform).e)); if (W.performance.now() - t0 < 600) W.requestAnimationFrame(step); };
+      W.requestAnimationFrame(step); })(), 'ok'`);
     await d.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(700);
+    return d.ev(`${P}.swipeTrail`);
   };
-  await swipe(330, 60);
+  let trail = await swipe(330, 60);
   ph = await slideNow();
+  const inFrom = t => { const out = t.findIndex(x => Math.abs(x) > 150); const back = t.slice(out).find(x => Math.sign(x) !== Math.sign(t[out]) && x !== 0); return out >= 0 && back ? [Math.sign(t[out]), Math.sign(back)] : null; };
+  ok(JSON.stringify(inFrom(trail)) === '[-1,1]', 'the song slides off to the left and the next comes in from the right', trail);
   ok(ph.id === SONG && ph.part === 0 && ph.whole, 'a swipe left goes to the next song (the book starts again), still Whole song', ph);
-  await swipe(60, 330);
+  trail = await swipe(60, 330);
   ph = await slideNow();
+  ok(JSON.stringify(inFrom(trail)) === '[1,-1]', 'going back, it slides off to the right and comes in from the left', trail);
   ok(ph.id === LONG && ph.whole, 'a swipe right goes back a song', ph);
   await d.ev(`${P}.setView('part'), 'ok'`);
   await d.send('Emulation.clearDeviceMetricsOverride');
