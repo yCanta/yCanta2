@@ -247,7 +247,8 @@ try {
   ok(/Changed on this device/.test(menu.text) && /Back to the church style/.test(menu.text), 'the Menu says what this device changed, with a way back', menu.text.slice(0, 200));
   ok(menu.rows > 12 && menu.changed >= 2, 'the settings are there, the changed ones marked', menu);
   ok(menu.picks.some(p => /^Plain/.test(p)) && menu.picks.some(p => /^Calm/.test(p)), 'the built-in styles can be picked', menu.picks);
-  ok(/Save for the church/.test(menu.text) && /Custom CSS/.test(menu.text), 'a church admin can save for the church, and has custom CSS');
+  ok(!/Save for the church/.test(menu.text) && /Save as a new style/.test(menu.text) && /Custom CSS/.test(menu.text),
+    'a church admin, on a built-in style, can save it as a new style, and has custom CSS', menu.text.slice(0, 300));
   await d.ev(`${D}.getElementById('styleLook').open = true, 'ok'`);
   await sleep(200);
   await d.shot('5-menu-style');

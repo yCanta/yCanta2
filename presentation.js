@@ -1662,7 +1662,7 @@ function toggleHelp() {
       // open to start when a drawing or a picture is in use, so it's easy to see what's on and change it
       const inUse = !!(screenBg || pictureBlobs.back || pictureBlobs.still || pictureBlobs.front);
       content += '<details id="helpBackgrounds"' + (inUse ? ' open' : '') + '><summary>Backgrounds</summary>'
-        + '<p class="help-note">' + (isChurchAdmin() && appHost() ? 'Pictures you add go in the church\'s pictures, for every device. Save for the church (under Style) keeps your picks in the style.'
+        + '<p class="help-note">' + (isChurchAdmin() && appHost() ? 'Pictures you add go in the church\'s pictures, for every device. Saving the style (under Style) keeps your picks in it.'
           : 'The church\'s pictures, picked here for this device. A picture you add stays on this device; a church admin can add one for everyone.') + '</p>'
         + picture('back', 'Background picture', 'Behind the words. It drifts slowly, and moves left to right as the song goes on.')
         + '<div class="picture-row"><span>Motion</span><span class="segmented">' + motionChoice(0, 'Off') + motionChoice(1, 'Gentle') + motionChoice(2, 'Lively') + '</span>'
@@ -3594,7 +3594,7 @@ let churchStyleId = 'plain'; // the church's style: a built-in's name or a style
 let stylePrefs = { pick: '', tweaks: {} }; // this device: a style picked here ('' is the church's), and its changes
 let followStyle = null;      // a phone following: the style the person sharing uses
 let savedStyle = null;       // a downloaded presentation: the style it was saved with
-let cssDraft = null;         // a church admin's custom CSS while they write it (saved with Save for the church)
+let cssDraft = null;         // a church admin's custom CSS while they write it (kept when the style is saved)
 let libraryPictures = [];    // the church's pictures: [{ id, name }]
 const libraryBlobs = {};     // and each one's file, once loaded
 let legacyNoBgChoice = false; // a device from before styles with no background picked: its pictures show, as before
@@ -3871,12 +3871,16 @@ function renderStyleBox() {
   html += '<div id="styleStatus"></div>';
   html += '<details id="styleLook"' + (styleLookOpen ? ' open' : '') + ' ontoggle="styleLookOpen = this.open"><summary>Change the look</summary><div id="styleControls"></div></details>';
   if (admin) {
-    html += '<div class="style-admin"><button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>'
+    // a built-in (Plain, Calm) can't change: its changes are kept as a new style
+    html += '<div class="style-admin">' + (typeof picked === 'string' ? ''
+        : '<button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>')
       + '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
       + (styleId(picked) !== churchStyleId ? '<button type="button" class="btn" onclick="useForChurch()">Use for the whole church</button>' : '') + '</div>'
-      + '<p class="help-note">Church admins: Save for the church keeps these changes in the style for everyone. Other people\'s changes stay on their own device.</p>'
+      + '<p class="help-note">Church admins: ' + (typeof picked === 'string'
+        ? BUILT_IN_STYLES[picked].name + ' is built in, so Save as a new style keeps these changes as one of the church\'s own.'
+        : 'Save for the church keeps these changes in this style for everyone.') + ' Other people\'s changes stay on their own device.</p>'
       + '<details id="styleCssBox"' + (cssDraft !== null ? ' open' : '') + '><summary>Custom CSS</summary>'
-      + '<p class="help-note">For anything the settings above don\'t cover. It shows as you type, and is saved with Save for the church. '
+      + '<p class="help-note">For anything the settings above don\'t cover. It shows as you type, and is kept when you save the style. '
       + '<b>It can hide the Menu button: press h to open the Menu. If it hides the Menu too, remove it from the style in Admin, Presentation styles.</b></p>'
       + '<textarea id="styleCssText" spellcheck="false" rows="8" oninput="setCssDraft(this.value)">' + escapeText(cssDraft !== null ? cssDraft : (typeof picked === 'string' ? '' : picked.css)) + '</textarea>'
       + '<details class="more"><summary>Parts you can style</summary>' + stylePartsHtml(escapeText) + '</details></details>';
