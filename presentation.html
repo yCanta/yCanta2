@@ -405,6 +405,10 @@
       body.presentation #slides .content:not(:has(#pres_title)) {
         font-family: var(--word-font);
       }
+      /* the start screen: "Presenting" and the book's title in italics, in the serif it always had */
+      #cur_slide .content:has(#pres_title) {
+        font-family: serif;
+      }
       body.presentation stitle {
         font-size: var(--title-size, 1em);
       }
