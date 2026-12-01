@@ -197,6 +197,30 @@ try {
   ok((await d.ev(`${P}.getComputedStyle(${D}.body).backgroundColor`)) === 'rgb(18, 52, 86)', "W uses the style's color for it");
   await d.key('W');
 
+  // ---------- a mirror: the main window's style, and B and W ----------
+  await d.ev(`${P}.setTweak('layout', 'calm'), ${P}.openWindow(), 'ok'`);
+  await sleep(1200);
+  const M = `${P}.eval('secondary_windows')[0]`;
+  const mirror = await d.ev(`(() => { const w = ${M}; return w ? { calm: w.document.body.classList.contains('calm-words') } : null; })()`);
+  ok(mirror && mirror.calm, "a mirror shows the main window's style", mirror);
+  await d.key('B');
+  ok(await d.ev(`${M}.document.body.classList.contains('blanked')`), 'B blanks the mirror too');
+  await d.key('B');
+  ok(!(await d.ev(`${M}.document.body.classList.contains('blanked')`)), 'and B again brings it back');
+  await d.ev(`${M}.close(), ${P}.setTweak('layout', 'auto'), 'ok'`);
+
+  // ---------- a church picture ----------
+  const pic = await d.ev(`(async () => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 36; c.getContext('2d').fillRect(0, 0, 64, 36);
+    const file = new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'Test Sky ${tag}.png', { type: 'image/png' });
+    await ${P}.pickPicture('back', { files: [file], value: '', closest: () => null });
+    const id = ${P}.eval('styleNow').values.backPicture;
+    return { id, background: ${P}.eval('screenBg'), shown: ${D}.body.classList.contains('has-backdrop'), doc: await db.get(id).then(d => d.type + ':' + d.name, () => '') };
+  })()`);
+  ok(/^bg-/.test(pic.id) && pic.doc === 'background:Test Sky ' + tag && pic.background === 'picture' && pic.shown,
+    "a church admin's picture goes in the church's pictures and shows", pic);
+  await d.ev(`${P}.setTweak('background', ''), ${P}.setTweak('backPicture', ''), 'ok'`);
+
   // ---------- the Menu ----------
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(400);
@@ -290,6 +314,8 @@ try {
   }
   const rows = (await req('alice', 'GET', `/church_a/_all_docs?include_docs=true&startkey="style-"&endkey="style-\uffff"`)).json?.rows || [];
   for (const row of rows) if (/^Test Style /.test(row.doc.name)) await req('alice', 'DELETE', `/church_a/${row.id}?rev=${row.value.rev}`);
+  const pics = (await req('alice', 'GET', `/church_a/_all_docs?include_docs=true&startkey="bg-"&endkey="bg-￿"`)).json?.rows || [];
+  for (const row of pics) if (/^Test Sky /.test(row.doc.name)) await req('alice', 'DELETE', `/church_a/${row.id}?rev=${row.value.rev}`);
   browser.kill();
   if (server) server.close();
   await sleep(500);
