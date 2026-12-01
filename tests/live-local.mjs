@@ -381,7 +381,8 @@ try {
   await f.ev(`${F}.sendSuggestion().then(() => 'ok')`);
   await d.until(`${P}.eval('suggestionsHere').length === 1`, 'the presenter to get the suggestion', 5000).catch(() => {});
   const card = await d.ev(`(() => { const c = ${P}.document.getElementById('sugCard'); return c && !c.hidden ? c.textContent : ''; })()`);
-  ok(/Vera's Song/.test(card) && /Bridget/.test(card) && /Yes/.test(card), 'the presenter sees the suggestion, with Yes and Not now', card);
+  ok(/Vera's Song/.test(card) && /Bridget/.test(card) && /Next/.test(card) && /At the end/.test(card) && /Not now/.test(card),
+    'the presenter sees the suggestion, with Next, At the end and Not now', card);
   await f.until(`(() => { const c = ${F}.document.getElementById('sugCard'); return c && !c.hidden; })()`, 'the leader to see it', 5000).catch(() => {});
   const sugId = await f.ev(`${F}.eval('suggestionsHere')[0] && ${F}.eval('suggestionsHere')[0].id`);
   ok(!!sugId, 'a signed-in leader following sees it too', sugId);
