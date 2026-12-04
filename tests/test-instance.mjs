@@ -157,7 +157,7 @@ function startContainer(port, adminName, adminPass) {
       return false;
     }
   }
-  return true;
+  return { runtime, name };
 }
 
 function nativeCouch() {
@@ -202,11 +202,22 @@ async function waitForCouch(couchUrl, ms = 60000) {
 }
 
 async function ensureCouchdb(couchUrl, adminName, adminPass) {
-  if (await couchUp(couchUrl)) return true;
   const url = new URL(couchUrl);
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-  if (startContainer(port, adminName, adminPass) || startNativeCouch()) {
-    if (await waitForCouch(couchUrl)) return true;
+  if (await couchUp(couchUrl)) {
+    // If this is the container we made on an earlier run, still tell the person how to stop it.
+    const runtime = ['podman', 'docker'].find(hasCommand);
+    const name = `ycanta-test-couch-${port}`;
+    return runtime && containerExists(runtime, name)
+      ? { how: 'container', runtime, name }
+      : { how: 'already running' };
+  }
+  const container = startContainer(port, adminName, adminPass);
+  const native = !container && startNativeCouch();
+  if (container || native) {
+    if (await waitForCouch(couchUrl)) {
+      return container ? { how: 'container', runtime: container.runtime, name: container.name } : { how: 'native' };
+    }
     console.error('  CouchDB did not answer after starting it.');
   } else {
     console.error('  No CouchDB is running, and no container runtime or CouchDB binary was found.');
@@ -519,7 +530,7 @@ function openBrowser(url) {
   }
 }
 
-function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName) {
+function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName, couch) {
   const line = '='.repeat(72);
   console.log('\n' + line);
   console.log('  yCanta TEST INSTANCE — DEVELOPMENT ONLY, NOT FOR PRODUCTION');
@@ -537,6 +548,12 @@ function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName) {
   if (withHelper) {
     console.log(`  Helper:   http://localhost:${helperPort}  (maker / ${pw('maker')})`);
     console.log(`  Mail:     http://localhost:${helperPort}/mail`);
+  }
+  console.log(`  Stop:     press Ctrl-C to stop the app${withHelper ? ' and the helper' : ''}.`);
+  if (couch.how === 'container') {
+    console.log(`            CouchDB keeps running; stop it with: ${couch.runtime} stop ${couch.name}`);
+  } else {
+    console.log('            CouchDB keeps running, so --reuse works next time.');
   }
   console.log(`  Server admin: ${adminName} / <database/.admin-pass or COUCH_ADMIN_PASS>`);
   console.log(line + '\n');
@@ -580,9 +597,8 @@ async function main() {
   if (!adminPass) {
     throw new Error('No CouchDB admin password. Set COUCH_ADMIN_PASS or create database/.admin-pass.');
   }
-  if (!(await ensureCouchdb(couchUrl, adminName, adminPass))) {
-    throw new Error('CouchDB is not available.');
-  }
+  const couch = await ensureCouchdb(couchUrl, adminName, adminPass);
+  if (!couch) throw new Error('CouchDB is not available.');
 
   const req = couchClient(couchUrl, adminName, adminPass);
   await verifyAdmin(req);
@@ -625,7 +641,7 @@ async function main() {
     note: 'Development/test only. Never point this at a production server.',
   });
 
-  printBanner(db, couchUrl, args.appPort, args.helperPort, args.helper, adminName);
+  printBanner(db, couchUrl, args.appPort, args.helperPort, args.helper, adminName, couch);
   const loginUrl = `http://localhost:${args.appPort}/test-login.html`;
   if (args.browser) openBrowser(loginUrl);
   else console.log(`Open ${loginUrl} in your browser.`);
