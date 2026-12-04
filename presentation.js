@@ -112,7 +112,7 @@ presentation_key_map = {
   '.'         : [ function() {if(! isSearching()) nextChunk();},
                   "Go to the next verse/chorus if a search is not in progress"    ],
   ' '         : [ function() {if(! isSearching()) spaceNext();},
-                  "Go to the part people sing next (verse, chorus, verse...) if a search is not in progress" ],
+                  "Go to the part people sing next; start the song again when it is finished" ],
 
   'PageDown'  : [ nextSong,           "Go to the next song"                       ],
 
@@ -204,6 +204,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.querySelector('#cur_slide .content').innerHTML = '<div style="width: calc(100% - 2rem);position: absolute; top: 40%;"><div style="width: 100%;text-align: center"><h1>Presenting</h1><h2><i id="pres_title">Lorem Ipsum</i></h2></div></div></div>';
       document.getElementById('pres_title').textContent = window.songbook.title; // text, not page code
       window.document.title = "yCanta2: Presenting " + window.songbook.title;
+      phoneView(); // a phone held upright starts on the whole song (#103)
       markPresentationReady();
     },300);
 });
@@ -267,7 +268,6 @@ function updateSongbook(json) {
   if (inPresentation() && !isSearching()) showChunk();
 }
 
-function myEscape(text) { return text.replace('<', '&lt;').replace('>', '&gt;'); }
 function escapeText(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -278,6 +278,8 @@ const PRES_ICONS = {
   book: '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
   return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"'
@@ -763,7 +765,7 @@ function liveFields() {
   const lang = isFollower() ? (liveNow && typeof liveNow.secondLang === 'string' ? liveNow.secondLang : '') : secondLang;
   const version = lang ? (isFollower() ? versionIn(current_song, lang, liveNow && liveNow.second) : screenSecond(current_song)) : null;
   return {
-    index: window.songbook.song_index, id: current_song.id, part: current_song.chunk_index,
+    index: window.songbook.song_index, id: current_song.id, part: current_song.chunk_index, cycle: Number(current_song.cycle) || 0,
     title: plainText(current_song.doc.title), partName: partName(current_song, current_song.chunk_index),
     secondLang: lang, second: version ? version.id : '',
   };
@@ -795,14 +797,19 @@ function setSignature() {
   return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
     + songVersions(song).map(version => ';' + version.id + ':' + version.rev).join('')).join(',');
 }
+// While sharing starts: how much of the set has gone up to the server (a big book takes a while)
+let shareStarting = null;
 async function startShare() {
   const host = liveHost();
-  if (!host) return;
+  if (!host || sharing || shareStarting) return; // a second click waits for the first
   shareProblem = '';
+  shareStarting = { done: 0, total: 0 };
+  renderShare();
   host.Live.onProblem = err => { shareProblem = "Other devices may be behind: " + err.message; renderShare(); };
   try {
     host.Live.setServer(host.remoteDb.name);
-    const code = await host.Live.start(liveSet());
+    const code = await host.Live.start(liveSet(), (done, total) => { shareStarting = { done, total }; renderShare(); });
+    shareStarting = null;
     sharing = true;
     noteUse('shared');
     liveNow = null;
@@ -821,6 +828,7 @@ async function startShare() {
   } catch (err) {
     shareProblem = "Couldn't start sharing: " + err.message;
   }
+  shareStarting = null;
   renderShare();
 }
 function stopShare() {
@@ -832,6 +840,7 @@ function stopShare() {
   const host = liveHost();
   if (host) host.Live.stop();
   suggestionsHere = [];
+  sugAdded = []; // the "Added" notes go with the share
   joinShown = false;
   renderJoin();
   renderShare();
@@ -903,6 +912,25 @@ function shareLink(code) {
   link.hash = code;
   return link.href;
 }
+// The follow-along link (with the code in it) on the clipboard, to paste in a group chat. The button says
+// "Copied" for a moment. Where the clipboard is refused, the old way: copy from a hidden text box.
+async function copyShareLink(button) {
+  const link = button.dataset.link, label = button.querySelector('span');
+  let copied = false;
+  try { await navigator.clipboard.writeText(link); copied = true; } catch (err) {
+    const box = document.createElement('textarea');
+    box.value = link;
+    box.setAttribute('readonly', '');
+    box.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(box);
+    box.select();
+    try { copied = document.execCommand('copy'); } catch (err2) { /* no clipboard at all */ }
+    box.remove();
+  }
+  label.textContent = copied ? 'Copied' : "Couldn't copy";
+  clearTimeout(button._reset);
+  button._reset = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
+}
 function renderShare() {
   const box = document.getElementById('share');
   if (!box) return;
@@ -913,11 +941,13 @@ function renderShare() {
     box.innerHTML = '<div class="share-unit"><div class="share-qr" title="Scan to follow along">' + qrSvg(link) + '</div>'
       + '<div class="share-info"><div class="share-code" title="The code to type on the other device">' + escapeText(host.Live.code) + '</div>'
       + '<span class="help-note">Scan it, or open <a target="_blank" rel="noopener" href="' + escapeText(link) + '">' + escapeText(link.replace(/[?#].*/, '').replace(/^https?:\/\//, '')) + '</a> and type the code. Each device picks its own look.</span>'
-      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div>'
+      + '<div class="share-buttons"><button type="button" class="btn" data-link="' + escapeText(link) + '" onclick="copyShareLink(this)" title="To paste in a group chat or a message">'
+      + presIcon('copy') + ' <span>Copy link</span></button>'
+      + '<button type="button" class="btn btn-stop" onclick="stopShare()">Stop sharing</button></div></div></div>'
       + '<div class="switches stacked">'
       + switchHtml('chngJoin', 'Show the QR code on the screens (j)', joinShown, 'setJoin(this.checked)', 'A card with the QR code and the code, on this screen, the mirrors and the screens following')
       + switchHtml('chngLinked', 'Linked: the other screens follow this one', linked, 'setLinked(this.checked)', 'Off: look ahead here without moving the other screens', !!handed)
-      + switchHtml('chngSuggest', 'Let people following suggest songs', suggestionsOn, 'setSuggestions(this.checked)', 'Anyone following can send a song; you and signed-in leaders say yes or not now')
+      + switchHtml('chngSuggest', 'Let people following suggest songs', suggestionsOn, 'setSuggestions(this.checked)', 'Anyone following can send a song; you and signed-in leaders add it next, at the end, or not now')
       + '</div>';
     if (handed) {
       box.innerHTML += '<p class="share-line">' + escapeText(handed) + (handed === myName() ? ' (another device)' : '') + ' is leading the screens; this one follows. '
@@ -928,6 +958,13 @@ function renderShare() {
         + ' <button type="button" class="btn" data-name="' + escapeText(leader.name) + '" data-tab="' + escapeText(leader.tab)
         + '" onclick="handOver(this.dataset.name, this.dataset.tab)">Let them lead</button></span>').join(' ') + '</p>';
     }
+  } else if (shareStarting) {
+    // the songs going up: a bar like the export's, so it's clear something is happening
+    const { done, total } = shareStarting;
+    const percent = total ? Math.round(done / total * 100) : 0;
+    box.innerHTML = '<div class="screen-row"><button type="button" class="btn" disabled>Sharing…</button>'
+      + '<div class="share-progress" role="progressbar" aria-label="Sending the songs" aria-valuenow="' + percent + '" aria-valuemin="0" aria-valuemax="100">'
+      + '<div style="width:' + percent + '%"></div><span>' + (total ? 'Sending the songs… ' + percent + '%' : 'Starting…') + '</span></div></div>';
   } else {
     box.innerHTML = '<div class="screen-row"><button type="button" class="btn" onclick="startShare()">Share with other devices</button>'
       + '<span class="help-note">A TV, leaders\' tablets, or phones follow along with a code or a QR code. Leaders signed in on their own device can be handed the screens.</span></div>';
@@ -962,6 +999,7 @@ function liveSongs(songs) {
       ]),
     });
     const item = { id: String(song.id), doc: cleanDoc(song.doc || {}) };
+    item.doc.search = liveSearchText(item.doc); // so search finds it on this phone too (#103)
     // its versions in other languages (#90): a language is a short code, nothing else
     const code = value => (typeof value === 'string' && /^[a-z]{2,3}$/.test(value) ? value : null);
     if (Array.isArray(song.versions)) {
@@ -971,6 +1009,19 @@ function liveSongs(songs) {
     }
     return item;
   });
+}
+// What search looks at in a song from the server (#103): the server doesn't send the app's search text, so it's
+// built here the same way (lib.js songSearchText): title, authors, scripture, key, then each line of words.
+// No chords, markup or punctuation, so it's safe to show in the results and "lords" finds "Lord's".
+function liveSearchText(doc) {
+  const words = html => String(html ?? '').replace(/<c>.*?<\/c>/gi, '').replace(/<[^>]*>/g, ' ')
+    .replace(/&(amp|lt|gt|quot|apos|#39);/g, '').replace(/&[#\w]+;/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s:-]/gu, '').replace(/\s+/g, ' ').trim();
+  const lines = new Set();
+  doc.content.forEach(([, chunkLines]) => chunkLines.forEach(line => { const text = words(line); if (text) lines.add(text); }));
+  const fields = ['t:' + words(doc.title), 'a:' + doc.authors.map(words).join(' a:'),
+    's:' + doc.scripture_ref.map(words).join(' s:'), 'k:' + words(doc.key)];
+  return fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
 }
 // The languages' names from the server: text, by code (#90)
 function liveLangNames(names) {
@@ -989,15 +1040,17 @@ function followSet(set) {
   window.document.title = 'yCanta2: ' + plainText(set.title);
   const titleSlide = document.getElementById('pres_title');
   if (titleSlide) titleSlide.textContent = plainText(set.title);
-  const here = current_song && current_song.id;
+  const here = current_song && current_song.id, herePart = current_song ? current_song.chunk_index || 0 : 0;
   window.songbook.songs = presentableItems(liveSongs(set.songs));
   renderLangRows(); // the languages in the set (#90)
   if (following && liveNow && !amDriving()) return goLive();
-  // wandering or driving: stay on the same song if it's still there
-  const index = Math.max(0, window.songbook.songs.findIndex(song => song.id === here));
+  // wandering or driving: stay on the same song and part if it's still there. The list is new objects, so the
+  // part is carried over (it used to go back to the first part while the screen still showed the old one, #168).
+  const found = window.songbook.songs.findIndex(song => song.id === here);
+  const index = Math.max(0, found);
   window.songbook.song_index = index;
   current_song = window.songbook.songs[index];
-  if (current_song) current_song.chunk_index = Math.min(current_song.chunk_index || 0, current_song.doc.content.length - 1);
+  if (current_song) current_song.chunk_index = Math.min(found === -1 ? 0 : herePart, current_song.doc.content.length - 1);
   renderLiveBar();
 }
 function followNow(now) {
@@ -1036,8 +1089,21 @@ function goLive() {
   if (liveNow && songs && songs.length) {
     const index = songs[liveNow.index] && songs[liveNow.index].id === liveNow.id ? liveNow.index : songs.findIndex(song => song.id === liveNow.id);
     if (index !== -1) {
+      const previous = current_song, song = songs[index], cycle = Number(liveNow.cycle) || 0;
+      const sameSong = previous && previous.id === song.id;
+      const freshPass = !sameSong || (Number(previous.cycle) || 0) !== cycle;
       window.songbook.song_index = index;
-      current_song = songs[index];
+      current_song = song;
+      if (freshPass) {
+        current_song.sung = new Set();
+        current_song.sungOrder = [];
+        last_shown_song = current_song;
+      } else if (previous !== song) {
+        current_song.sung = previous.sung ? new Set(previous.sung) : new Set();
+        current_song.sungOrder = previous.sungOrder ? [...previous.sungOrder] : [];
+        last_shown_song = current_song;
+      }
+      current_song.cycle = cycle;
       current_song.chunk_index = Math.max(0, Math.min(Number(liveNow.part) || 0, current_song.doc.content.length - 1));
       liveMoving = true;
       try { showChunk('live'); } finally { liveMoving = false; }
@@ -1047,6 +1113,7 @@ function goLive() {
 }
 // A screen that follows and moves on its own stops following until it goes back to live
 function noteFollowerMove() {
+  renderSuggestButton(); // "Suggest this song" follows the song on screen (#167)
   if (liveMoving) return;
   if ((isFollower() || sharing) && !amDriving() && following) {
     following = false;
@@ -1056,6 +1123,7 @@ function noteFollowerMove() {
 function setupFollower() {
   document.body.classList.add('follower');
   setupLiveBar();
+  setupSearchButton(); // (#103)
 }
 function setupLiveBar() {
   if (document.getElementById('liveBar')) return renderLiveBar();
@@ -1077,7 +1145,7 @@ function renderLiveBar(nudge = false) {
   document.body.classList.toggle('has-livebar', !bar.hidden);
   pill.classList.toggle('wandering', driving ? !linked : !following);
   extra.hidden = true;
-  document.getElementById('liveSuggest').hidden = !(isFollower() && liveSuggest);
+  renderSuggestButton();
   renderSuggestions();
   if (driving) {
     pill.textContent = linked ? 'Linked: the screens follow you' : 'Not linked  ·  Link';
@@ -1146,9 +1214,66 @@ function renderJoin() {
 }
 
 // ---- Suggested songs (#51). Anyone following sends one (when the person sharing turned them on); the person
-// sharing and signed-in leaders see a small card and answer it once: yes or not now. A yes from any of them is
-// added right after the song on screen by the sharer's page, found by name in the church's songs. Saying yes
-// never moves the screen.
+// sharing and signed-in leaders see a small card and answer it once: next, at the end, or not now. A yes from any
+// of them is added by the sharer's page, which shows first which song it will add (#168). Saying yes never moves
+// the screen.
+
+// A song as the card and the form show it: its title and its first line of words (#167, #168)
+function songPreview(doc) {
+  let line = '';
+  for (const chunk of (doc && doc.content) || []) {
+    for (const row of (chunk && chunk[1]) || []) {
+      line = plainText(String(row).replace(/<c>.*?<\/c>/gi, '')).replace(/\s+/g, ' ').trim();
+      if (line) break;
+    }
+    if (line) break;
+  }
+  return { title: plainText((doc && doc.title) || '').trim(), line: line.length > 60 ? line.slice(0, 57).trimEnd() + '…' : line };
+}
+const previewHtml = p => '<span class="sug-title">' + escapeText(p.title) + '</span>' + (p.line ? '<span class="sug-line">' + escapeText(p.line) + '</span>' : '');
+
+// ---- The leader's side (#168). The sharer's page finds what each suggestion would add in the church's songs: the
+// song it was suggested from, or the titles matching the name typed. When that isn't one song, the sharer picks
+// one, or finds it with Find it. Next puts it right after the song on screen, At the end after the last song.
+const sugPick = {};  // the song the sharer picked for a suggestion, by suggestion id
+const sugFound = {}; // what the sharer's page found for a suggestion: { songs: [{ id, title, line }] }, or 'looking'
+const sugFind = {};  // the Find it box open on a suggestion: { text }
+let sugAdded = [];   // songs added from suggestions, until the sharer is done with the note: { id, title, where, at }
+let churchSongs = null; // the church's songs for Find it, read once: [{ id, title, line, key, all }]
+async function churchSongList() {
+  if (churchSongs) return churchSongs;
+  const host = liveHost();
+  if (!host || !host.db) return [];
+  const rows = (await host.db.allDocs({ startkey: 's-', endkey: 's-￿', include_docs: true })).rows
+    .filter(row => row.doc && typeof row.doc.title === 'string' && !row.doc.deleted && Array.isArray(row.doc.content));
+  churchSongs = rows.map(row => { const p = songPreview(row.doc); return { id: row.id, ...p, key: sugFold(p.title), all: sugFold(p.title + ' ' + p.line) }; });
+  return churchSongs;
+}
+// Upper and lower case, accents and spacing don't matter, as in the app's search (lib.js stripAccents)
+function sugFold(text) {
+  const host = liveHost();
+  const strip = host && typeof host.stripAccents === 'function' ? host.stripAccents : t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return strip(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+async function findSuggested(sug) {
+  if (sugFound[sug.id] && sugFound[sug.id] !== 'looking') return sugFound[sug.id];
+  const list = await churchSongList();
+  let songs = sug.song ? list.filter(song => song.id === sug.song) : [];
+  if (!songs.length) {
+    const want = sugFold(sug.text);
+    const exact = want ? list.filter(song => song.key === want) : [];
+    songs = exact.length ? exact : want ? list.filter(song => song.key.includes(want)) : [];
+  }
+  sugFound[sug.id] = { songs: songs.slice(0, 5), more: songs.length > 5 };
+  return sugFound[sug.id];
+}
+// The song a suggestion adds: the sharer's pick, or the only one found
+function sugSong(id) {
+  const found = sugFound[id];
+  const pick = sugPick[id] && churchSongs && churchSongs.find(song => song.id === sugPick[id]);
+  if (pick) return pick;
+  return found && found !== 'looking' && found.songs.length === 1 ? found.songs[0] : null;
+}
 function setSuggestions(on) {
   suggestionsOn = on;
   if (on) noteUse('suggestions on');
@@ -1159,7 +1284,7 @@ const sugAdding = new Set(); // yeses this page has started adding, so each is a
 function followSuggestions(list) {
   suggestionsHere = Array.isArray(list) ? list : [];
   renderSuggestions();
-  // The sharer's page adds each yes as up next, whoever said it
+  // The sharer's page adds each yes, whoever said it
   if (sharing) suggestionsHere.filter(sug => sug.status === 'yes' && !sugAdding.has(sug.id)).forEach(sug => {
     sugAdding.add(sug.id);
     addSuggested(sug.id);
@@ -1172,69 +1297,228 @@ function seesSuggestions() {
 function renderSuggestions() {
   let card = document.getElementById('sugCard');
   const open = seesSuggestions() ? suggestionsHere.filter(sug => sug.status !== 'no') : [];
-  if (!open.length) { if (card) card.hidden = true; return; }
+  const added = sharing ? sugAdded : [];
+  if (!open.length && !added.length) { if (card) card.hidden = true; sugCardRoom(); return; }
   if (!card) {
     document.body.insertAdjacentHTML('beforeend', '<div id="sugCard" role="status"></div>');
     card = document.getElementById('sugCard');
   }
   card.hidden = false;
-  const button = (label, call, id) => '<button type="button" class="btn" data-id="' + escapeText(id) + '" onclick="' + call + '">' + label + '</button>';
-  card.innerHTML = open.map(sug => {
-    let html = '<div class="sug"><span class="sug-song">' + escapeText(sug.text) + '</span>' + (sug.name ? ' from ' + escapeText(sug.name) : '') + '<br>';
-    if (sug.status === 'new') {
-      html += button('Yes', "answerSuggestion(this.dataset.id, 'yes')", sug.id) + button('Not now', "answerSuggestion(this.dataset.id, 'no')", sug.id);
-    } else {
-      // A yes is added on its own; the card stays only if it couldn't be (not in the songs, or an error)
-      html += 'Yes from ' + escapeText(sug.by) + (sharing && !sugNotes[sug.id] ? ', adding it next' : '');
-      if (sharing && sugNotes[sug.id]) html += '<br>' + button('Try again', 'addSuggested(this.dataset.id)', sug.id) + button('Done', 'liveApi().dismiss(this.dataset.id)', sug.id);
-    }
-    if (sugNotes[sug.id]) html += '<br>' + escapeText(sugNotes[sug.id]);
-    return html + '</div>';
-  }).join('');
+  // the sharer's page looks each new one up, then draws the card again
+  if (sharing) open.forEach(sug => {
+    if (!sugFound[sug.id]) { sugFound[sug.id] = 'looking'; findSuggested(sug).then(renderSuggestions, () => { delete sugFound[sug.id]; }); }
+  });
+  // typing in a Find it box keeps its place while the card is drawn again
+  const typing = document.activeElement && document.activeElement.classList.contains('sug-find') ? document.activeElement : null;
+  const typingId = typing && typing.dataset.id, caret = typing && typing.selectionStart;
+  // and a song choice keeps the keyboard focus, so the arrows can go on through the list
+  const radio = document.activeElement && document.activeElement.type === 'radio' && document.activeElement.closest('#sugCard') ? document.activeElement : null;
+  const radioKey = radio && '[data-id="' + CSS.escape(radio.dataset.id) + '"][data-song="' + CSS.escape(radio.dataset.song) + '"]';
+  // Next is the main button (the song blue, as in the app's dialogs); escapes are quiet. Next and At the end wait,
+  // faded, until the sharer's page knows which song: a leader's phone leaves that to the sharer.
+  const button = (label, call, id, cls = '', off = false) => '<button type="button" class="btn' + (cls ? ' ' + cls : '') + '"' + (off ? ' disabled' : '')
+    + ' data-id="' + escapeText(id) + '" onclick="' + call + '">' + label + '</button>';
+  card.innerHTML = added.map((entry, i) => '<div class="sug"><span class="sug-done">' + (entry.where === 'end' ? 'Added at the end' : 'Added next') + ':</span> '
+      + escapeText(entry.title) + '<div class="sug-actions">' + button('Go to it', 'goToAdded(' + i + ')', '') + button('OK', 'doneAdded(' + i + ')', '', 'quiet') + '</div></div>').join('')
+    + open.map(sug => {
+      let html = '<div class="sug"><span class="sug-song">' + escapeText(sug.text) + '</span>' + (sug.name ? ' from ' + escapeText(sug.name) : '');
+      const unresolved = sharing && (sug.status === 'new' || sugNotes[sug.id]);
+      const waiting = sharing && !sugSong(sug.id); // no song picked yet
+      if (unresolved) html += sugChoiceHtml(sug);
+      else if (!sharing && sug.song) { // a leader's phone: the song from the set it was suggested from
+        const inSet = window.songbook.songs.find(song => song.id === sug.song && song.doc);
+        if (inSet) html += '<div class="sug-adds">' + previewHtml(songPreview(inSet.doc)) + '</div>';
+      }
+      if (sug.status === 'new') {
+        html += '<div class="sug-actions">' + button('Next', "answerSuggestion(this.dataset.id, 'yes', 'next')", sug.id, 'primary', waiting)
+          + button('At the end', "answerSuggestion(this.dataset.id, 'yes', 'end')", sug.id, '', waiting)
+          + button('Not now', "answerSuggestion(this.dataset.id, 'no')", sug.id, 'quiet') + '</div>';
+      } else {
+        // A yes is added on its own; the card stays only if it couldn't be (no song picked, or an error)
+        html += '<div>Yes from ' + escapeText(sug.by) + (sharing && sugNotes[sug.id] ? '' : sug.where === 'end' ? ', adding it at the end' : ', adding it next') + '</div>';
+        if (sharing && sugNotes[sug.id]) html += '<div class="sug-actions">' + button('Add it', 'addSuggested(this.dataset.id)', sug.id, 'primary', waiting)
+          + button('Done', 'liveApi().dismiss(this.dataset.id)', sug.id, 'quiet') + '</div>';
+      }
+      if (sugNotes[sug.id]) html += '<div class="sug-note">' + escapeText(sugNotes[sug.id]) + '</div>';
+      return html + '</div>';
+    }).join('');
+  if (typingId) {
+    const again = card.querySelector('.sug-find[data-id="' + CSS.escape(typingId) + '"]');
+    if (again) { again.focus(); again.setSelectionRange(caret, caret); }
+  }
+  if (radioKey) {
+    const again = card.querySelector('input' + radioKey);
+    if (again) again.focus();
+  }
+  sugCardRoom();
 }
-async function answerSuggestion(id, status) {
+// The language note shares the bottom right corner: it sits above the card while both show
+function sugCardRoom() {
+  const card = document.getElementById('sugCard');
+  const shown = !!card && !card.hidden;
+  document.body.classList.toggle('has-sugcard', shown);
+  if (shown) document.body.style.setProperty('--sugcard-h', card.offsetHeight + 'px');
+}
+// On the sharer's card: the song it will add, or a choice of the ones found, and Find it
+function sugChoiceHtml(sug) {
+  const found = sugFound[sug.id];
+  const id = escapeText(sug.id);
+  if (!found || found === 'looking') return '<div class="sug-adds">Looking in your songs…</div>';
+  const chosen = sugSong(sug.id);
+  let html = '';
+  if (found.songs.length > 1 && !sugFind[sug.id]) {
+    html += '<div class="sug-adds">Which one?</div><div class="sug-picks" role="radiogroup" aria-label="Which song">'
+      + found.songs.map(song => sugPickHtml(sug.id, song, chosen && chosen.id === song.id)).join('') + '</div>'
+      + (found.more ? '<div class="sug-note">More songs match. Not here? Find it.</div>' : '');
+  } else if (chosen) {
+    html += '<div class="sug-adds">Adds: ' + previewHtml(chosen) + '</div>';
+  } else if (!sugFind[sug.id]) {
+    html += '<div class="sug-adds">No song by that name in your songs.</div>';
+  }
+  if (sugFind[sug.id]) {
+    html += '<input class="sug-find" data-id="' + id + '" value="' + escapeText(sugFind[sug.id].text) + '" placeholder="Search your songs" aria-label="Search your songs"'
+      + ' oninput="sugFindInput(this)" autocomplete="off"><div class="sug-picks sug-results" role="radiogroup" aria-label="Songs found" data-id="' + id + '">' + sugResultsHtml(sug.id) + '</div>'
+      + '<div><button type="button" class="btn quiet" data-id="' + id + '" onclick="closeFindIt(this.dataset.id)">Cancel</button></div>';
+  } else {
+    html += '<div><button type="button" class="btn quiet" data-id="' + id + '" onclick="openFindIt(this.dataset.id)">' + (chosen && found.songs.length <= 1 ? 'Not this one? Find it' : 'Find it') + '</button></div>';
+  }
+  return html;
+}
+// One song to choose: a radio button, filled with the song blue when picked, like the Menu's choices
+function sugPickHtml(id, song, on) {
+  return '<label class="sug-pick"><input type="radio" name="sugpick-' + escapeText(id) + '" data-id="' + escapeText(id) + '" data-song="' + escapeText(song.id) + '"'
+    + (on ? ' checked' : '') + ' onchange="pickSuggested(this.dataset.id, this.dataset.song)">' + previewHtml(song) + '</label>';
+}
+// Find it: the church's songs whose title or first line has the words typed
+function sugResultsHtml(id) {
+  const box = sugFind[id];
+  const want = box ? sugFold(box.text) : '';
+  if (!churchSongs || want.length < 2) return '';
+  const words = want.split(' ');
+  const hits = churchSongs.filter(song => words.every(word => song.all.includes(word)))
+    .sort((a, b) => (b.key.startsWith(want) - a.key.startsWith(want)) || a.title.localeCompare(b.title)).slice(0, 6);
+  if (!hits.length) return '<div class="sug-note">Nothing matches. The song may need adding in yCanta first.</div>';
+  return hits.map(song => sugPickHtml(id, song, false)).join('');
+}
+async function openFindIt(id) {
+  const sug = suggestionsHere.find(item => item.id === id);
+  sugFind[id] = { text: sug ? sug.text : '' };
+  await churchSongList();
+  renderSuggestions();
+  const box = document.querySelector('#sugCard .sug-find[data-id="' + CSS.escape(id) + '"]');
+  if (box) { box.focus(); box.select(); }
+}
+function sugFindInput(input) {
+  const id = input.dataset.id;
+  if (!sugFind[id]) return;
+  sugFind[id].text = input.value;
+  const results = document.querySelector('#sugCard .sug-results[data-id="' + CSS.escape(id) + '"]');
+  if (results) results.innerHTML = sugResultsHtml(id);
+}
+function closeFindIt(id) {
+  delete sugFind[id];
+  renderSuggestions();
+}
+function pickSuggested(id, songId) {
+  sugPick[id] = songId;
+  delete sugFind[id];
+  if (sugNotes[id]) delete sugNotes[id];
+  renderSuggestions();
+}
+async function answerSuggestion(id, status, where) {
   const live = liveApi();
   if (!live) return;
+  // the sharer says which song before saying yes, when the name could be more than one
+  if (sharing && status === 'yes' && !sugSong(id)) {
+    const found = sugFound[id];
+    sugNotes[id] = found && found !== 'looking' && found.songs.length > 1 ? 'Pick which song first.' : 'Find the song first.';
+    renderSuggestions();
+    return;
+  }
+  delete sugNotes[id];
   try {
-    if (!(await live.answer(id, status))) sugNotes[id] = 'Someone answered first.';
+    if (!(await live.answer(id, status, where))) sugNotes[id] = 'Someone answered first.';
   } catch (err) {
     sugNotes[id] = "Couldn't answer: " + err.message;
   }
   renderSuggestions();
 }
-// The sharer adds a yes right after the song on screen, if the church has a song by that name
+// The sharer's page adds a yes: right after the song on screen, or after the last song. Saying yes never moves
+// the screen; the note on the card has Go to it.
 async function addSuggested(id) {
   const sug = suggestionsHere.find(item => item.id === id);
   const host = liveHost();
   if (!sug || !host || !host.db) return;
   delete sugNotes[id]; // trying again
   try {
-    const plain = title => title.toLowerCase().replace(/\s+/g, ' ').trim();
-    const want = plain(sug.text);
-    const rows = (await host.db.allDocs({ startkey: 's-', endkey: 's-￰', include_docs: true })).rows
-      .filter(row => row.doc && typeof row.doc.title === 'string' && !row.doc.deleted);
-    const found = rows.find(row => plain(row.doc.title) === want) || rows.find(row => plain(row.doc.title).includes(want));
-    if (!found) { sugNotes[id] = 'Not in your songs. Add it in yCanta, or pick another.'; renderSuggestions(); return; }
-    const item = presentableItems([{ id: found.id, key: found.id, value: { rev: found.doc._rev }, doc: host.displaySong(found.doc) }])[0];
+    const found = await findSuggested(sug);
+    const chosen = sugSong(id);
+    if (!chosen) {
+      sugNotes[id] = found.songs.length ? 'Pick which song, then Add it.' : 'Not in your songs. Find it, or add it in yCanta.';
+      renderSuggestions();
+      return;
+    }
+    const doc = await host.db.get(chosen.id);
+    const item = presentableItems([{ id: doc._id, key: doc._id, value: { rev: doc._rev }, doc: host.displaySong(doc) }])[0];
     if (!item) { sugNotes[id] = 'That song has nothing to show.'; renderSuggestions(); return; }
+    const songs = window.songbook.songs;
     const onTitle = !!document.getElementById('pres_title');
-    window.songbook.songs.splice(onTitle ? 0 : window.songbook.song_index + 1, 0, item);
-    if (onTitle) window.songbook.song_index = window.songbook.songs.length - 1; // the first Next still goes to the first song
+    const at = sug.where === 'end' ? songs.length : onTitle ? 0 : window.songbook.song_index + 1;
+    songs.splice(at, 0, item);
+    if (onTitle) window.songbook.song_index = songs.length - 1; // the first Next still goes to the first song
     noteUse('suggestion added');
+    sugAdded.push({ id: item.id, title: plainText(doc.title), where: sug.where, at });
+    delete sugPick[id]; delete sugFound[id]; delete sugFind[id];
     publishLive(); // followers get the new list
     if (inPresentation() && !onTitle) { liveMoving = true; try { showChunk('added'); } finally { liveMoving = false; } } // the arrow and the next song
+    renderSuggestions();
     await liveApi().dismiss(id);
   } catch (err) {
     sugNotes[id] = "Couldn't add it: " + err.message;
     renderSuggestions();
   }
 }
-// The form a follower sends a song with
+// The note after a song was added: go to it now, or put the note away
+function goToAdded(i) {
+  const entry = sugAdded[i];
+  if (!entry) return;
+  const songs = window.songbook.songs;
+  const index = songs[entry.at] && songs[entry.at].id === entry.id ? entry.at : songs.findIndex(song => song.id === entry.id);
+  sugAdded.splice(i, 1);
+  if (index !== -1) {
+    window.songbook.song_index = index;
+    current_song = songs[index];
+    current_song.chunk_index = 0;
+    showChunk('first');
+  }
+  renderSuggestions();
+}
+function doneAdded(i) {
+  sugAdded.splice(i, 1);
+  renderSuggestions();
+}
+
+// ---- The follower's side (#167): the Suggest button, and the form. A follower looking at another song in the set
+// (away from live) suggests that song; otherwise they type a name.
+function suggestableSong() {
+  if (!isFollower() || following || !current_song || !current_song.doc || current_song.passage) return null;
+  if (liveNow && liveNow.id === current_song.id) return null;
+  return current_song;
+}
+function renderSuggestButton() {
+  const button = document.getElementById('liveSuggest');
+  if (!button) return;
+  button.hidden = !(isFollower() && liveSuggest);
+  button.textContent = suggestableSong() ? 'Suggest this song' : 'Suggest a song';
+}
+let sugPicked = null; // the song the form suggests, when it was opened from one
 function openSuggest() {
   let box = document.getElementById('suggestBox');
   if (!box) {
     document.body.insertAdjacentHTML('beforeend', '<div id="suggestBox"><div><h4>Suggest a song</h4>'
-      + '<p>The leaders see it and can add it. You can always suggest one out loud too.</p>'
+      + '<p id="sugIntro"></p>'
+      + '<div id="sugPicked" class="sug-adds"></div>'
+      + '<p id="sugOtherRow"><button type="button" class="btn" id="sugOther" onclick="suggestOther()">A different song</button></p>'
       + '<input id="sugText" maxlength="120" placeholder="Song name" autocomplete="off">'
       + '<input id="sugName" maxlength="40" placeholder="Your name (if you like)" autocomplete="name">'
       + '<p><button type="button" class="btn" onclick="sendSuggestion()">Send</button><button type="button" class="btn" onclick="closeSuggest()">Cancel</button></p>'
@@ -1243,8 +1527,25 @@ function openSuggest() {
     box.addEventListener('keydown', e => { if (e.key === 'Enter') sendSuggestion(); if (e.key === 'Escape') closeSuggest(); });
     box.addEventListener('click', e => { if (e.target === box) closeSuggest(); }); // a click outside the form closes it
   }
+  const song = suggestableSong();
+  sugPicked = song ? song.id : null;
+  document.getElementById('sugPicked').innerHTML = song ? previewHtml(songPreview(song.doc)) : '';
+  document.getElementById('sugPicked').hidden = !song;
+  document.getElementById('sugText').hidden = !!song;
+  document.getElementById('sugOtherRow').hidden = !song;
+  document.getElementById('sugIntro').textContent = song
+    ? 'The leaders see it and can add it next or later.'
+    : 'Type its name. Or go to a song in the set and suggest it from there. You can always suggest one out loud too.';
   box.hidden = false;
   document.getElementById('sugMsg').textContent = '';
+  document.getElementById(song ? 'sugName' : 'sugText').focus();
+}
+function suggestOther() {
+  sugPicked = null;
+  document.getElementById('sugPicked').hidden = true;
+  document.getElementById('sugOtherRow').hidden = true;
+  document.getElementById('sugText').hidden = false;
+  document.getElementById('sugIntro').textContent = 'Type its name. You can always suggest one out loud too.';
   document.getElementById('sugText').focus();
 }
 function closeSuggest() {
@@ -1252,11 +1553,12 @@ function closeSuggest() {
   if (box) box.hidden = true;
 }
 async function sendSuggestion() {
-  const text = document.getElementById('sugText').value.trim();
+  const picked = sugPicked && window.songbook.songs.find(song => song.id === sugPicked && song.doc);
+  const text = picked ? plainText(picked.doc.title).trim() : document.getElementById('sugText').value.trim();
   const msg = document.getElementById('sugMsg');
   if (!text) { msg.textContent = 'Type a song name first.'; return; }
   try {
-    await liveApi().suggest(window.liveCode, text, document.getElementById('sugName').value);
+    await liveApi().suggest(window.liveCode, text, document.getElementById('sugName').value, picked ? picked.id : undefined);
     document.getElementById('sugText').value = '';
     msg.textContent = 'Sent. Thanks!';
     setTimeout(closeSuggest, 1500);
@@ -1302,7 +1604,7 @@ function toggleHelp() {
     content += '<section><h4>' + (mirror ? 'Look' : 'This screen') + '</h4>';
     const view = currentView();
     const choice = (value, label, title) => '<label title="' + title + '"><input type="radio" name="showView" value="' + value + '"'
-      + (view === value ? ' checked' : '') + ' onchange="setView(this.value)">' + label + '</label>';
+      + (view === value ? ' checked' : '') + ' onchange="pickView(this.value)">' + label + '</label>';
     content += '<div class="segmented" role="radiogroup" aria-label="Show">' + choice('part', 'One part', 'One part at a time, as big as fits (w and g go back to it)')
       + choice('whole', 'Whole song', 'Every part of the song, the one on screen outlined. Click a part to show it. (w)')
       + (mirror ? '' : choice('grid', 'Grid', 'The whole book, the song on screen open. Click a part to show it. (g)')) + '</div>';
@@ -1364,7 +1666,7 @@ function toggleHelp() {
       [['t'], 'Black background'], [['f'], 'White text'],
       [['h', '?'], 'This panel'], [['Esc'], 'Close this panel'],
     ] : [
-      [['Space'], 'The part people sing next: verse, chorus, verse…'],
+      [['Space'], 'The part people sing next; start the song again when it is finished'],
       [['→', '↓'], 'Next part, as written'],
       [['←', '↑'], 'Back a part'],
       [['PgDn', 'PgUp'], 'Next / previous song'],
@@ -1423,6 +1725,7 @@ function setupMenuButton() {
   const leave = canLeave() ? '<button type="button" id="leaveButton" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">' + presIcon('close') + ' Leave</button>' : '';
   document.body.insertAdjacentHTML('beforeend', '<div id="cornerButtons">' + leave
     + '<button type="button" id="menuButton" onclick="toggleHelp()" title="Help & Settings (h)">' + presIcon('menu') + ' Menu</button></div>');
+  setupSearchButton(); // its partner in the lower left, shown and hidden with it
   document.body.classList.toggle('can-leave', !!leave);
   cornerButtons().forEach(b => b.classList.add('start'));
   peekMenu(45000);
@@ -1441,7 +1744,14 @@ function setupMenuButton() {
     tapAt = null;
   }, { passive: true });
 }
-const cornerButtons = () => ['leaveButton', 'menuButton'].map(id => document.getElementById(id)).filter(Boolean);
+const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton'].map(id => document.getElementById(id)).filter(Boolean);
+// The Search button (#103): a phone had only a double tap to open the search. In the lower left, on the same
+// terms as the Menu button; always there for people following on their own devices.
+function setupSearchButton() {
+  if (document.getElementById('searchButton')) return;
+  document.body.insertAdjacentHTML('beforeend', '<button type="button" id="searchButton" onclick="beginSearch()" title="Search (s)">'
+    + presIcon('search') + ' Search</button>');
+}
 function peekMenu(ms) {
   const buttons = cornerButtons();
   if (!buttons.length) return;
@@ -1494,7 +1804,7 @@ function toggleMarker() {
 let part_slide_html = ''; // the part on screen, as one slide: what a mirror showing parts gets
 function wholeSongHtml(song = current_song) {
   if (!song || !song.doc) return '';
-  const target = song === current_song ? spaceTarget(song) : null;
+  const target = song === current_song ? spaceDestination(song) : null;
   let verse = 0;
   const parts = song.doc.content.map((chunk, i) => shownPart(song, i)); // each in this screen's words, a second language under it (#90)
   const first = parts.length ? parts[0].main.doc : song.doc;
@@ -1502,7 +1812,8 @@ function wholeSongHtml(song = current_song) {
     + '<author>' + first.authors.join(', ') + '</author>'
     + '<key>' + first.key + '</key>';
   song.doc.content.forEach((chunk, i) => {
-    const mark = i === song.chunk_index ? ' class="current"' : i === target ? ' class="space-next"' : '';
+    const classes = [i === song.chunk_index ? 'current' : '', i === target ? 'space-next' : ''].filter(Boolean).join(' ');
+    const mark = classes ? ' class="' + classes + '"' : '';
     html += '<chunk type="' + chunk[0].type + '"' + mark + ' data-part="' + i + '"' + (parts[i].main.lang ? ' lang="' + escapeText(parts[i].main.lang) + '"' : '') + '>';
     if (chunk[0].type === 'verse') html += '<span>' + (++verse) + ':</span>';
     html += linesHtml(parts[i].main.chunk) + secondHtml(parts[i].second, false); // right to left where it's Arabic (#90)
@@ -1514,17 +1825,31 @@ function currentView() {
   return document.body.classList.contains('gridview') ? 'grid' : document.body.classList.contains('wholesong') ? 'whole' : 'part';
 }
 // One part, the whole song, or a grid of the song's parts (a mirror: no grid)
-function setView(view) {
+function setView(view, auto = false) {
   if (view === 'grid' && isMirror()) view = 'part';
-  if (view !== 'part' && !isMirror()) noteUse(view === 'whole' ? 'whole song' : 'grid');
+  if (view !== 'part' && !isMirror() && !auto) noteUse(view === 'whole' ? 'whole song' : 'grid');
   document.body.classList.toggle('wholesong', view === 'whole');
   document.body.classList.toggle('gridview', view === 'grid');
   document.querySelectorAll('input[name="showView"]').forEach(box => { box.checked = box.value === view; });
   if (isMirror()) { try { window.opener.updateMirror(window); } catch (err) { /* the main window is gone */ } }
   else if (current_song && !document.getElementById('pres_title')) { liveMoving = true; try { showChunk('view'); } finally { liveMoving = false; } }
 }
-function toggleWholeSong() { setView(currentView() === 'whole' ? 'part' : 'whole'); }
-function toggleGrid() { setView(currentView() === 'grid' ? 'part' : 'grid'); }
+function toggleWholeSong() { pickView(currentView() === 'whole' ? 'part' : 'whole'); }
+function toggleGrid() { pickView(currentView() === 'grid' ? 'part' : 'grid'); }
+// A view the person chose (a key or the Menu): it stays, and turning a phone no longer changes it
+let viewPicked = false;
+function pickView(view) { viewPicked = true; setView(view); }
+// On a phone (#103): held upright, the whole song (it scrolls if it's long); turned sideways, one part.
+// Until the person picks a view themselves. Tablets and computers start on one part.
+function isPhone() {
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) && Math.min(screen.width, screen.height) < 600;
+}
+function phoneView() {
+  if (viewPicked || isMirror() || !isPhone() || currentView() === 'grid') return;
+  const view = window.innerHeight > window.innerWidth ? 'whole' : 'part';
+  if (view !== currentView()) setView(view, true); // (not counted as a choice in the stats)
+}
+window.addEventListener('resize', () => { clearTimeout(window.phoneViewTimer); window.phoneViewTimer = setTimeout(phoneView, 300); });
 
 // ---- Grid (#51): the whole book. The song on screen is open, a card for each part: the one on screen outlined,
 // a small triangle on the one Space goes to. Every other song is a row that opens to show its parts; clicking a
@@ -1533,13 +1858,13 @@ const grid_open = new Set(); // songs opened in the grid, besides the one on scr
 function gridHtml() {
   const songs = window.songbook.songs;
   const here = window.songbook.song_index;
-  const target = spaceTarget(current_song);
+  const target = spaceDestination(current_song);
   const nextSong = (here + 1) % songs.length;
   let html = '';
   songs.forEach((song, s) => {
     if (!song || !song.doc) return;
     const onScreen = s === here && !document.getElementById('pres_title');
-    // the next song opens on its own when Space goes there next, to show what comes
+    // a finished Bible passage opens the next song on its own, to show what comes
     const upNext = target === null && s === nextSong && !document.getElementById('pres_title');
     const open = onScreen || upNext || grid_open.has(s);
     html += '<div class="grid-song' + (onScreen ? ' on-screen' : '') + '">'
@@ -1856,7 +2181,7 @@ function searchDatabase(){
     .replace(/\u0901/g, '\u0902').replace(/\u0940/g, '\u093f').replace(/\u0942/g, '\u0941').replace(/\u0908/g, '\u0907').replace(/\u090a/g, '\u0909');
   const pattern = Array.from(typed).map(ch => (SAME_LETTER[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + MARKS).join('');
   var re = new RegExp('(' + pattern + ')([^\0\n]*)', 'i');
-  const searchText = item => (item.searchNFD ??= String((item.doc && item.doc.search) || '').normalize('NFD')); // (a follower's songs have none)
+  const searchText = item => (item.searchNFD ??= String((item.doc && item.doc.search) || '').normalize('NFD')); // (a follower's songs: liveSearchText)
   var match_object = []
   var total_matches = 0;
   var matches = window.songbook.songs.filter(function(item) {
@@ -1931,6 +2256,7 @@ function isSearching(){
 
 function beginSearch(touch=false){
   document.getElementById('searchbox').style.display = 'block';
+  document.body.classList.add('searching'); // (the Search button steps aside)
   if(!touch){
     document.querySelector('#searchbox input').focus();
   }
@@ -1940,6 +2266,7 @@ function beginSearch(touch=false){
 function endSearch(){
   const searchbox = document.getElementById('searchbox');
   searchbox.style.display = 'none';
+  document.body.classList.remove('searching');
   searchbox.querySelector('input').value = '';
   document.getElementById('searchresults').innerHTML = '';
   const infoSpan = searchbox.querySelector('span.info');
@@ -2099,7 +2426,7 @@ function showChunk(name) {
 
     var total = current_song.doc.content.length;
     let progress_text = ''
-    const space_target = spaceTarget(); // the part Space goes to gets a small marker (#51)
+    const space_target = spaceDestination(); // the part Space goes to gets a small marker (#51)
     for(let chunk_index = 0; chunk_index < total; chunk_index++) {
       progress_text += '<div class="'+current_song.doc.content[chunk_index][0].type.replace(/[^a-z]/g,'');
       if(chunk_index < current_song.chunk_index){
@@ -2114,7 +2441,7 @@ function showChunk(name) {
     }
     const progress = document.getElementById('progress');
     progress.innerHTML = progress_text;
-    progress.classList.toggle('space-next-song', space_target === null); // Space goes on to the next song
+    progress.classList.toggle('space-next-song', space_target === null); // a finished Bible passage goes on
 
     scaleText();
     trackSlide(); // what was presented (#158)
@@ -2135,11 +2462,16 @@ function showChunk(name) {
 }
 
 // ---- Space goes to the part people sing next (#51): verse, chorus, verse, chorus... The arrow keys still go
-// in the order the song is written. Each song keeps track of the parts sung since it came on screen, in order.
+// in the order the song is written. Each song keeps track of the parts sung in this pass, in order.
 let last_shown_song = null;
 function noteSung() {
   if (!current_song || !current_song.doc) return;
-  if (last_shown_song !== current_song) { current_song.sung = new Set(); current_song.sungOrder = []; last_shown_song = current_song; }
+  if (last_shown_song !== current_song) {
+    current_song.sung = new Set();
+    current_song.sungOrder = [];
+    current_song.cycle = 0;
+    last_shown_song = current_song;
+  }
   current_song.sung.add(current_song.chunk_index);
   current_song.sungOrder.push(current_song.chunk_index);
 }
@@ -2152,7 +2484,7 @@ function chorusFor(types, here) {
   if (chorus < 0) chorus = types.indexOf('chorus');
   return chorus > 0 && types[chorus - 1] === 'pre-chorus' ? chorus - 1 : chorus;
 }
-// The part Space goes to in this song, or null for the next song
+// The part Space goes to in this pass, or null when the pass is finished
 function spaceTarget(song = current_song) {
   if (!song || !song.doc || !Array.isArray(song.doc.content)) return null;
   const types = song.doc.content.map(chunk => chunk[0].type);
@@ -2203,12 +2535,34 @@ function chorusTarget(song = current_song) {
   const chorus = chorusFor(types, song.chunk_index);
   return chorus >= 0 ? chorus : finalChorus;
 }
+// Where Space goes next, including the first part when a song starts another pass. A finished Bible passage
+// still goes on to the next item.
+function spaceDestination(song = current_song) {
+  if (!song || !song.doc || !Array.isArray(song.doc.content)) return null;
+  const target = spaceTarget(song);
+  if (target !== null || song.passage || !song.doc.content.length) return target;
+  return 0;
+}
 function spaceNext() {
   if (!inPresentation() || !current_song || !current_song.doc) return;
   if (document.getElementById('pres_title')) return nextChunk(); // the "Presenting" screen: the first song
   const target = spaceTarget();
-  if (target === null) return nextSong();
+  if (target === null) {
+    if (current_song.passage || !current_song.doc.content.length) return nextSong();
+    return restartSong();
+  }
   current_song.chunk_index = target;
+  showChunk('space');
+}
+// Start the same song from the beginning with a fresh record of what has been sung. The cycle number tells
+// Live followers to clear their record too: the song id and first part alone look like an ordinary move back.
+function restartSong() {
+  if (!current_song || !current_song.doc || !current_song.doc.content.length) return;
+  current_song.chunk_index = 0;
+  current_song.sung = new Set();
+  current_song.sungOrder = [];
+  current_song.cycle = (Number(current_song.cycle) || 0) + 1;
+  last_shown_song = current_song;
   showChunk('space');
 }
 
@@ -2412,9 +2766,33 @@ function resetText() {
   slide.style.fontSize = "100%";
 }
 
+// Whole song (#103): a long song squeezed onto a phone got too small to read. Below this size the song goes to
+// one column that scrolls instead: as big as fits the screen's width, never under the floor, never over the top.
+const WHOLE_MIN_PX = 18, WHOLE_MAX_PX = 32;
+function fitWholeSong(slide, container) {
+  if (parseFloat(getComputedStyle(container).fontSize) >= WHOLE_MIN_PX) return; // it all fits at a readable size
+  document.body.classList.add('wholescroll', 'fitting'); // (fitting: lines stay whole while measuring)
+  let small = 50, big = 1500;
+  while (big - small > 10) {
+    const percent = (big + small) / 2;
+    container.style.fontSize = percent + '%';
+    if (slide.scrollWidth > slide.clientWidth) big = percent; else small = percent;
+  }
+  container.style.fontSize = small + '%';
+  const px = parseFloat(getComputedStyle(container).fontSize);
+  const want = Math.min(WHOLE_MAX_PX, Math.max(WHOLE_MIN_PX, px));
+  container.style.fontSize = (small * want / px) + '%';
+  document.body.classList.remove('fitting'); // with chords off, a line too wide for the screen now wraps
+  // the part being sung, in the middle of the screen
+  const current = container.querySelector('chunk.current');
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (current) current.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+}
+
 function scaleText() {
   // reset font to normal size to start
   resetText();
+  document.body.classList.remove('wholescroll'); // (fitWholeSong puts it back when a whole song needs it)
   fittedFor = slideBoxSize(); // (fitted again when this changes: refitForSize)
   if (document.body.classList.contains('gridview')) return; // the grid keeps its size and scrolls (#51)
   if(! inPresentation()){
@@ -2450,6 +2828,8 @@ function scaleText() {
     if(overflows(slide)){ // too big
       container.style.fontSize = small + "%";
     }
+
+    if (slide.id === 'cur_slide' && document.body.classList.contains('wholesong')) fitWholeSong(slide, container);
 
     if (calm) {
       // a fifth smaller than filling the screen, and a line of words at most a tenth of the screen tall;
@@ -2525,12 +2905,18 @@ const MOVE_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp
 const SCROLL_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End']);
 function processKey(e){
   if (e.target && e.target.closest && e.target.closest('#suggestBox')) return; // typing a suggestion, not keys
+  if (e.target && e.target.classList && e.target.classList.contains('sug-find')) { // Find it on the card (#168)
+    if (e.key === 'Escape') closeFindIt(e.target.dataset.id);
+    return;
+  }
+  // the arrows move between the song choices on the card, not the slides
+  if (e.target && e.target.closest && e.target.closest('#sugCard') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
   // A held key counts as one press (#51): holding an arrow or Space used to run on through the songs
   if (e.repeat && !isSearching() && MOVE_KEYS.has(e.key)) { e.preventDefault(); return; } 
   //console.log("key: '" + e.key +"'", "originalEvent.key: '" + e.originalEvent.key + "'", e);
   key = e.key;
   // Space or Enter on a box or button in the list or the help works it, and doesn't change the slide
-  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help')) {
+  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard')) {
     return;
   }
   if((key == '/' || key == 's') & !isSearching()) {
@@ -2599,7 +2985,15 @@ function makeDraggable() {
 
   document.getElementById('slides').addEventListener('touchmove', function(e){
     if (document.body.classList.contains('gridview')) { startx = 0; return; } // the grid scrolls (#51)
-    e.preventDefault();   
+    // a whole song that scrolls (#103): up and down scrolls it, side to side still changes the part
+    // (not held back until it's clear which way: holding back the first move stops the scroll for good)
+    if (document.body.classList.contains('wholescroll')) {
+      if (!startx) return;
+      const t = e.changedTouches[0], dx = Math.abs(t.clientX - startx), dy = Math.abs(t.clientY - starty);
+      if (dx < 8 && dy < 8) return;
+      if (dy > dx) { startx = 0; return; }
+    }
+    e.preventDefault();
 
     if(startx){
       var touchobj = e.changedTouches[0]; // reference first touch point for this event
@@ -2625,6 +3019,7 @@ function makeDraggable() {
 
     document.querySelectorAll('.slide').forEach(el => el.removeAttribute('style'));
     document.getElementById('cur_slide').style.removeProperty('transition');
+    if (!startx) return; // the touch scrolled the grid or a whole song, so it doesn't change the part
 
     if(dist > 100 ){ //make sure that distance isn't just accidental
       const preSlide = document.getElementById('pre_slide');
@@ -2894,7 +3289,6 @@ function setBackground(value) {
   secondary_windows.filter(win => !win.closed).forEach(pictureMirror); // the mirrors set to Same as main
   if (sharing) publishLive(); // phones following show its drawing too
 }
-function setArt(name) { setBackground(name); } // the older name, for anything still calling it
 // The panel's Backgrounds section: which pictures are in use
 function renderPictures() {
   PICTURES.forEach(which => {
@@ -2940,15 +3334,15 @@ function sungLength(song) {
   song.sungLength = count;
   return count;
 }
-// Where the presentation is in the song, 0 to 1. It never goes back within a song: going back to the chorus
-// is still going on through the song. It is the larger of the parts shown so far against the parts people
+// Where the presentation is in the song, 0 to 1. It never goes back within a pass: going back to the chorus
+// is still going on through that pass. It is the larger of the parts shown so far against the parts people
 // sing, and where the part is written (so the final chorus key jumps ahead). A mirror is told by its main
 // window; a phone following works it out from what it shows.
 let progressBest = { key: null, p: 0 };
 function songPlace() {
   if (window.mirrorProgress) return window.mirrorProgress;
   if (!current_song || !current_song.doc || !window.songbook || document.getElementById('pres_title')) return { key: 'title', song: 0, step: .25 };
-  const key = window.songbook.song_index + ':' + current_song.id;
+  const key = window.songbook.song_index + ':' + current_song.id + ':' + (Number(current_song.cycle) || 0);
   const parts = current_song.doc.content.length, total = sungLength(current_song);
   const order = current_song.sungOrder && current_song.sungOrder.length ? current_song.sungOrder : [current_song.chunk_index];
   const shown = order.filter((part, i) => i === 0 || part !== order[i - 1]).length;

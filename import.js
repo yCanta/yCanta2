@@ -55,7 +55,7 @@ async function importSongV1(f){
     span.className = 'small';
     span.textContent = ` (${window.import.file_count} files loaded . . . starting import)`;
     title.appendChild(span);
-    let progress =  "<div id='progress_bar' style='width:min(100%, 400px); height: 1rem; border: 1px solid black; background: linear-gradient(to right, white 0);'>"+
+    let progress =  "<div id='progress_bar'>"+
                     "</div>";
     const progressText = document.createElement('div');
     progressText.id = 'progress_text';
@@ -156,32 +156,7 @@ async function importSongV1(f){
                   resolve('done');
                 });
               }
-              //Comments -- CRASHES iOS / SAFARI due to positive look behind.
-              /*else if(zipEntry.name.endsWith('.comment') && songbook != ""){
-                comments_list = [];
-                let songs = songbook.split('\n');
-                for(song of songs){
-                  if(song.trim().length < 10){ //too short to be anything useful
-                    continue
-                  }
-                  let song_path = song.match(/'(.*?)'/)[0].replace("'songs/","").replace("'","");
-                  //{id: c_songbook.song , comments: [{date: , user: , comment: }]}
-                  let id = 'c_'+'sb-i'+CRC32.str(zipEntry.name.replace('songbooks/','').replace('.comment','.xml'),0)+'_s-i'+CRC32.str(song_path,0)
-                  let comments = song.match(/<div\b(?:|(?:(?!<\/?div).))*<\/div>/g).map(function(comment) {
-                    const tempDiv = document.createElement('div');
-                    tempDiv.innerHTML = comment;
-                    return {
-                      date: new Date(comment.match(/(?<=\()(.*?)(?=\):)/g)[0]).getTime(),
-                      user: tempDiv.querySelector('b').textContent,
-                      comment: tempDiv.querySelector('pre').textContent
-                    }
-                  });
-                  comments_list.push({_id: id, comments: comments});
-                }
-                db.bulkDocs(comments_list);
-                songbook_with_comments.push('sb-i'+CRC32.str(zipEntry.name.replace('songbooks/','').replace('.comment','.xml'),0));
-                resolve('done');
-              }*/
+              // (yCanta 1 .comment files are not imported: the old code for it crashed iOS Safari; see git history)
               else {
                 window.import.n_other++;
                 if (zipEntry.name.endsWith('.comment')) window.import.commentFiles++;
@@ -240,7 +215,7 @@ async function importSongV2(f){
   title.textContent = f.name;
   result.appendChild(title);
 
-  let progress =  "<div id='progress_bar' style='width:min(100%, 400px); height: 1rem; border: 1px solid black; background: linear-gradient(to right, white 0);'>"+
+  let progress =  "<div id='progress_bar'>"+
                   "</div>";
   const progressText = document.createElement('div');
   progressText.id = 'progress_text';

@@ -184,7 +184,7 @@ try {
   let drv = await driverSlide();
   await sleep(500);
   const nowDoc = (await req('alice', 'GET', `/ycanta_live/now:${code}`)).json;
-  ok(nowDoc && nowDoc.id === drv.id && nowDoc.part === drv.part && nowDoc.owner === 'alice', 'the server has the slide on screen', nowDoc);
+  ok(nowDoc && nowDoc.id === drv.id && nowDoc.part === drv.part && nowDoc.cycle === 0 && nowDoc.owner === 'alice', 'the server has the slide on screen', nowDoc);
 
   // ---------- a follower ----------
   const target = await d.send('Target.createTarget', { url: 'about:blank' });
@@ -240,8 +240,10 @@ try {
   await f.key('ArrowRight');
   fol = await followerSlide();
   ok(fol.wandering && fol.part === 3 && drv.part === 2 && /Back to live/.test(fol.pill), 'a follower that moves stops following', fol);
-  await d.ev(`${P}.nextSong(), 'ok'`);
+  await d.ev(`${P}.document.dispatchEvent(new (${P}.KeyboardEvent)('keydown', { key: 'PageDown', bubbles: true })), 'ok'`);
   drv = await driverSlide();
+  const songCycle = await d.ev(`${P}.current_song.cycle`);
+  ok(songCycle === 0, 'changing songs starts a new pass at cycle 0', songCycle);
   await f.until(`/Vera/.test(${F}.document.getElementById('livePill').textContent)`, 'the pill to name the new song', 5000);
   fol = await followerSlide();
   await f.shot('2-follower-wandering');
@@ -294,14 +296,32 @@ try {
   await f.until(`${F}.current_song.chunk_index === 3`, 'the follower to follow the click', 5000).catch(() => {});
   ok(drv.part === 3 && (await f.ev(`${F}.current_song.chunk_index`)) === 3, 'clicking a card shows that part; the follower follows', drv.part);
   ok((await f.ev(`${F}.document.querySelectorAll('#cur_slide chunk').length`)) === 1, 'the follower still shows one part at a time');
-  // after the third verse comes the chorus again; after that, Space goes on to the next song: it opens on its
-  // own, the triangle on its first part
+  // after the third verse comes the chorus again; after that, Space starts the same song over, with its first
+  // part marked
   grid = await gridState();
   ok(grid.next.song === '0' && grid.next.part === '1', 'after the third verse, the triangle is on the chorus again', grid);
   await d.ev(`${P}.document.querySelector('#cur_slide .grid-card[data-part="1"]').click(), 'ok'`);
   grid = await gridState();
-  ok(grid.cards.includes('1:0') && grid.next.song === '1' && grid.next.part === '0', 'every part sung: the next song opens with its first part marked', grid);
+  ok(!grid.cards.includes('1:0') && grid.next.song === '0' && grid.next.part === '0', 'every part sung: Space starts the same song again, its first part marked', grid);
+  const wrapMarker = await marker(d, P);
+  ok(wrapMarker.index === 0 && !wrapMarker.nextSong && wrapMarker.shown, 'the progress arrow marks the first part, not the next song', wrapMarker);
+  const wrapSong = await d.ev(`${P}.current_song.id`);
+  await d.ev(`${P}.spaceNext(), 'ok'`);
+  drv = await driverSlide();
+  await f.until(`${F}.current_song.chunk_index === 0`, 'the follower to follow the wrap', 5000).catch(() => {});
+  const pass = await d.ev(`({ sung: [...${P}.current_song.sung], order: ${P}.current_song.sungOrder, cycle: ${P}.current_song.cycle })`);
+  const followerPass = await f.ev(`({ sung: [...${F}.current_song.sung], order: ${F}.current_song.sungOrder, cycle: ${F}.current_song.cycle })`);
+  ok(drv.id === wrapSong && drv.part === 0 && pass.sung.join() === '0' && pass.order.join() === '0'
+    && followerPass.sung.join() === '0' && followerPass.order.join() === '0' && followerPass.cycle === pass.cycle,
+    'Space wraps to the same song, and the presenter and follower both start a fresh pass', [drv, pass, followerPass]);
+  await d.ev(`${P}.spaceNext(), 'ok'`);
+  drv = await driverSlide();
+  await f.until(`${F}.current_song.chunk_index === 1`, 'the follower through the second pass', 5000).catch(() => {});
+  ok(drv.part === 1 && (await f.ev(`${F}.current_song.chunk_index`)) === 1, 'the second pass follows the song order again', drv.part);
   await d.ev(`${P}.setView('whole'), 'ok'`);
+  const currentOpacity = await d.ev(`(() => { const c = ${P}.document.querySelector('#cur_slide chunk.current'); c.classList.add('space-next');
+    const opacity = getComputedStyle(c).opacity; c.classList.remove('space-next'); return opacity; })()`);
+  ok(currentOpacity === '1', 'Whole song: the current part stays bright when it is also the Space destination', currentOpacity);
   await d.ev(`${P}.document.querySelector('#cur_slide chunk[data-part="0"]').click(), 'ok'`);
   drv = await driverSlide();
   await f.until(`${F}.current_song.chunk_index === 0`, 'the follower to follow the click', 5000).catch(() => {});
@@ -361,7 +381,8 @@ try {
   await f.ev(`${F}.sendSuggestion().then(() => 'ok')`);
   await d.until(`${P}.eval('suggestionsHere').length === 1`, 'the presenter to get the suggestion', 5000).catch(() => {});
   const card = await d.ev(`(() => { const c = ${P}.document.getElementById('sugCard'); return c && !c.hidden ? c.textContent : ''; })()`);
-  ok(/Vera's Song/.test(card) && /Bridget/.test(card) && /Yes/.test(card), 'the presenter sees the suggestion, with Yes and Not now', card);
+  ok(/Vera's Song/.test(card) && /Bridget/.test(card) && /Next/.test(card) && /At the end/.test(card) && /Not now/.test(card),
+    'the presenter sees the suggestion, with Next, At the end and Not now', card);
   await f.until(`(() => { const c = ${F}.document.getElementById('sugCard'); return c && !c.hidden; })()`, 'the leader to see it', 5000).catch(() => {});
   const sugId = await f.ev(`${F}.eval('suggestionsHere')[0] && ${F}.eval('suggestionsHere')[0].id`);
   ok(!!sugId, 'a signed-in leader following sees it too', sugId);

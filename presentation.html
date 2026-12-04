@@ -20,6 +20,7 @@
         --background-color-rgb: 255,255,255;
         --text-color: black;
         --light-text-color: #555;
+        --danger-text: crimson; /* a problem said in words (style.css) */
         --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
         --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
         --btn-color: white;
@@ -32,6 +33,7 @@
           --background-color-rgb: 18,18,18;
           --text-color: white;
           --light-text-color: #bbb;
+          --danger-text: #ff8080; /* a problem said in words (style.css) */
           --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.5);
           --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.3);
           --btn-color: #2c2c2c;
@@ -161,8 +163,8 @@
       #progress .ending {
         background-color: red;
       }
-      /* Where Space goes next (#51): a small arrow over that part of the progress bar, or at its end for the
-         next song. Each screen can turn it off (body.nomarker). */
+      /* Where Space goes next (#51): a small arrow over that part of the progress bar, or at its end when a
+         finished Bible passage goes on. Each screen can turn it off (body.nomarker). */
       #progress {
         position: relative;
       }
@@ -226,11 +228,29 @@
       body.wholesong.nomarker #cur_slide chunk.space-next {
         opacity: .4;
       }
+      body.wholesong #cur_slide chunk.current.space-next {
+        opacity: 1;
+      }
       body.wholesong.nomarker #cur_slide chunk.space-next::after {
         display: none;
       }
       body.wholesong #cur_slide copyright {
         font-size: large;
+      }
+      /* Whole song too long for the screen at a readable size (#103): one column that scrolls */
+      body.wholesong.wholescroll #cur_slide {
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding-bottom: 3rem;
+      }
+      body.wholesong.wholescroll #cur_slide .content {
+        height: auto;
+        columns: auto;
+      }
+      body.wholesong.wholescroll.nochords:not(.fitting) #cur_slide line {
+        white-space: pre-wrap;
+        padding-left: 1em;
+        text-indent: -1em;
       }
       /* A part in the whole song or the grid can be clicked to show it */
       body.wholesong #cur_slide chunk[data-part] {
@@ -313,7 +333,7 @@
         border-color: var(--pick-color);
         box-shadow: 0 0 0 1px var(--pick-color);
       }
-      /* the part (or the next song) Space goes to: a small triangle */
+      /* the part Space goes to: a small triangle */
       .grid-card.space-next::after, .grid-song-head.space-next::after {
         content: '';
         position: absolute;
@@ -380,11 +400,9 @@
       }
 
       body.presentation copyright {
-        white-space: pre-wrap;                  //css-3
-        white-space: -moz-pre-wrap !important;  //Mozilla, since 1999
-        white-space: -pre-wrap;                 //Opera 4-6
-        white-space: -o-pre-wrap;               //Opera 7
-        word-wrap: break-word;                  //Internet Explorer 5.5+
+        white-space: pre-wrap;
+        overflow-wrap: break-word; /* a long word or link wraps instead of running off the screen. (Old
+          browser-prefix lines with // notes, which CSS doesn't have, cancelled this one, #170) */
       }
 
       body.presentation author, 
@@ -493,7 +511,33 @@
         transform: scale3d(0.9, 0.9, 1);
       }
       #help .btn.btn-stop {
-        color: #e0524a;
+        color: var(--danger-text);
+      }
+      #help .btn:disabled, #sugCard .btn:disabled { /* busy, like the app's export button; on the suggestion card, waiting for a song */
+        opacity: .55;
+        cursor: default;
+        transform: none;
+      }
+      /* the songs going up while sharing starts: the app's export progress bar (style.css #pdf_progress_bar) */
+      #help .share-progress {
+        flex: 1 1 8rem;
+        position: relative;
+        height: 1.3rem;
+        border-radius: 1rem;
+        overflow: hidden;
+        background: var(--background-color);
+        box-shadow: inset 0 0 0 1px var(--light-text-color);
+      }
+      #help .share-progress div {
+        height: 100%;
+        background: var(--song-color);
+      }
+      #help .share-progress span {
+        position: absolute;
+        inset: 0;
+        text-align: center;
+        font-size: small;
+        line-height: 1.3rem;
       }
 
       /* Help & Settings: a header that stays put while the panel scrolls, then sections */
@@ -580,7 +624,7 @@
       }
       /* presentation.js panelProblem: what went wrong, in the row of the button that failed (the app's problem color) */
       #help .help-note.panel-problem {
-        color: orangered;
+        color: var(--danger-text);
         font-weight: bold;
       }
       #help .screen-row .panel-problem {
@@ -811,6 +855,11 @@
       #help .share-info .btn {
         margin: 0;
       }
+      #help .share-buttons { /* Copy link and Stop sharing, side by side */
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+      }
       #help .share-code {
         font-size: 2rem;
         font-weight: bold;
@@ -841,7 +890,7 @@
         color: inherit;
       }
       /* Suggested songs (#51): the form a follower sends one with, and the card leaders answer on */
-      #suggestBox input {
+      #suggestBox input, #sugCard input {
         font: inherit;
         width: 100%;
         margin: 0 0 .75rem;
@@ -854,21 +903,24 @@
       #suggestBox .btn:first-child {
         margin-left: 0;
       }
+      /* bottom right: on a slide that's usually the emptiest corner, since the words start top left (#168) */
       #sugCard {
         position: fixed;
-        top: .75rem;
-        left: .75rem;
+        right: .75rem;
+        bottom: 1.25rem; /* above the song's bar */
         z-index: 4;
         max-width: 20rem;
-        padding: .5rem .75rem;
+        padding: .75rem 1rem;
         border-radius: 1rem;
         background-color: var(--background-color);
         color: var(--light-text-color);
         box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
         font-size: .85rem;
+        max-height: calc(100vh - 2.5rem); /* a long list of suggestions scrolls */
+        overflow-y: auto;
       }
       #sugCard .sug {
-        padding: .3rem 0;
+        padding: .4rem 0;
       }
       #sugCard .sug + .sug {
         border-top: 1px solid rgba(128, 128, 128, .25);
@@ -880,6 +932,81 @@
       #sugCard .btn {
         margin: .25rem .4rem 0 0;
         font-size: .8rem;
+      }
+      /* the song a suggestion adds: its title, and its first line under it (#167, #168) */
+      .sug-title {
+        display: block;
+        color: var(--text-color);
+      }
+      .sug-line {
+        display: block;
+        font-size: .8em;
+        font-weight: normal;
+        color: var(--light-text-color);
+      }
+      #sugCard .sug-adds, #suggestBox .sug-adds {
+        margin: .4rem 0 .4rem;
+      }
+      #suggestBox .sug-adds {
+        margin-bottom: .75rem;
+        font-weight: bold;
+      }
+      #sugCard .sug-done {
+        color: var(--text-color);
+        font-weight: bold;
+      }
+      #sugCard .sug-note {
+        margin-top: .2rem;
+      }
+      /* a choice of songs: one per row, the picked one filled with the song blue, like the Menu's choices */
+      #sugCard .sug-picks {
+        display: grid;
+        gap: .3rem;
+        margin-bottom: .2rem;
+      }
+      #sugCard .sug-pick {
+        display: block;
+        padding: .35rem .7rem;
+        border-radius: .75rem;
+        box-shadow: inset 0 0 0 1px var(--btn-edge), var(--btn-shadow-var);
+        background-color: var(--btn-color);
+        cursor: pointer;
+      }
+      #sugCard .sug-pick input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      #sugCard .sug-pick:has(input:checked) {
+        background-color: var(--song-color);
+      }
+      #sugCard .sug-pick:has(input:checked) .sug-line {
+        color: var(--text-color);
+      }
+      #sugCard .sug-pick:has(input:focus-visible) {
+        outline: 2px solid var(--song-color);
+        outline-offset: 2px;
+      }
+      /* the buttons: Next is the main one, Not now and Find it are quiet, Next and At the end wait for a song */
+      #sugCard .sug-actions {
+        margin-top: .35rem;
+      }
+      #sugCard .btn.primary {
+        background-color: var(--song-color);
+      }
+      #sugCard .btn.quiet {
+        background-color: transparent;
+        box-shadow: none;
+        color: var(--light-text-color);
+        font-weight: normal;
+        text-decoration: underline;
+      }
+      #sugCard input {
+        margin: .35rem 0 .1rem;
+      }
+      #sugPicked[hidden], #sugText[hidden], #sugOtherRow[hidden] {
+        display: none;
       }
       #sugCard[hidden], #suggestBox[hidden] {
         display: none;
@@ -895,7 +1022,7 @@
         gap: .5rem;
         align-items: flex-start;
       }
-      #menuButton, #leaveButton {
+      #menuButton, #leaveButton, #searchButton {
         display: none;
         min-height: 2.75rem;
         padding: .5rem 1.1rem;
@@ -910,17 +1037,19 @@
         cursor: pointer;
       }
       body.wholesong #menuButton, body.gridview #menuButton, #menuButton.peek,
-      body.wholesong #leaveButton, body.gridview #leaveButton, #leaveButton.peek {
+      body.wholesong #leaveButton, body.gridview #leaveButton, #leaveButton.peek,
+      body.wholesong #searchButton, body.gridview #searchButton, #searchButton.peek, body.follower #searchButton {
         display: block;
       }
-      #menuButton, #leaveButton {
+      #menuButton, #leaveButton, #searchButton {
         transition: opacity .8s;
       }
       body:not(.wholesong):not(.gridview) #menuButton.fade,
-      body:not(.wholesong):not(.gridview) #leaveButton.fade {
+      body:not(.wholesong):not(.gridview) #leaveButton.fade,
+      body:not(.wholesong):not(.gridview):not(.follower) #searchButton.fade {
         opacity: 0;
       }
-      #menuButton.start::after, #leaveButton.start::after {
+      #menuButton.start::after, #leaveButton.start::after, #searchButton.start::after {
         content: '  ·  press h';
         font-weight: normal;
         color: var(--light-text-color);
@@ -929,19 +1058,33 @@
       #leaveButton.start::after {
         content: '  ·  Esc twice';
       }
+      #searchButton.start::after {
+        content: '  ·  press s';
+      }
       body.has-livebar #menuButton, body.has-livebar #leaveButton {
         display: none;
       }
+      /* Search (#103): the Menu button's partner, in the lower left above the progress bar. Out of the way
+         while the search is open. */
+      #searchButton {
+        position: fixed;
+        left: .75rem;
+        bottom: 1.25rem;
+        z-index: 4;
+      }
+      body.searching #searchButton {
+        display: none;
+      }
       /* On a black background (t) they go dark too, so a bright button doesn't glare on the projector */
-      body.black #menuButton, body.black #leaveButton {
+      body.black #menuButton, body.black #leaveButton, body.black #searchButton {
         background-color: #222;
         color: #ddd;
         box-shadow: 0 2px 6px rgba(0, 0, 0, .6), inset 0 0 0 1px #444;
       }
-      body.black #menuButton.start::after, body.black #leaveButton.start::after {
+      body.black #menuButton.start::after, body.black #leaveButton.start::after, body.black #searchButton.start::after {
         color: #999;
       }
-      #menuButton:active, #leaveButton:active {
+      #menuButton:active, #leaveButton:active, #searchButton:active {
         transform: scale3d(0.9, 0.9, 1);
       }
       /* After one Esc: a second one within a few seconds leaves the presentation */
@@ -988,6 +1131,9 @@
       #langHint.show {
         opacity: .9;
         pointer-events: auto;
+      }
+      body.has-sugcard #langHint { /* the suggestion card has the corner: the note sits above it (#168) */
+        bottom: calc(1.25rem + var(--sugcard-h, 0px) + .5rem);
       }
       body.black #langHint {
         background-color: rgba(0, 0, 0, .6);

@@ -18,8 +18,6 @@
     <title>yCanta2</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="An intuitive offline-first progressive web app song manager featuring type-to-search presentation mode and PDF songbook export.">
-    <!--script>var clicky_site_ids = clicky_site_ids || []; clicky_site_ids.push(101248473);</script>
-    <script async src="//static.getclicky.com/js"></script-->
 
   </head>
   <body class="header login loading">
@@ -86,7 +84,7 @@
             <summary>Trouble signing in?</summary>
             <p>Check the church or songs picked at the top. Forgot your password or PIN? Use "Forgot password?" or "Forgot PIN?" above.</p>
             <p>If this device's copy seems broken, clearing it can help: your church's songs download again when you sign in. Songs kept only on this device are lost.</p>
-            <button tabindex="-1" class="btn" style="color: red;" onclick="if(confirm('Delete everything yCanta keeps on this device?\n\nYour church\'s songs download again when you sign in, but songs kept only on this device (and the demo) are gone for good. This can\'t be undone.')){clearAllData();};"><svg class="icon" aria-hidden="true"><use href="icons.svg#trash"/></svg> Clear all data on this device</button>
+            <button tabindex="-1" class="btn" style="color: var(--danger-text);" onclick="if(confirm('Delete everything yCanta keeps on this device?\n\nYour church\'s songs download again when you sign in, but songs kept only on this device (and the demo) are gone for good. This can\'t be undone.')){clearAllData();};"><svg class="icon" aria-hidden="true"><use href="icons.svg#trash"/></svg> Clear all data on this device</button>
           </details>
         </div>
         <div id="logged_in">
@@ -191,11 +189,16 @@
                   <button class="btn btn-small" onclick="restoreFromBackup()"><svg class="icon" aria-hidden="true"><use href="icons.svg#undo"/></svg> Restore from a backup</button>
                 </div>
               </details>
+              <!-- Server admins only (db.js loadServerTools): the save rules, folded shut like the others -->
+              <details class="export-more server-fold" hidden>
+                <summary><span class="export-more-title">Server admin tools</span> <small class="export-more-summary" id="server_tools_note"></small></summary>
+                <div class="people-body server-tools" id="server_tools"></div>
+              </details>
               <!-- Folded shut, like the users list: it takes this church off this device (db.js deleteDbNote) -->
               <details class="export-more delete-db-fold">
                 <summary><span class="export-more-title">Delete from this device</span> <small class="export-more-summary" id="delete_db_note"></small></summary>
                 <div class="people-body">
-                  <button class="btn" style="background-color: crimson; color: white;" onclick="if(confirm(document.getElementById('delete_db_note').textContent + ' Delete it from this device?')){ dbLogout(); destroyDb(db.name);}">Delete DB</button>
+                  <button class="btn danger" onclick="if(confirm(document.getElementById('delete_db_note').textContent + ' Delete it from this device?')){ dbLogout(); destroyDb(db.name);}">Delete DB</button>
                 </div>
               </details>
             </fieldset>
@@ -647,7 +650,7 @@
       </div>
     </main>
     <dialog id="dialog" style="transform: translate3d(calc(50vw - 50%), 0, 0); display: none;">
-      <h5 style="margin: 0; color: darkgray;" class="handle">Song</h5>
+      <h5 style="margin: 0; color: var(--light-text-color);" class="handle">Song</h5>
       <b class="title" style="overflow-wrap: break-word;"></b>
       <div class="content"></div>
       <div class="center_contents">
