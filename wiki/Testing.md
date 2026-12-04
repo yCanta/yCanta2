@@ -24,9 +24,10 @@ It brings up a throwaway instance and opens the browser on the login page with
   `http://localhost:8790` (sent mail is readable at `/mail`);
 - prints the URL and the logins below.
 
-Press **Ctrl-C** to stop the app and the helper. CouchDB keeps running, so
-`--reuse` works next time; if the script started a CouchDB container, it prints
-the command that stops that container too.
+Press **Ctrl-C** to stop what the script started. If it started CouchDB (as a
+container or a native process), it stops that too; a container it created is
+removed, but its data volume stays, so `--reuse` still finds the last database.
+A CouchDB that was already running is left alone.
 
 | User | Password | Who they are |
 |---|---|---|

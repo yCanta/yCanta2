@@ -48,6 +48,9 @@ const MIME = {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ok = status => status >= 200 && status < 300;
+
+// What this run started, so Ctrl-C can put it back. Null means "nothing of ours to stop".
+let couchToStop = null;
 const pw = name => 'local-test-' + name;
 const isLocalHost = host => host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 
@@ -136,8 +139,9 @@ function startContainer(port, adminName, adminPass) {
   if (!runtime) return false;
   const name = `ycanta-test-couch-${port}`;
   const volume = `ycanta-test-couch-data-${port}`;
+  const existed = containerExists(runtime, name);
   console.log(`  starting CouchDB with ${runtime} (${name}) ...`);
-  if (containerExists(runtime, name)) {
+  if (existed) {
     const started = spawnSync(runtime, ['start', name], { encoding: 'utf8' });
     if (started.status !== 0) {
       console.error(`  could not start the existing ${name}: ${started.stderr || started.stdout}`);
@@ -157,7 +161,7 @@ function startContainer(port, adminName, adminPass) {
       return false;
     }
   }
-  return { runtime, name };
+  return { runtime, name, created: !existed };
 }
 
 function nativeCouch() {
@@ -182,7 +186,7 @@ function startNativeCouch() {
   console.log(`  starting native CouchDB (${bin}) ...`);
   const child = spawn(bin, [], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
-  return true;
+  return { child };
 }
 
 async function couchUp(couchUrl) {
@@ -205,20 +209,22 @@ async function ensureCouchdb(couchUrl, adminName, adminPass) {
   const url = new URL(couchUrl);
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   if (await couchUp(couchUrl)) {
-    // If this is the container we made on an earlier run, still tell the person how to stop it.
+    // If this is the container this script made on an earlier run, it is still ours to stop.
     const runtime = ['podman', 'docker'].find(hasCommand);
     const name = `ycanta-test-couch-${port}`;
     return runtime && containerExists(runtime, name)
-      ? { how: 'container', runtime, name }
+      ? { how: 'container', runtime, name, created: false, started: true }
       : { how: 'already running' };
   }
   const container = startContainer(port, adminName, adminPass);
   const native = !container && startNativeCouch();
-  if (container || native) {
-    if (await waitForCouch(couchUrl)) {
-      return container ? { how: 'container', runtime: container.runtime, name: container.name } : { how: 'native' };
-    }
+  const started = container
+    ? { how: 'container', runtime: container.runtime, name: container.name, created: container.created, started: true }
+    : native ? { how: 'native', child: native.child, started: true } : null;
+  if (started) {
+    if (await waitForCouch(couchUrl)) return started;
     console.error('  CouchDB did not answer after starting it.');
+    stopCouch(started);
   } else {
     console.error('  No CouchDB is running, and no container runtime or CouchDB binary was found.');
     console.error('  Start CouchDB 3.3.3 on ' + couchUrl + ' yourself, then run this again.');
@@ -227,6 +233,35 @@ async function ensureCouchdb(couchUrl, adminName, adminPass) {
     console.error(`      -e COUCHDB_USER=${adminName} -e COUCHDB_PASSWORD=<password> couchdb:3.3.3`);
   }
   return false;
+}
+
+// Put back what this run started: stop the container (and remove it if we made it), or stop the
+// native process. The data is left alone, so --reuse still finds the last test database.
+function stopCouch(couch) {
+  if (!couch || !couch.started || couch.stopped) return;
+  couch.stopped = true;
+  if (couch.how === 'container') {
+    console.log(`  stopping CouchDB container ${couch.name} ...`);
+    const stopped = spawnSync(couch.runtime, ['stop', couch.name], { encoding: 'utf8' });
+    if (stopped.status !== 0) {
+      console.error(`  could not stop ${couch.name}: ${stopped.stderr || stopped.stdout}`);
+      return;
+    }
+    if (!couch.created) {
+      console.log(`  stopped ${couch.name} (its data stays for --reuse)`);
+      return;
+    }
+    const removed = spawnSync(couch.runtime, ['rm', couch.name], { encoding: 'utf8' });
+    if (removed.status === 0) console.log(`  removed the test container ${couch.name} (its data stays for --reuse)`);
+    else console.error(`  could not remove ${couch.name}: ${removed.stderr || removed.stdout}`);
+  } else if (couch.how === 'native' && couch.child) {
+    try {
+      couch.child.kill('SIGTERM');
+      console.log('  stopped the CouchDB this script started (its data stays for --reuse)');
+    } catch (err) {
+      console.error(`  could not stop CouchDB: ${err.message}`);
+    }
+  }
 }
 
 function couchClient(couchUrl, adminName, adminPass) {
@@ -307,7 +342,16 @@ async function makeUser(req, name, roles = []) {
   }
 }
 
+async function ensureUsersDb(req) {
+  // A brand-new CouchDB has no _users database until something makes it.
+  const made = await req('PUT', '/_users');
+  if (!ok(made.status) && made.status !== 412) {
+    throw new Error(`Couldn't make the _users database: ${JSON.stringify(made.json)}`);
+  }
+}
+
 async function seedUsers(req, db, withHelper) {
+  await ensureUsersDb(req);
   for (const [name, , roles] of USERS) {
     if (name === 'maker' && !withHelper) continue;
     await makeUser(req, name, roles);
@@ -549,11 +593,17 @@ function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName, c
     console.log(`  Helper:   http://localhost:${helperPort}  (maker / ${pw('maker')})`);
     console.log(`  Mail:     http://localhost:${helperPort}/mail`);
   }
-  console.log(`  Stop:     press Ctrl-C to stop the app${withHelper ? ' and the helper' : ''}.`);
-  if (couch.how === 'container') {
-    console.log(`            CouchDB keeps running; stop it with: ${couch.runtime} stop ${couch.name}`);
+  const stops = ['the app'];
+  if (withHelper) stops.push('the helper');
+  if (couch.started) stops.push('CouchDB');
+  const stopList = stops.length > 1 ? `${stops.slice(0, -1).join(', ')} and ${stops[stops.length - 1]}` : stops[0];
+  console.log(`  Stop:     press Ctrl-C to stop ${stopList}.`);
+  if (couch.started) {
+    console.log(couch.how === 'container'
+      ? '            CouchDB data stays in its volume, so --reuse works next time.'
+      : '            CouchDB data stays on disk, so --reuse works next time.');
   } else {
-    console.log('            CouchDB keeps running, so --reuse works next time.');
+    console.log('            CouchDB was already running, so it is left alone.');
   }
   console.log(`  Server admin: ${adminName} / <database/.admin-pass or COUCH_ADMIN_PASS>`);
   console.log(line + '\n');
@@ -599,6 +649,19 @@ async function main() {
   }
   const couch = await ensureCouchdb(couchUrl, adminName, adminPass);
   if (!couch) throw new Error('CouchDB is not available.');
+  couchToStop = couch;
+
+  // From here on Ctrl-C also puts CouchDB back the way it was (only if this run started it).
+  let appServer = null;
+  let helperServer = null;
+  const stop = () => {
+    if (appServer) appServer.close();
+    if (helperServer) helperServer.close();
+    stopCouch(couchToStop);
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
 
   const req = couchClient(couchUrl, adminName, adminPass);
   await verifyAdmin(req);
@@ -609,7 +672,6 @@ async function main() {
 
   writeTestLogin(db, couchUrl, args.appPort);
 
-  let appServer = null;
   try {
     appServer = await startFileServer(args.appPort);
   } catch (err) {
@@ -619,7 +681,6 @@ async function main() {
     console.log(`  reusing the app server already on port ${args.appPort}`);
   }
 
-  let helperServer = null;
   if (args.helper) {
     try {
       helperServer = await startHelper(args.helperPort, couchUrl, args.appPort, db);
@@ -645,18 +706,11 @@ async function main() {
   const loginUrl = `http://localhost:${args.appPort}/test-login.html`;
   if (args.browser) openBrowser(loginUrl);
   else console.log(`Open ${loginUrl} in your browser.`);
-
-  const stop = () => {
-    if (appServer) appServer.close();
-    if (helperServer) helperServer.close();
-    process.exit(0);
-  };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
 }
 
 main().catch(err => {
   console.error('\nTEST INSTANCE FAILED');
   console.error(err.message || err);
+  stopCouch(couchToStop);
   process.exit(1);
 });
