@@ -15,8 +15,9 @@ node tests/test-instance.mjs --reuse    # keep the last test database; edits sur
 It brings up a throwaway instance and opens the browser on the login page with
 `test_church (remote)` already selected:
 
-- starts CouchDB if it can (Podman/Docker first, then a native `couchdb` binary),
-  otherwise prints the manual command to run;
+- runs its **own** CouchDB container (`ycanta-test-couch`) on
+  `http://127.0.0.1:15984`, with its own volume; it never borrows a CouchDB it
+  did not start. Port 5984 is left for the automated tests (`church_a`);
 - creates `test_church` and fills it with the songs and songbook from
   `Public Domain.json`;
 - creates the usual local test users and the church lists;
@@ -24,10 +25,13 @@ It brings up a throwaway instance and opens the browser on the login page with
   `http://localhost:8790` (sent mail is readable at `/mail`);
 - prints the URL and the logins below.
 
-Press **Ctrl-C** to stop what the script started. If it started CouchDB (as a
-container or a native process), it stops that too; a container it created is
-removed, but its data volume stays, so `--reuse` still finds the last database.
-A CouchDB that was already running is left alone.
+If port 15984 is already taken, the script stops with a message instead of using
+whatever is there; choose another port with `--couch-port <n>`.
+
+Press **Ctrl-C** to stop what the script started. Its CouchDB container is
+stopped and removed; the `ycanta-test-couch-data` volume stays, so `--reuse`
+still finds the last database. A CouchDB you pointed at with `--couch` is left
+alone.
 
 | User | Password | Who they are |
 |---|---|---|
@@ -38,10 +42,11 @@ A CouchDB that was already running is left alone.
 | `olly` | `local-test-olly` | CouchDB user, **not** on the church list |
 | `maker` | `local-test-maker` | accounts helper only |
 
-Useful options: `--db <name>` (must contain `test`), `--couch <url>`,
-`--app-port`, `--helper-port`, `--no-helper`, `--no-browser`. The script refuses a
-CouchDB that is not on localhost unless you pass `--allow-remote` (strongly
-discouraged).
+Useful options: `--db <name>` (must contain `test`), `--couch-port <n>` (default
+15984), `--couch <url>` (use a CouchDB you started yourself instead of the
+script's own container), `--app-port`, `--helper-port`, `--no-helper`,
+`--no-browser`. The script refuses a CouchDB that is not on localhost unless you
+pass `--allow-remote` (strongly discouraged).
 
 The last run is remembered in `database/.test-instance.json`, and the generated
 `test-login.html` preselects the database; both are gitignored. The CouchDB admin

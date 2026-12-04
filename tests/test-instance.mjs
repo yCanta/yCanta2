@@ -5,8 +5,9 @@
 //   node tests/test-instance.mjs                 fresh test_church, seeded from Public Domain.json
 //   node tests/test-instance.mjs --reuse         keep the last test database (edits survive restarts)
 //
-// It starts a local static file server for the app, a local accounts helper, and CouchDB when it can
-// (a container runtime or a native binary). Everything listens on 127.0.0.1 only.
+// It runs its own CouchDB container on 127.0.0.1:15984 (never reusing a CouchDB it did not start), a
+// local static file server for the app, and a local accounts helper. Everything listens on 127.0.0.1
+// only. Pass --couch to point it at a CouchDB you started yourself instead.
 //
 // The database name is fixed so --reuse can find it. The users are the local test users from
 // database/lib.mjs: alice (church admin), eddie (editor), vera/vic/leo (members), olly (not on the
@@ -28,7 +29,11 @@ const TEST_LOGIN = join(ROOT, 'test-login.html');
 const DEFAULT_DB = 'test_church';
 const DEFAULT_APP_PORT = 8765;
 const DEFAULT_HELPER_PORT = 8790;
-const DEFAULT_COUCH = 'http://127.0.0.1:5984';
+// Its own CouchDB, on its own port: 5984 is left for the automated tests (church_a) and any CouchDB
+// someone already runs. The container is named, so it is always clear which one this script owns.
+const DEFAULT_COUCH_PORT = 15984;
+const COUCH_CONTAINER = 'ycanta-test-couch';
+const COUCH_VOLUME = 'ycanta-test-couch-data';
 
 const USERS = [
   ['alice', 'church admin', []],
@@ -56,7 +61,7 @@ const isLocalHost = host => host === 'localhost' || host === '127.0.0.1' || host
 
 function parseArgs(argv) {
   const out = {
-    fresh: false, reuse: false, couch: DEFAULT_COUCH, db: null,
+    fresh: false, reuse: false, couch: null, couchPort: null, db: null,
     appPort: DEFAULT_APP_PORT, helperPort: DEFAULT_HELPER_PORT,
     helper: true, browser: true, allowRemote: false,
   };
@@ -70,6 +75,8 @@ function parseArgs(argv) {
     else if (arg === '--reuse' || arg === '--last') out.reuse = true;
     else if (arg === '--couch') out.couch = value();
     else if (arg.startsWith('--couch=')) out.couch = arg.slice('--couch='.length);
+    else if (arg === '--couch-port') out.couchPort = Number(value());
+    else if (arg.startsWith('--couch-port=')) out.couchPort = Number(arg.slice('--couch-port='.length));
     else if (arg === '--db') out.db = value();
     else if (arg.startsWith('--db=')) out.db = arg.slice('--db='.length);
     else if (arg === '--app-port') out.appPort = Number(value());
@@ -86,6 +93,10 @@ function parseArgs(argv) {
   if (!out.fresh && !out.reuse) out.fresh = true; // fresh is the default
   if (!Number.isInteger(out.appPort) || out.appPort < 1 || out.appPort > 65535) throw new Error('--app-port must be a port number.');
   if (!Number.isInteger(out.helperPort) || out.helperPort < 1 || out.helperPort > 65535) throw new Error('--helper-port must be a port number.');
+  if (out.couch && out.couchPort !== null) throw new Error('Use either --couch or --couch-port, not both.');
+  if (out.couchPort !== null && (!Number.isInteger(out.couchPort) || out.couchPort < 1 || out.couchPort > 65535)) {
+    throw new Error('--couch-port must be a port number.');
+  }
   return out;
 }
 
@@ -97,15 +108,17 @@ function usage() {
   --fresh            delete and recreate the test database (default)
   --reuse, --last    keep the last test database, so edits survive a restart
   --db <name>        database name (default ${DEFAULT_DB})
-  --couch <url>      CouchDB address (default ${DEFAULT_COUCH})
+  --couch <url>      use this CouchDB instead of running our own container
+  --couch-port <n>   port for our own CouchDB container (default ${DEFAULT_COUCH_PORT})
   --app-port <n>     app file server port (default ${DEFAULT_APP_PORT})
   --helper-port <n>  accounts helper port (default ${DEFAULT_HELPER_PORT})
   --no-helper        don't start the accounts helper
   --no-browser       print the URL instead of opening it
   --allow-remote     allow a CouchDB that is not on localhost (strongly discouraged)
 
-It refuses to touch a CouchDB that is not on localhost unless --allow-remote is given.
-Never use this script with real data or expose it to a network.`);
+By default it runs its own CouchDB container on 127.0.0.1:${DEFAULT_COUCH_PORT} and never reuses a
+CouchDB it did not start. It refuses to touch a CouchDB that is not on localhost unless
+--allow-remote is given. Never use this script with real data or expose it to a network.`);
 }
 
 function readState() {
@@ -134,34 +147,86 @@ function containerExists(runtime, name) {
   return spawnSync(runtime, args, { stdio: 'ignore' }).status === 0;
 }
 
-function startContainer(port, adminName, adminPass) {
-  const runtime = ['podman', 'docker'].find(hasCommand);
-  if (!runtime) return false;
-  const name = `ycanta-test-couch-${port}`;
-  const volume = `ycanta-test-couch-data-${port}`;
-  const existed = containerExists(runtime, name);
-  console.log(`  starting CouchDB with ${runtime} (${name}) ...`);
-  if (existed) {
-    const started = spawnSync(runtime, ['start', name], { encoding: 'utf8' });
-    if (started.status !== 0) {
-      console.error(`  could not start the existing ${name}: ${started.stderr || started.stdout}`);
-      return false;
+// Whether our container exists, is running, and which host port it publishes for CouchDB's 5984.
+function containerInfo(runtime, name) {
+  if (!containerExists(runtime, name)) return { exists: false, running: false, port: null };
+  const running = spawnSync(runtime, ['inspect', '--format', '{{.State.Running}}', name], { encoding: 'utf8' }).stdout.trim() === 'true';
+  const raw = spawnSync(runtime, ['inspect', '--format', '{{json .HostConfig.PortBindings}}', name], { encoding: 'utf8' }).stdout.trim();
+  let port = null;
+  try {
+    const binding = JSON.parse(raw)['5984/tcp'];
+    port = binding && binding[0] ? String(binding[0].HostPort) : null;
+  } catch { port = null; }
+  return { exists: true, running, port };
+}
+
+// Is anything else already listening on this port? A stopped container does not hold one.
+function portFree(port) {
+  return new Promise(resolve => {
+    const server = createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
+}
+
+function volumeExists(runtime, name) {
+  const args = runtime === 'podman' ? ['volume', 'exists', name] : ['volume', 'inspect', name];
+  return spawnSync(runtime, args, { stdio: 'ignore' }).status === 0;
+}
+
+// Bring up OUR container. An older one on a different port is replaced (the named volume keeps the
+// data). A port some other service holds is never used: the script stops instead of borrowing it.
+async function startContainer(runtime, port, adminName, adminPass) {
+  const name = COUCH_CONTAINER;
+  const info = containerInfo(runtime, name);
+  if (info.exists) {
+    if (info.running && info.port === String(port)) return { runtime, name };
+    if (info.running) {
+      const stopped = spawnSync(runtime, ['stop', name], { encoding: 'utf8' });
+      if (stopped.status !== 0) {
+        console.error(`  could not stop ${name}: ${stopped.stderr || stopped.stdout}`);
+        return false;
+      }
     }
-  } else {
-    const made = spawnSync(runtime, [
-      'run', '-d', '--name', name, '--restart', 'unless-stopped',
-      '-p', `127.0.0.1:${port}:5984`,
-      '-e', `COUCHDB_USER=${adminName}`,
-      '-e', `COUCHDB_PASSWORD=${adminPass}`,
-      '-v', `${volume}:/opt/couchdb/data`,
-      'couchdb:3.3.3',
-    ], { encoding: 'utf8' });
-    if (made.status !== 0) {
-      console.error(`  could not start CouchDB: ${made.stderr || made.stdout}`);
+    if (info.port === String(port)) {
+      console.log(`  starting CouchDB with ${runtime} (${name}) ...`);
+      const started = spawnSync(runtime, ['start', name], { encoding: 'utf8' });
+      if (started.status !== 0) {
+        console.error(`  could not start ${name}: ${started.stderr || started.stdout}`);
+        return false;
+      }
+      if (!containerInfo(runtime, name).running) {
+        console.error(`  ${name} did not stay running.`);
+        return false;
+      }
+      return { runtime, name };
+    }
+    // It is ours, but mapped to another port: remove it and make a new one. The volume keeps the data.
+    const removed = spawnSync(runtime, ['rm', name], { encoding: 'utf8' });
+    if (removed.status !== 0) {
+      console.error(`  could not replace ${name}: ${removed.stderr || removed.stdout}`);
       return false;
     }
   }
-  return { runtime, name, created: !existed };
+  if (!(await portFree(port))) {
+    console.error(`  port ${port} is already in use by something else.`);
+    console.error('  Stop that service, or pass --couch-port <n>.');
+    return false;
+  }
+  console.log(`  starting CouchDB with ${runtime} (${name}) ...`);
+  const made = spawnSync(runtime, [
+    'run', '-d', '--name', name,
+    '-p', `127.0.0.1:${port}:5984`,
+    '-e', `COUCHDB_USER=${adminName}`,
+    '-e', `COUCHDB_PASSWORD=${adminPass}`,
+    '-v', `${COUCH_VOLUME}:/opt/couchdb/data`,
+    'couchdb:3.3.3',
+  ], { encoding: 'utf8' });
+  if (made.status !== 0) {
+    console.error(`  could not start CouchDB: ${made.stderr || made.stdout}`);
+    return false;
+  }
+  return { runtime, name };
 }
 
 function nativeCouch() {
@@ -205,38 +270,46 @@ async function waitForCouch(couchUrl, ms = 60000) {
   return false;
 }
 
-async function ensureCouchdb(couchUrl, adminName, adminPass) {
+async function ensureCouchdb(couchUrl, adminName, adminPass, manage) {
+  if (!manage) {
+    if (await couchUp(couchUrl)) return { how: 'external' };
+    console.error(`  CouchDB is not answering at ${couchUrl}.`);
+    console.error('  Start it yourself, or drop --couch to let this script run its own container.');
+    return false;
+  }
+
   const url = new URL(couchUrl);
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-  if (await couchUp(couchUrl)) {
-    // If this is the container this script made on an earlier run, it is still ours to stop.
-    const runtime = ['podman', 'docker'].find(hasCommand);
-    const name = `ycanta-test-couch-${port}`;
-    return runtime && containerExists(runtime, name)
-      ? { how: 'container', runtime, name, created: false, started: true }
-      : { how: 'already running' };
+  const runtime = ['podman', 'docker'].find(hasCommand);
+  if (runtime) {
+    const container = await startContainer(runtime, port, adminName, adminPass);
+    if (!container) return false;
+    if (await waitForCouch(couchUrl)) {
+      return { how: 'container', runtime: container.runtime, name: container.name, started: true };
+    }
+    console.error('  CouchDB did not answer after starting its container.');
+    stopCouch({ how: 'container', runtime: container.runtime, name: container.name, started: true });
+    return false;
   }
-  const container = startContainer(port, adminName, adminPass);
-  const native = !container && startNativeCouch();
-  const started = container
-    ? { how: 'container', runtime: container.runtime, name: container.name, created: container.created, started: true }
-    : native ? { how: 'native', child: native.child, started: true } : null;
-  if (started) {
-    if (await waitForCouch(couchUrl)) return started;
-    console.error('  CouchDB did not answer after starting it.');
-    stopCouch(started);
-  } else {
-    console.error('  No CouchDB is running, and no container runtime or CouchDB binary was found.');
-    console.error('  Start CouchDB 3.3.3 on ' + couchUrl + ' yourself, then run this again.');
-    console.error('  Example with Podman/Docker:');
-    console.error(`    podman run -d --name ycanta-test-couch-${port} -p 127.0.0.1:${port}:5984 \\`);
-    console.error(`      -e COUCHDB_USER=${adminName} -e COUCHDB_PASSWORD=<password> couchdb:3.3.3`);
+
+  // No container runtime: a native CouchDB only listens on its own configured port (normally 5984).
+  if (port === 5984 && (await portFree(port))) {
+    const native = startNativeCouch();
+    if (native) {
+      if (await waitForCouch(couchUrl)) return { how: 'native', child: native.child, started: true };
+      console.error('  Native CouchDB did not answer after starting it.');
+      stopCouch({ how: 'native', child: native.child, started: true });
+      return false;
+    }
   }
+
+  console.error('  No container runtime (Podman or Docker) was found, and CouchDB is not running on');
+  console.error(`  ${couchUrl}. Start CouchDB 3.3.3 there yourself, or install Podman/Docker.`);
   return false;
 }
 
-// Put back what this run started: stop the container (and remove it if we made it), or stop the
-// native process. The data is left alone, so --reuse still finds the last test database.
+// Put back what this run started: stop and remove our container, or stop the native process. The
+// data is left alone, so --reuse still finds the last test database.
 function stopCouch(couch) {
   if (!couch || !couch.started || couch.stopped) return;
   couch.stopped = true;
@@ -247,12 +320,8 @@ function stopCouch(couch) {
       console.error(`  could not stop ${couch.name}: ${stopped.stderr || stopped.stdout}`);
       return;
     }
-    if (!couch.created) {
-      console.log(`  stopped ${couch.name} (its data stays for --reuse)`);
-      return;
-    }
     const removed = spawnSync(couch.runtime, ['rm', couch.name], { encoding: 'utf8' });
-    if (removed.status === 0) console.log(`  removed the test container ${couch.name} (its data stays for --reuse)`);
+    if (removed.status === 0) console.log(`  removed the test container ${couch.name} (its data stays in ${COUCH_VOLUME})`);
     else console.error(`  could not remove ${couch.name}: ${removed.stderr || removed.stdout}`);
   } else if (couch.how === 'native' && couch.child) {
     try {
@@ -282,7 +351,8 @@ function couchClient(couchUrl, adminName, adminPass) {
 async function verifyAdmin(req) {
   const r = await req('GET', '/_all_dbs');
   if (r.status !== 200) {
-    throw new Error(`CouchDB refused the admin sign-in (${r.status}). Check COUCH_ADMIN_PASS or database/.admin-pass.`);
+    throw new Error(`CouchDB refused the admin sign-in (${r.status}). Check COUCH_ADMIN_PASS or database/.admin-pass. ` +
+      `If the ${COUCH_VOLUME} volume already has another password, remove it or use that password.`);
   }
 }
 
@@ -598,12 +668,12 @@ function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName, c
   if (couch.started) stops.push('CouchDB');
   const stopList = stops.length > 1 ? `${stops.slice(0, -1).join(', ')} and ${stops[stops.length - 1]}` : stops[0];
   console.log(`  Stop:     press Ctrl-C to stop ${stopList}.`);
-  if (couch.started) {
-    console.log(couch.how === 'container'
-      ? '            CouchDB data stays in its volume, so --reuse works next time.'
-      : '            CouchDB data stays on disk, so --reuse works next time.');
+  if (couch.how === 'external') {
+    console.log('            CouchDB is external, so it is left alone.');
   } else {
-    console.log('            CouchDB was already running, so it is left alone.');
+    console.log(couch.how === 'container'
+      ? `            CouchDB data stays in the ${COUCH_VOLUME} volume, so --reuse works next time.`
+      : '            CouchDB data stays on disk, so --reuse works next time.');
   }
   console.log(`  Server admin: ${adminName} / <database/.admin-pass or COUCH_ADMIN_PASS>`);
   console.log(line + '\n');
@@ -612,14 +682,6 @@ function printBanner(db, couchUrl, appPort, helperPort, withHelper, adminName, c
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { usage(); return; }
-
-  const couchUrl = args.couch.replace(/\/+$/, '');
-  const url = new URL(couchUrl);
-  if (!isLocalHost(url.hostname) && !args.allowRemote) {
-    throw new Error(`Refusing to use ${couchUrl}: it is not localhost. This script deletes and recreates databases. ` +
-      'Use --allow-remote only if you are certain it is a throwaway test server.');
-  }
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('--couch must be an http:// or https:// URL.');
 
   const state = readState();
   if (args.reuse) {
@@ -633,21 +695,40 @@ async function main() {
     throw new Error(`Refusing to use the database "${db}": test database names must contain "test".`);
   }
 
+  // By default we run our own container. --couch means "use this CouchDB, don't manage it".
+  const manage = !args.couch;
+  let couchPort = args.couchPort;
+  // --reuse follows the port of the last run; a fresh run uses the documented default.
+  if (manage && couchPort === null && args.reuse && state?.managed && Number.isInteger(state.couchPort)) {
+    couchPort = state.couchPort;
+  }
+  if (manage && couchPort === null) couchPort = DEFAULT_COUCH_PORT;
+  const couchUrl = (args.couch || `http://127.0.0.1:${couchPort}`).replace(/\/+$/, '');
+  const url = new URL(couchUrl);
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('--couch must be an http:// or https:// URL.');
+  if (!isLocalHost(url.hostname) && !args.allowRemote) {
+    throw new Error(`Refusing to use ${couchUrl}: it is not localhost. This script deletes and recreates databases. ` +
+      'Use --allow-remote only if you are certain it is a throwaway test server.');
+  }
+
   const adminName = process.env.COUCH_ADMIN_NAME || 'admin';
   let adminPass = readAdminPass();
 
   console.log('yCanta test instance (development only)');
-  if (!(await couchUp(couchUrl))) {
-    if (!adminPass) {
-      adminPass = makeAdminPass();
-      writeFileSync(ADMIN_PASS_FILE, adminPass + '\n');
-      console.log('  wrote a new admin password to database/.admin-pass');
+  if (manage && !(await couchUp(couchUrl)) && !adminPass) {
+    const runtime = ['podman', 'docker'].find(hasCommand);
+    if (runtime && volumeExists(runtime, COUCH_VOLUME)) {
+      throw new Error(`The test CouchDB volume ${COUCH_VOLUME} already exists, so it has an admin password. ` +
+        'Set COUCH_ADMIN_PASS or restore database/.admin-pass.');
     }
+    adminPass = makeAdminPass();
+    writeFileSync(ADMIN_PASS_FILE, adminPass + '\n');
+    console.log('  wrote a new admin password to database/.admin-pass');
   }
   if (!adminPass) {
     throw new Error('No CouchDB admin password. Set COUCH_ADMIN_PASS or create database/.admin-pass.');
   }
-  const couch = await ensureCouchdb(couchUrl, adminName, adminPass);
+  const couch = await ensureCouchdb(couchUrl, adminName, adminPass, manage);
   if (!couch) throw new Error('CouchDB is not available.');
   couchToStop = couch;
 
@@ -693,11 +774,13 @@ async function main() {
 
   writeState({
     couchUrl,
+    couchPort: manage ? couchPort : null,
+    managed: manage,
     dbName: db,
     appPort: args.appPort,
     helperPort: args.helper ? args.helperPort : null,
     helper: args.helper,
-    createdAt: state?.dbName === db ? state.createdAt : new Date().toISOString(),
+    createdAt: state?.dbName === db && state?.couchUrl === couchUrl ? state.createdAt : new Date().toISOString(),
     lastUsedAt: new Date().toISOString(),
     note: 'Development/test only. Never point this at a production server.',
   });
