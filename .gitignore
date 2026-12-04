@@ -10,3 +10,5 @@ deepseek/deepseek-chat
 .claude/
 database/.admin-pass
 backups/local-test-output/
+database/.test-instance.json
+test-login.html
