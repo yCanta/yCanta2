@@ -451,12 +451,15 @@ async function setUsersSecurity(req) {
 async function uploadPublicDomain(req, db) {
   if (!existsSync(PUBLIC_DOMAIN)) throw new Error(`Couldn't find ${PUBLIC_DOMAIN}`);
   const bundle = JSON.parse(readFileSync(PUBLIC_DOMAIN, 'utf8'));
+  // Each song in the bundle is { id, key, value: { rev }, doc }. The doc is the song itself.
   const songs = Object.values(bundle.songs || {}).map(entry => {
-    const doc = { ...entry.value.doc };
+    const doc = { ...(entry.doc || entry.value?.doc) };
     delete doc._rev;
     delete doc._deleted;
     return doc;
   });
+  const blank = songs.filter(doc => !doc._id || !doc.title);
+  if (blank.length) throw new Error(`Public Domain.json has ${blank.length} songs without an id or title.`);
   const book = { ...bundle };
   delete book._rev;
   delete book.songs;
