@@ -36,20 +36,23 @@ for (const [id, style] of Object.entries(S.BUILT_IN_STYLES)) {
 // ---- checking values
 ok(S.cleanValue('chordSize', 500) === 120 && S.cleanValue('chordSize', 'x') === undefined, 'a number is kept in range, and a word dropped');
 ok(S.cleanValue('chordColor', 'red;}body{display:none') === undefined && S.cleanValue('chordColor', '#abc') === '#abc', 'a color is a #color or nothing');
-ok(S.cleanValue('layout', 'sideways') === undefined, 'a choice is one of its choices');
+ok(S.cleanValue('size', 'sideways') === undefined, 'a choice is one of its choices');
+ok(S.cleanValue('wordFont', 'serif') === 'serif' && S.cleanValue('wordFont', 'font-abc12') === 'font-abc12'
+  && S.cleanValue('wordFont', 'Comic Sans; } body {') === undefined, "a font is one of the list or one of the church's");
 ok(S.cleanValue('backPicture', 'http://elsewhere/pic.jpg') === undefined && S.cleanValue('backPicture', 'bg-abc12') === 'bg-abc12'
   && S.cleanValue('backPicture', 'none') === 'none', "a picture is one of the church's, none, or this device's ('')");
-ok(JSON.stringify(S.cleanValues({ chordSize: 80, nonsense: 1, layout: 'nope' })) === '{"chordSize":80}', 'unknown settings and bad values are dropped');
+ok(JSON.stringify(S.cleanValues({ chordSize: 80, nonsense: 1, size: 'nope' })) === '{"chordSize":80}', 'unknown settings and bad values are dropped');
 
 // ---- stacking: defaults, then the built-in, then the church style, then this device
 const church = S.upgradeStyle({ _id: 'style-x', name: 'Ours', basedOn: 'calm', values: { chordSize: 90, labelPlace: 'none' }, css: 'c { color: red }' });
 const r = S.resolveStyle(church, { chordSize: 70 });
-ok(r.values.layout === 'calm', 'a church style based on Calm is centered (from Calm)');
+ok(r.values.size === 'set' && r.values.across === 'center' && r.values.upDown === 'middle' && r.values.infoPlace === 'corner',
+  'a church style based on Calm is a set size in the middle, the song info in the corners (from Calm)');
 ok(r.values.labelPlace === 'none', "the church style's own change shows");
 ok(r.values.chordSize === 70, "this device's change wins");
 ok(r.values.metaSize === 30, 'a setting no one changed is the default');
 ok(r.css === 'c { color: red }', "the church style's custom CSS comes along");
-ok(S.resolveStyle('plain', {}).css === '' && S.resolveStyle('nonsense', {}).values.layout === 'auto', 'a built-in has no CSS; an unknown name is Plain');
+ok(S.resolveStyle('plain', {}).css === '' && S.resolveStyle('nonsense', {}).values.size === 'fill', 'a built-in has no CSS; an unknown name is Plain');
 ok(S.upgradeStyle({ basedOn: 'fancy' }).basedOn === 'plain', 'a style based on an unknown built-in is based on Plain');
 
 // ---- variables
@@ -57,7 +60,26 @@ const vars = S.styleVariables(S.resolveStyle('plain', { chordSize: 85, wordFont:
 ok(vars['--chord-size'] === '0.85', 'chord size as a share of the words', vars['--chord-size']);
 ok(/system-ui/.test(vars['--word-font']), 'a font choice gives its font list');
 ok(vars['--key-display'] === 'none', 'Key off hides the key');
-ok(vars['--chord-color'] === '' && vars['--title-size'] === '', 'automatic settings leave their variable unset (the page picks)');
+ok(vars['--chord-color'] === '' && vars['--title-size'] === '' && vars['--font-color'] === '', 'usual settings leave their variable unset (the page picks)');
+const dark = S.styleVariables(S.resolveStyle('plain', { dark: true }).values);
+ok(dark['--font-color'] === '#ffffff' && dark['--bg-color'] === '#000000', 'Dark screen: white words on black');
+const darkOwn = S.styleVariables(S.resolveStyle('plain', { dark: true, wordColor: '#ffee00' }).values);
+ok(darkOwn['--font-color'] === '#ffee00' && darkOwn['--bg-color'] === '#000000', 'Dark screen keeps a color someone picked');
+ok(/^"font-abc12", /.test(S.styleVariables(S.resolveStyle('plain', { wordFont: 'font-abc12' }).values)['--word-font']),
+  "a church font, with a usual font after it");
+
+// ---- version 1 styles (Layout and Line up, "automatic" places) as version 2's
+const v1 = S.upgradeStyle({ _id: 'style-old', basedOn: 'plain', values: { layout: 'calm', align: 'left', labelPlace: 'auto', blankBKeep: true } });
+ok(v1.values.size === 'set' && v1.values.across === 'left' && v1.values.upDown === 'middle' && v1.values.labelPlace === 'corner'
+  && v1.values.titlePlace === 'corner' && v1.values.infoPlace === 'corner' && !('layout' in v1.values) && !('blankBKeep' in v1.values),
+  'a version 1 Centered style keeps its look', v1.values);
+const v1calm = S.upgradeStyle({ _id: 'style-old2', basedOn: 'calm', values: { chordSize: 90 } });
+ok(JSON.stringify(v1calm.values) === '{"chordSize":90}', 'a version 1 style based on Calm needs nothing more', v1calm.values);
+const v1bg = S.upgradeValues({ background: 'waves' }, 1);
+ok(v1bg.size === 'set' && v1bg.upDown === 'middle', 'version 1 "automatic" with a background was centered, and stays so', v1bg);
+ok(JSON.stringify(S.upgradeValues({ layout: 'fill', align: 'auto' }, 1)) === '{"size":"fill"}', 'version 1 Fill the screen stays filled');
+ok(S.upgradeStyle({ _id: 'style-new', v: 2, basedOn: 'plain', values: { size: 'set' } }).values.size === 'set', 'a version 2 style is kept as it is');
+for (const key of S.CALM_LAYOUT) ok(key in S.BUILT_IN_STYLES.calm.values, 'Calm sets ' + key);
 
 // ---- custom CSS
 const css = S.cleanCss('@import url(https://evil.example/x.css); body { background: url("https://evil.example/t.png") } c { background: url(data:image/png;base64,AAA) } </style><script>');
@@ -70,6 +92,8 @@ const file = S.styleFile({ ...church, values: { ...church.values, backPicture: '
 const back = S.readStyleFile(file);
 ok(back.name === 'Ours' && back.basedOn === 'calm' && back.values.chordSize === 90 && back.css === church.css, 'a style saved as a file reads back');
 ok(!('backPicture' in back.values) && !('background' in back.values), "another church's pictures don't come along");
+ok(!('wordFont' in S.readStyleFile(S.styleFile({ ...church, values: { wordFont: 'font-abc' } })).values), 'or its fonts');
+ok(S.readStyleFile(S.styleFile({ ...church, values: { wordFont: 'serif' } })).values.wordFont === 'serif', 'a font every screen has does');
 let threw = '';
 try { S.readStyleFile('{"hello": 1}'); } catch (err) { threw = err.message; }
 ok(/isn't a yCanta style/.test(threw), 'a file that is not a style says so');

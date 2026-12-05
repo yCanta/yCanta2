@@ -1,7 +1,7 @@
 // Presentation styles (#169, and the rest of #103), against the LOCAL test server only. alice (a church admin)
 // presents a CCLI song and checks: the Plain look (gray labels and chords, song info sized with the words), this
-// device's changes, centered words, hidden labels, the B and W blanks, the Menu's Style section, saving a style
-// for the church and making it the church's, custom CSS, and that a CCLI song's copyright can't be hidden. Any
+// device's changes, Dark screen, Calm's layout, hidden labels, the blanks (t, B, W), the Menu's Style section,
+// a church font, saving a style for the church and making it the church's, and custom CSS. Any
 // page error fails the test. It removes the styles it saved.
 //
 // Needs: the local CouchDB set up by database/seed-local-church.mjs, and Chrome, Brave or Edge (or set BROWSER).
@@ -17,6 +17,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const APP = 'http://localhost:8765';
 const COUCH = 'http://127.0.0.1:5984';
 const CDP_PORT = 9335;
+// A small font file for the church font check: one the computer already has (FONT_FILE to use another)
+const FONT_FILE = [process.env.FONT_FILE, 'C:/Windows/Fonts/impact.ttf', '/System/Library/Fonts/Supplemental/Impact.ttf',
+  '/Library/Fonts/Impact.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'].find(path => path && existsSync(path));
+if (!FONT_FILE) { console.error('No small font file found for the church font check: set FONT_FILE to a .ttf under 450 KB.'); process.exit(1); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function req(name, method, path, body) {
   const res = await fetch(COUCH + path, { method,
@@ -148,7 +152,7 @@ try {
   const start = () => d.ev(`(() => { const h = ${D}.querySelector('#cur_slide h1'), c = ${D}.querySelector('#cur_slide .content');
     return h ? { font: ${P}.getComputedStyle(h).fontFamily, size: ${P}.getComputedStyle(h).fontSize, top: c.style.marginTop || '0' } : null; })()`);
   const startPlain = await start();
-  await d.ev(`${P}.setTweak('layout', 'calm'), ${P}.setTweak('wordFont', 'sans'), ${P}.scaleText(), 'ok'`);
+  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('wordFont', 'sans'), ${P}.scaleText(), 'ok'`);
   await sleep(300);
   const startCalm = await start();
   ok(startPlain && JSON.stringify(startCalm) === JSON.stringify(startPlain), 'the Presenting start screen looks the same in any style', { startPlain, startCalm });
@@ -164,16 +168,17 @@ try {
       chordPx: parseFloat(cs(chord).fontSize), linePx: parseFloat(cs(line).fontSize), authorPx: author ? parseFloat(cs(author).fontSize) : 0,
       contentPx: parseFloat(cs(content).fontSize) }; })()`);
   let L = await look();
-  ok(!/calm-words|labels-corner|labels-none|words-center/.test(L.body), 'Plain with no background: the words fill the screen, labels above', L.body);
+  ok(!/calm-words|labels-corner|labels-none|words-center|words-middle|info-corner/.test(L.body), 'Plain: the words fill the screen, labels above', L.body);
   ok(L.chord !== L.words && L.chord !== L.screen, 'chords are a gray, apart from the words (#103)', L);
   ok(L.verseLabel !== L.words && L.verseLabel !== L.screen, 'the verse label is a gray too (#103)', L);
   ok(Math.abs(L.authorPx - Math.max(16, L.contentPx * .3)) < 1.5, 'the author is a share of the words\' size (#103)', L);
   await d.shot('1-plain');
-  await d.ev(`${P}.whiteScreen(), ${P}.blackScreen(), 'ok'`); // f and t: white words on black, the way Canaan presents
-  await sleep(200);
+  await d.ev(`${P}.setTweak('dark', true), 'ok'`); // white words on black, the way Canaan presents
+  await sleep(600); // (the slide's colors ease over a quarter second)
   L = await look();
-  ok(L.chord !== L.words && L.chord !== L.screen && L.screen === 'rgb(0, 0, 0)', 'with f and t, the chords are a gray on black', L);
-  await d.shot('2-plain-f-t');
+  ok(L.words === 'rgb(255, 255, 255)' && L.screen === 'rgb(0, 0, 0)' && /\bdark\b/.test(L.body), 'Dark screen: white words on black', L);
+  ok(L.chord !== L.words && L.chord !== L.screen, 'on a dark screen, the chords are a gray on black', L);
+  await d.shot('2-plain-dark');
 
   // ---------- this device's changes ----------
   await d.ev(`${P}.setTweak('chordSize', 80), 'ok'`);
@@ -182,47 +187,68 @@ try {
   ok(await d.ev(`JSON.parse(${P}.localStorage.getItem(${P}.stylePrefsKey())).tweaks.chordSize === 80`), 'the change is kept on this device');
   await d.ev(`${P}.setTweak('chordColor', '#ff0000'), 'ok'`);
   ok((await look()).chord === 'rgb(255, 0, 0)', 'a chord color of its own');
-  await d.ev(`${P}.setTweak('chordColor', ''), ${P}.setTweak('layout', 'calm'), 'ok'`);
+  await d.ev(`${P}.setTweak('chordColor', ''), ${P}.pickStyle('calm'), ${P}.setTweak('dark', true), ${P}.setTweak('chordSize', 80), 'ok'`);
   await sleep(300);
   L = await look();
-  ok(/calm-words/.test(L.body) && /words-center/.test(L.body) && /labels-corner/.test(L.body), 'Centered: centered words, labels in the corner', L.body);
-  ok(L.chord === 'rgb(253, 230, 138)', 'centered, chords are gold (light gold on white words)', L.chord);
+  ok(['calm-words', 'words-center', 'words-middle', 'labels-corner', 'title-corner', 'info-corner'].every(c => new RegExp('\\b' + c + '\\b').test(L.body)),
+    'Calm: a set size, centered both ways, the small text in the corners', L.body);
+  ok(L.chord === 'rgb(253, 230, 138)', 'at a set size, chords are gold (light gold on white words)', L.chord);
+  const middle = await d.ev(`(() => { const s = ${D}.getElementById('cur_slide'), c = s.querySelector('.content'), r = c.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(${P}.innerHeight - r.bottom) }; })()`);
+  ok(middle.top > 60 && Math.abs(middle.top - middle.bottom) < 80, 'Up and down, Middle: the words sit in the middle', middle);
   const title = await d.ev(`(() => { const t = ${D}.querySelector('#cur_slide .content > stitle'), r = t.getBoundingClientRect(), w = ${D}.querySelector('#cur_slide line').getBoundingClientRect();
     return { cls: /title-corner/.test(${D}.body.className), top: Math.round(r.top), left: Math.round(r.left), aboveWords: r.bottom < w.top - 40, weight: ${P}.getComputedStyle(t).fontWeight }; })()`);
   ok(title.cls && title.top < 40 && title.left < 40 && title.aboveWords && title.weight === '400', 'centered, the title is small in the top left corner', title);
   await d.shot('3-calm');
-  await d.ev(`${P}.setTweak('layout', 'fill'), ${P}.setTweak('labelPlace', 'none'), 'ok'`);
+  await d.ev(`${P}.backToChurchStyle(), ${P}.setTweak('chordSize', 80), ${P}.setTweak('labelPlace', 'none'), 'ok'`);
   await sleep(200);
   L = await look();
   ok(/labels-none/.test(L.body) && L.labelShown === 'none', 'labels hidden', L);
-  await d.ev(`${P}.setTweak('labelPlace', 'auto'), ${P}.setTweak('layout', 'auto'), 'ok'`);
+  await d.ev(`${P}.setTweak('labelPlace', 'above'), 'ok'`);
 
-  // ---------- B and W ----------
+  // ---------- the blanks: t words off, B and W covers, one at a time ----------
+  const blankNow = () => d.ev(`({ body: ${D}.body.className, bg: ${P}.getComputedStyle(${D}.body).backgroundColor,
+    slides: ${P}.getComputedStyle(${D}.getElementById('slides')).visibility, bar: ${P}.getComputedStyle(${D}.getElementById('statusbar')).visibility })`);
   await d.ev(`${P}.focus(), 'ok'`);
   await d.key('B');
-  let blank = await d.ev(`({ body: ${D}.body.className, bg: ${P}.getComputedStyle(${D}.body).backgroundColor, slides: ${P}.getComputedStyle(${D}.getElementById('slides')).visibility })`);
-  ok(/blanked/.test(blank.body) && blank.bg === 'rgb(0, 0, 0)' && blank.slides === 'hidden', 'B blanks the screen black', blank);
+  let blank = await blankNow();
+  ok(/blanked/.test(blank.body) && blank.bg === 'rgb(0, 0, 0)' && blank.slides === 'hidden', 'B covers the screen black', blank);
+  ok(blank.bar === 'hidden', 'and the bar along the bottom goes too (no white strip)', blank);
   await d.shot('4-blank-B');
-  await d.key('B');
-  ok(!/blanked/.test(await d.ev(`${D}.body.className`)), 'B again brings the words back');
+  await d.key('t');
+  blank = await blankNow();
+  ok(!/blanked/.test(blank.body) && /words-off/.test(blank.body) && blank.slides === 'hidden', 'from B, t changes to words off: one blank at a time', blank);
+  await d.key('t');
+  blank = await blankNow();
+  ok(!/blanked|words-off/.test(blank.body) && blank.slides === 'visible', 't again brings the words back', blank);
   await d.key('W');
-  blank = await d.ev(`({ body: ${D}.body.className, bg: ${P}.getComputedStyle(${D}.body).backgroundColor })`);
-  ok(/blanked/.test(blank.body) && blank.bg === 'rgb(255, 255, 255)', 'W blanks the screen white', blank);
+  blank = await blankNow();
+  ok(/blanked/.test(blank.body) && blank.bg === 'rgb(255, 255, 255)', 'W covers the screen white', blank);
   await d.ev(`${P}.setTweak('blankW', '#123456'), 'ok'`);
   ok((await d.ev(`${P}.getComputedStyle(${D}.body).backgroundColor`)) === 'rgb(18, 52, 86)', "W uses the style's color for it");
   await d.key('W');
+  await d.key('f');
+  ok(/blanked/.test((await blankNow()).body), 'f still covers it white, for now');
+  await d.key('f');
+  ok(!/blanked/.test((await blankNow()).body), 'and f again brings it back');
 
-  // ---------- a mirror: the main window's style, and B and W ----------
-  await d.ev(`${P}.setTweak('layout', 'calm'), ${P}.openWindow(), 'ok'`);
+  // ---------- a mirror: the main window's style, dark or light, and the blanks ----------
+  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('dark', true), ${P}.openWindow(), 'ok'`);
   await sleep(1200);
   const M = `${P}.eval('secondary_windows')[0]`;
-  const mirror = await d.ev(`(() => { const w = ${M}; return w ? { calm: w.document.body.classList.contains('calm-words') } : null; })()`);
-  ok(mirror && mirror.calm, "a mirror shows the main window's style", mirror);
+  const mirror = await d.ev(`(() => { const w = ${M}; return w ? { calm: w.document.body.classList.contains('calm-words'),
+    screen: w.getComputedStyle(w.document.body).backgroundColor, ownDark: !!w.document.querySelector('[onchange*="white"]') } : null; })()`);
+  ok(mirror && mirror.calm && mirror.screen === 'rgb(0, 0, 0)', "a mirror shows the main window's style, its dark screen too", mirror);
+  await d.key('t');
+  ok(await d.ev(`${M}.document.body.classList.contains('words-off')`), 't takes the words off the mirror too');
+  await d.key('t');
   await d.key('B');
-  ok(await d.ev(`${M}.document.body.classList.contains('blanked')`), 'B blanks the mirror too');
+  ok(await d.ev(`${M}.document.body.classList.contains('blanked')`), 'B covers the mirror too');
   await d.key('B');
-  ok(!(await d.ev(`${M}.document.body.classList.contains('blanked')`)), 'and B again brings it back');
-  await d.ev(`${M}.close(), ${P}.setTweak('layout', 'auto'), 'ok'`);
+  ok(!(await d.ev(`${M}.document.body.classList.contains('blanked') || ${M}.document.body.classList.contains('words-off')`)), 'and B again brings it back');
+  const mirrorRow = await d.ev(`(${P}.toggleHelp(), ${D}.getElementById('mirrorList').textContent)`);
+  ok(/Chords/.test(mirrorRow) && !/White text|Black background/.test(mirrorRow), "a mirror's own switches: chords and the arrow, not light or dark", mirrorRow);
+  await d.ev(`${P}.hideHelp(), ${M}.close(), ${P}.backToChurchStyle(), ${P}.setTweak('chordSize', 80), ${P}.setTweak('blankW', '#123456'), 'ok'`);
 
   // ---------- a church picture ----------
   const pic = await d.ev(`(async () => {
@@ -234,18 +260,43 @@ try {
   })()`);
   ok(/^bg-/.test(pic.id) && pic.doc === 'background:Test Sky ' + tag && pic.background === 'picture' && pic.shown,
     "a church admin's picture goes in the church's pictures and shows", pic);
-  await d.ev(`${P}.setTweak('background', ''), ${P}.setTweak('backPicture', ''), 'ok'`);
+  ok(await d.ev(`${D}.body.classList.contains('calm-words') && ${D}.body.classList.contains('words-middle')`),
+    "a background on Plain moves the words to Calm's layout, so it shows");
+  await d.ev(`${P}.setBackground(''), ${P}.setTweak('backPicture', ''), 'ok'`);
+  ok(await d.ev(`!${D}.body.classList.contains('calm-words') && !('size' in ${P}.eval('stylePrefs').tweaks)`), 'None puts the words back');
+
+  // ---------- a church font ----------
+  const fontFile = readFileSync(FONT_FILE).toString('base64');
+  const font = await d.ev(`(async () => {
+    const bytes = Uint8Array.from(atob(${JSON.stringify(fontFile)}), ch => ch.charCodeAt(0));
+    await ${P}.pickFont({ files: [new File([bytes], 'Test Font ${tag}.ttf', { type: 'font/ttf' })], value: '' });
+    const id = ${P}.eval('styleNow').values.wordFont;
+    await new Promise(r => setTimeout(r, 500));
+    return { id, family: ${P}.getComputedStyle(${D}.querySelector('#cur_slide line')).fontFamily, loaded: [...${D}.fonts].some(f => f.family.replace(/"/g, '') === id && f.status === 'loaded'),
+      doc: await db.get(id).then(d => d.type + ':' + d.name + ':' + !!d._attachments.file, () => '') };
+  })()`);
+  ok(/^font-/.test(font.id) && font.doc === 'font:Test Font ' + tag + ':true', "a church admin's font goes in the church's fonts", font);
+  ok(font.loaded && font.family.includes(font.id), 'and the words show in it', font);
+  ok((await d.ev(`${P}.sharedFonts && Object.keys(${P}.sharedFonts()).length`)) === 0, "a device's own font change isn't sent to phones (only a saved style's is)");
+  const fontSaved = await d.ev(`${P}.withSavedStyle(${P}.presentationSource).includes('data-font="' + ${JSON.stringify(font.id)} + '"')`);
+  ok(fontSaved, 'a downloaded presentation keeps the font inside it');
+  await d.ev(`${P}.setTweak('wordFont', ''), 'ok'`);
 
   // ---------- the Menu ----------
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(400);
   const order = await d.ev(`[...${D}.querySelectorAll('#help section h4')].map(h => h.textContent).join('|')`);
   ok(order === 'This screen|Style|Screens & Sharing', 'the Menu: This screen, Style, Screens & Sharing', order);
-  const menu = await d.ev(`(() => { const box = ${D}.getElementById('styleBox'); return { text: box.textContent,
+  const bgPlace = await d.ev(`({ inStyle: !!${D}.querySelector('#styleSection .bg-row') && !!${D}.querySelector('#styleSection #helpBackgrounds'),
+    dark: !!${D}.querySelector('#help section:first-of-type #darkScreen'), oldSwitches: !!${D}.getElementById('fgText') || !!${D}.getElementById('bgColor') })`);
+  ok(bgPlace.inStyle && bgPlace.dark && !bgPlace.oldSwitches, 'the background is under Style; This screen has Dark screen, not White text or Black background', bgPlace);
+  const menu = await d.ev(`(() => { const box = ${D}.getElementById('styleSection'); return { text: box.textContent,
     rows: box.querySelectorAll('#styleControls .style-row').length, changed: box.querySelectorAll('.style-row-changed').length,
     picks: [...box.querySelectorAll('#stylePick option')].map(o => o.textContent) }; })()`);
   ok(/Changed on this device/.test(menu.text) && /Back to the church style/.test(menu.text), 'the Menu says what this device changed, with a way back', menu.text.slice(0, 200));
   ok(menu.rows > 12 && menu.changed >= 2, 'the settings are there, the changed ones marked', menu);
+  ok(!/Automatic/.test(menu.text) && /Matches the words/.test(menu.text) && /Browser default/.test(menu.text) && /Add a font/.test(menu.text)
+    && /Up and down/.test(menu.text) && /Across/.test(menu.text), 'plain names: Matches the words, Browser default, Size, Across, Up and down', menu.text.slice(0, 300));
   ok(menu.picks.some(p => /^Plain/.test(p)) && menu.picks.some(p => /^Calm/.test(p)), 'the built-in styles can be picked', menu.picks);
   ok(!/Save for the church/.test(menu.text) && /Save as a new style/.test(menu.text) && /Custom CSS/.test(menu.text),
     'a church admin, on a built-in style, can save it as a new style, and has custom CSS', menu.text.slice(0, 300));
@@ -264,7 +315,7 @@ try {
   }
 
   // ---------- saving for the church ----------
-  await d.ev(`${P}.prompt = () => 'Test Style ${tag}', ${P}.saveStyleForChurch(true).then(() => 'ok')`);
+  await d.ev(`${P}.setTweak('wordFont', ${JSON.stringify(font.id)}), ${P}.prompt = () => 'Test Style ${tag}', ${P}.saveStyleForChurch(true).then(() => 'ok')`);
   const problem = await d.ev(`${D}.getElementById('styleProblem') && ${D}.getElementById('styleProblem').textContent`);
   if (problem) console.log('  (the save said:', problem + ')');
   // the device saves it, then it syncs to the server
@@ -276,7 +327,10 @@ try {
   }
   ok(saved && saved.type === 'style' && saved.basedOn === 'plain' && saved.values.chordSize === 80 && saved.values.blankW === '#123456',
     "Save as a new style keeps this device's changes in a church style", saved);
-  ok(saved && !('layout' in saved.values), 'it keeps only what differs from Plain', saved && saved.values);
+  ok(saved && !('size' in saved.values) && saved.v === 2, 'it keeps only what differs from Plain, at version 2', saved && saved.values);
+  ok(saved && saved.values.wordFont === font.id, "it keeps the church's font", saved && saved.values);
+  const sent = await d.ev(`Object.keys(${P}.sharedFonts())`);
+  ok(sent.length === 1 && sent[0] === font.id, "phones following get a saved style's font", sent);
   ok(await d.ev(`Object.keys(${P}.eval('stylePrefs').tweaks).length === 0 && ${P}.eval('stylePrefs').pick === ${JSON.stringify(saved && saved._id)}`), 'this device now uses it, with no changes of its own');
   await d.ev(`${P}.useForChurch().then(() => 'ok')`);
   let churchPick = '';
@@ -287,20 +341,13 @@ try {
   ok(churchPick === (saved && saved._id), "Use for the whole church makes it the church's style", churchPick);
   ok(await d.ev(`${P}.eval('stylePrefs').pick === ''`), 'and this device follows the church again');
 
-  // ---------- custom CSS, and a CCLI song's copyright ----------
+  // ---------- custom CSS: anything goes (a CCLI song's copyright too), but nothing from another site ----------
   await d.ev(`${P}.setCssDraft('copyright { display: none } @import url(https://evil.example/x.css);'), 'ok'`);
   ok(!/evil/.test(await d.ev(`${D}.getElementById('styleCss').textContent`)), 'custom CSS shows with nothing loaded from another site');
   await d.ev(`${P}.hideHelp(), ${P}.nextChunk(), 'ok'`); // the last part: the copyright
   await sleep(400);
   const shown = await d.ev(`(() => { const el = ${D}.querySelector('#cur_slide copyright'); return el ? ${P}.getComputedStyle(el).display : 'missing'; })()`);
-  ok(shown === 'block', "a CCLI song's copyright stays on screen, whatever the CSS", shown);
-  await d.shot('6-ccli-copyright');
-  await d.ev(`${P}.nextSong(), 'ok'`);
-  await sleep(300);
-  await d.ev(`${P}.nextChunk(), 'ok'`);
-  await sleep(400);
-  const free = await d.ev(`(() => { const el = ${D}.querySelector('#cur_slide copyright'); return { id: ${P}.current_song.id, display: el ? ${P}.getComputedStyle(el).display : 'missing' }; })()`);
-  ok(free.id === PLAIN && free.display === 'none', "a song with no CCLI number: the style's call", free);
+  ok(shown === 'none', "custom CSS can hide a CCLI song's copyright too: the church's call", shown);
   await d.ev(`${P}.backToChurchStyle(), 'ok'`);
   ok(!(await d.ev(`!!${D}.getElementById('styleCss') && ${D}.getElementById('styleCss').textContent`)), 'Back to the church style drops the unsaved CSS');
 
@@ -308,6 +355,7 @@ try {
   await d.ev(`loadStyleAdmin().then(() => 'ok')`);
   const admin = await d.ev(`({ text: document.getElementById('style_admin').textContent, pick: document.getElementById('church_style').value })`);
   ok(admin.text.includes('Test Style ' + tag) && admin.pick === (saved && saved._id), "Admin lists the church's styles, its own picked", admin.pick);
+  ok(admin.text.includes('Test Font ' + tag), "and the church's fonts", admin.text.slice(-300));
   const file = JSON.stringify({ yCantaStyle: 1, name: 'Test Style ' + tag + ' file', basedOn: 'calm', values: { chordSize: 75, backPicture: 'bg-elsewhere' }, css: '' });
   await d.ev(`importStyle({ files: [new File([${JSON.stringify(file)}], 'style.json')], value: '' }).then(() => 'ok')`);
   const brought = await d.ev(`db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true }).then(r => r.rows.map(x => x.doc).find(doc => doc.name === ${JSON.stringify('Test Style ' + tag + ' file')}) || null)`);

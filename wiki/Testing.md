@@ -30,7 +30,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/app-local.mjs` | Full click-through as alice: login, songs, songbooks; any page error fails |
 | `tests/ux-local.mjs` | UX-audit behaviors (Help overlay, menus, undo, export cards, icons) |
 | `tests/live-local.mjs` | Live sharing end-to-end: presenter tab + follower tab on `live.html` |
-| `tests/styles-local.mjs` | Presentation styles (#169): the Plain look, device changes, B and W, the Menu's Style section, saving a church style, custom CSS and the CCLI copyright, Admin's Presentation styles |
+| `tests/styles-local.mjs` | Presentation styles (#169): the Plain look, device changes, Dark screen, Calm's layout, the blanks (t, B, W), the Menu's Style section, a church font, saving a church style, custom CSS, Admin's Presentation styles. Needs a small .ttf (Impact on Windows and Mac; FONT_FILE for another) |
 | `tests/styles.mjs` | Unit test, **no browser/CouchDB**: `presstyle.js`'s settings list (every variable used in `presentation.html`), how styles stack, safe custom CSS, style files |
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |

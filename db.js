@@ -300,13 +300,15 @@ async function setChurchBible(select) {
 async function loadStyleAdmin() {
   const box = document.getElementById('style_admin');
   if (!box) return;
-  let settings = {}, styles = [], pictures = [];
+  let settings = {}, styles = [], pictures = [], fonts = [];
   try {
     settings = await db.get('settings').catch(() => ({}));
     styles = (await db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows
       .map(row => row.doc).filter(doc => doc && doc.type === 'style').map(upgradeStyle).sort((a, b) => a.name.localeCompare(b.name));
     pictures = (await db.allDocs({ startkey: 'bg-', endkey: 'bg-￿', include_docs: true })).rows
       .map(row => row.doc).filter(doc => doc && doc.type === 'background').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    fonts = (await db.allDocs({ startkey: 'font-', endkey: 'font-￿', include_docs: true })).rows
+      .map(row => row.doc).filter(doc => doc && doc.type === 'font').sort((a, b) => String(a.name).localeCompare(String(b.name)));
   } catch (err) {
     reportDbError(err, 'load the presentation styles');
     return;
@@ -323,7 +325,10 @@ async function loadStyleAdmin() {
     <div class="import-row"><label class="btn btn-small">Bring in a style from a file<input type="file" accept=".json,application/json" hidden onchange="importStyle(this)"></label></div>
     <p><b>The church's pictures</b></p>
     <ul class="people-list style-list">${pictures.map(p => `<li><span>${escapeHtml(p.name || 'Picture')}</span><span><button class="btn btn-small danger" onclick="deleteStylePicture('${escapeHtml(p._id)}')">Delete</button></span></li>`).join('')
-      || '<li><small>None yet. A church admin adds one in a presentation: Menu, Backgrounds, Add.</small></li>'}</ul>`;
+      || '<li><small>None yet. A church admin adds one in a presentation: Menu, Style, Pictures and motion, Add.</small></li>'}</ul>
+    <p><b>The church's fonts</b></p>
+    <ul class="people-list style-list">${fonts.map(f => `<li><span>${escapeHtml(f.name || 'Font')}</span><span><button class="btn btn-small danger" onclick="deleteStylePicture('${escapeHtml(f._id)}')">Delete</button></span></li>`).join('')
+      || '<li><small>None yet. A church admin adds one in a presentation: Menu, Style, Change the look, Font, Add a font.</small></li>'}</ul>`;
 }
 async function setChurchStyle(select) {
   try {
@@ -387,10 +392,11 @@ async function deleteStyle(id) {
 async function deleteStylePicture(id) {
   try {
     const doc = await db.get(id);
-    if (!confirm(`Delete the picture ${doc.name || ''}? Styles that use it show no picture there.`)) return;
+    const font = doc.type === 'font';
+    if (!confirm(font ? `Delete the font ${doc.name || ''}? Styles that use it show a usual font instead.` : `Delete the picture ${doc.name || ''}? Styles that use it show no picture there.`)) return;
     await db.remove(doc);
   } catch (err) {
-    reportDbError(err, 'delete the picture');
+    reportDbError(err, 'delete it');
   }
   loadStyleAdmin();
 }

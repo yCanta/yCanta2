@@ -207,6 +207,11 @@ try {
   ok(folStyle.calm && folStyle.chord === '1', "the follower shows the presenter's style, not the presenter's own changes", folStyle);
   await d.ev(`${P}.backToChurchStyle(), 'ok'`);
   await f.until(`!${F}.document.body.classList.contains('calm-words')`, 'the follower back on Plain', 8000).catch(() => {});
+  // a church font the style uses goes in a record of its own (part:CODE:999), and the follower keeps it
+  await d.ev(`${P}.liveApi().updateSet({ ...${P}.liveSet(), fonts: { 'font-livetest': 'AAECAw==' } }).then(() => 'ok')`);
+  await f.until(`!!${F}.churchFontData['font-livetest']`, 'the font on the follower', 8000).catch(() => {});
+  ok(await f.ev(`!!${F}.churchFontData['font-livetest'] && ${F}.churchFontData['font-livetest'].byteLength === 4`), "the follower gets the style's church font");
+  await d.ev(`${P}.liveApi().updateSet(${P}.liveSet()).then(() => 'ok')`);
 
   // the QR code on the screens: the presenter's and the follower's
   await d.ev(`${P}.setJoin(true), 'ok'`);

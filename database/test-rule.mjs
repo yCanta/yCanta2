@@ -141,6 +141,8 @@ await put('editor changes a presentation style', false, 'eddie', { ...(await get
 await put('viewer saves a presentation style', false, 'vera', { _id: 'style-test2', type: 'style', name: 'Mine', basedOn: 'plain', values: {}, css: '' });
 await put("church admin adds a picture to the church's pictures", true, 'alice', { _id: 'bg-test1', type: 'background', name: 'Sky' });
 await put("editor adds a picture to the church's pictures", false, 'eddie', { _id: 'bg-test2', type: 'background', name: 'Sea' });
+await put("church admin adds a font to the church's fonts", true, 'alice', { _id: 'font-test1', type: 'font', name: 'Ours' });
+await put("editor adds a font to the church's fonts", false, 'eddie', { _id: 'font-test2', type: 'font', name: 'Mine' });
 const settingsDoc = await get('settings');
 await put("viewer picks the church's style", false, 'vera', { ...(settingsDoc && settingsDoc._id ? settingsDoc : { _id: 'settings' }), presentationStyle: 'calm' });
 

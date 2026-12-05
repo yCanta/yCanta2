@@ -15,62 +15,64 @@
 // - What a screen shows: the built-in, then the church style, then this device's own changes (resolveStyle).
 // - The church's style is in its "settings" record (presentationStyle), next to its Bible and language.
 // - A style can also carry custom CSS, for anything the settings don't cover. It may hide anything, the Menu
-//   button too (the h key still opens the Menu). It can't load files from other sites, and on a CCLI song the
-//   presentation puts the copyright line back if the CSS hides it.
+//   button too (the h key still opens the Menu). It can't load files from other sites.
 
-const STYLE_VERSION = 1;
+const STYLE_VERSION = 2; // 2: Layout and Line up became Size, Across, and Up and down (Evan's review of #169)
 
-// Kinds: 'color' ('' is the automatic color), 'number' (min, max, step, unit), 'choice' (choices: [value, label]),
-// 'toggle'. css: the value as the variable gets it ('' or undefined leaves the variable unset, so the page's own
-// fallback applies). when: the settings it only matters with. Settings with no css are read by presentation.js.
+// Kinds: 'color' ('' is the usual color; autoLabel names it), 'number' (min, max, step, unit), 'choice' (choices:
+// [value, label]), 'toggle'. css(value, all the values): the value as the variable gets it ('' or undefined leaves
+// the variable unset, so the page's own fallback applies). when: the settings it only matters with. Settings with no css are read by presentation.js.
 const STYLE_SETTINGS = [
   // ---- Words
-  { key: 'layout', group: 'Words', label: 'Layout', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Automatic'], ['fill', 'Fill the screen'], ['calm', 'Centered']],
-    help: 'Fill the screen makes the words as big as fits. Centered keeps them a set size in the middle, with the small text in the corners. Automatic fills the screen, and centers when a background is on.' },
-  { key: 'align', group: 'Words', label: 'Line up', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Automatic'], ['left', 'Left'], ['center', 'Center']], help: 'Automatic: left, or centered when the words are centered.' },
-  { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color',
-    help: 'White text (f) still makes them white.' },
-  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color',
-    help: 'Black background (t) still makes it black.' },
-  { key: 'wordFont', group: 'Words', label: 'Font', kind: 'choice', default: '', var: '--word-font',
-    choices: [['', 'The usual one'], ['sans', 'Plain (sans-serif)'], ['serif', 'Book (serif)'], ['rounded', 'Rounded'], ['condensed', 'Narrow']],
-    css: v => FONT_STACKS[v] || '' },
+  { key: 'size', group: 'Words', label: 'Size', kind: 'choice', default: 'fill',
+    choices: [['fill', 'Fill the screen'], ['set', 'A set size']],
+    help: 'Fill the screen makes the words as big as fits. A set size keeps them smaller, so a background shows around them.' },
+  { key: 'across', group: 'Words', label: 'Across', kind: 'choice', default: 'left', choices: [['left', 'Left'], ['center', 'Center']] },
+  { key: 'upDown', group: 'Words', label: 'Up and down', kind: 'choice', default: 'top', choices: [['top', 'Top'], ['middle', 'Middle']] },
+  { key: 'dark', group: 'Words', label: 'Dark screen', kind: 'toggle', default: false,
+    help: 'White words on a black screen, unless you pick colors below.' },
+  { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color', autoLabel: 'Usual',
+    css: (v, s) => v || (s.dark ? '#ffffff' : ''), help: 'Usual: black, or white on a dark screen.' },
+  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color', autoLabel: 'Usual',
+    css: (v, s) => v || (s.dark ? '#000000' : ''), help: 'Usual: white, or black on a dark screen.' },
+  { key: 'wordFont', group: 'Words', label: 'Font', kind: 'choice', default: '', var: '--word-font', choices: 'fonts',
+    css: v => FONT_STACKS[v] || (/^font-/.test(v) ? '"' + v + '", ' + FONT_STACKS.sans : ''),
+    help: "Church admins can add a font file; it goes in the church's fonts, for every screen." },
   { key: 'wordWeight', group: 'Words', label: 'Bold words', kind: 'toggle', default: true, var: '--word-weight',
     css: v => v ? '' : 'normal' },
-  { key: 'calmSize', group: 'Words', label: 'Centered size', kind: 'number', default: 82, min: 40, max: 100, step: 2, unit: '%',
-    help: 'How big the centered words are, next to filling the screen.', when: s => s.layout !== 'fill' },
+  { key: 'calmSize', group: 'Words', label: 'Set size', kind: 'number', default: 82, min: 40, max: 100, step: 2, unit: '%',
+    help: 'How big the words are, next to filling the screen.', when: s => s.size === 'set' },
   { key: 'calmCap', group: 'Words', label: 'Biggest line', kind: 'number', default: 10, min: 4, max: 30, step: 1, unit: '% of the screen',
-    help: 'Centered words never grow taller than this, however short the part.', when: s => s.layout !== 'fill' },
+    help: 'The words never grow taller than this, however short the part.', when: s => s.size === 'set' },
 
   // ---- Part labels (Verse 1, Chorus)
-  { key: 'labelPlace', group: 'Part labels', label: 'Where', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Automatic'], ['above', 'Above the part'], ['corner', 'Bottom left corner'], ['none', 'Hidden']],
-    help: 'Automatic: above the part, or in the corner when the words are centered.' },
-  { key: 'labelColor', group: 'Part labels', label: 'Color', kind: 'color', default: '', var: '--label-color',
-    help: 'Automatic: a gray between the words and the screen (#103).' },
+  { key: 'labelPlace', group: 'Part labels', label: 'Where', kind: 'choice', default: 'above',
+    choices: [['above', 'Above the part'], ['corner', 'Bottom left corner'], ['none', 'Hidden']] },
+  { key: 'labelColor', group: 'Part labels', label: 'Color', kind: 'color', default: '', var: '--label-color', autoLabel: 'Matches the words',
+    help: 'Matches the words: a gray between the words and the screen.' },
   { key: 'labelSize', group: 'Part labels', label: 'Size', kind: 'number', default: 60, min: 30, max: 100, step: 5, unit: '% of the words',
     var: '--label-size', css: v => String(v / 100) },
 
   // ---- Chords
-  { key: 'chordColor', group: 'Chords', label: 'Color', kind: 'color', default: '', var: '--chord-color',
-    help: 'Automatic: a gray that reads apart from the words, or gold when centered.' },
+  { key: 'chordColor', group: 'Chords', label: 'Color', kind: 'color', default: '', var: '--chord-color', autoLabel: 'Matches the words',
+    help: 'Matches the words: a gray that reads apart from them, or gold at a set size.' },
   { key: 'chordSize', group: 'Chords', label: 'Size', kind: 'number', default: 100, min: 50, max: 120, step: 5, unit: '% of the words',
     var: '--chord-size', css: v => String(v / 100) },
 
   // ---- Song info (title, authors, key, copyright)
-  { key: 'titlePlace', group: 'Song info', label: 'Title', kind: 'choice', default: 'auto',
-    choices: [['auto', 'Automatic'], ['above', 'Above the words'], ['corner', 'Top left corner'], ['none', 'Hidden']],
-    help: "Automatic: above the words, or in the top left corner when the words are centered. It shows on the song's first part." },
-  { key: 'titleSize', group: 'Song info', label: 'Title size', kind: 'number', default: 0, min: 0, max: 120, step: 5, unit: '% of the words',
-    var: '--title-size', css: v => v ? v / 100 + 'em' : '', help: '0 is automatic: as big as the words, or a little smaller when centered.',
-    when: s => s.titlePlace === 'above' || (s.titlePlace === 'auto' && s.layout === 'fill') },
-  { key: 'metaSize', group: 'Song info', label: 'Authors and copyright', kind: 'number', default: 30, min: 15, max: 70, step: 5, unit: '% of the words',
+  { key: 'titlePlace', group: 'Song info', label: 'Title', kind: 'choice', default: 'above',
+    choices: [['above', 'Above the words'], ['corner', 'Top left corner'], ['none', 'Hidden']], help: "It shows on the song's first part." },
+  { key: 'titleSize', group: 'Song info', label: 'Title size', kind: 'number', default: 100, min: 40, max: 120, step: 5, unit: '% of the words',
+    var: '--title-size', css: v => v === 100 ? '' : v / 100 + 'em', when: s => s.titlePlace === 'above',
+    help: 'At 100% the title is as big as the words, or a little smaller at a set size.' },
+  { key: 'infoPlace', group: 'Song info', label: 'Authors, key and copyright', kind: 'choice', default: 'words',
+    choices: [['words', 'With the words'], ['corner', 'In the corners']] },
+  { key: 'metaSize', group: 'Song info', label: 'Their size', kind: 'number', default: 30, min: 15, max: 70, step: 5, unit: '% of the words',
     var: '--meta-size', css: v => v / 100 + 'em', help: 'They grow and shrink with the words, never smaller than easy to read.',
-    when: s => s.layout !== 'calm' },
+    when: s => s.infoPlace === 'words' },
   { key: 'cornerSize', group: 'Song info', label: 'Corner text', kind: 'number', default: 2.2, min: 1.4, max: 4, step: .2, unit: '% of the screen',
-    var: '--corner-size', css: v => String(v), help: 'The small text in the corners when centered.', when: s => s.layout !== 'fill' },
+    var: '--corner-size', css: v => String(v), help: 'The small text in the corners.',
+    when: s => s.infoPlace === 'corner' || s.labelPlace === 'corner' || s.titlePlace === 'corner' },
   { key: 'showKey', group: 'Song info', label: 'Key', kind: 'toggle', default: true, var: '--key-display', css: v => v ? '' : 'none' },
 
   // ---- A second language under each part (#90)
@@ -89,27 +91,35 @@ const STYLE_SETTINGS = [
     help: 'Over the words, so use one with see-through parts (a frame, light leaks).', when: s => s.background === 'picture' },
   { key: 'motion', group: 'Background', label: 'Motion', kind: 'choice', default: 1, choices: [[0, 'Off'], [1, 'Gentle'], [2, 'Lively']] },
 
-  // ---- Blank screens (B and W)
-  { key: 'blankB', group: 'Blank screens', label: 'B', kind: 'color', default: '#000000', help: 'Capital B blanks the screen with this color.' },
-  { key: 'blankBKeep', group: 'Blank screens', label: 'Keep the background on B', kind: 'toggle', default: false },
-  { key: 'blankW', group: 'Blank screens', label: 'W', kind: 'color', default: '#ffffff', help: 'Capital W blanks the screen with this color.' },
-  { key: 'blankWKeep', group: 'Blank screens', label: 'Keep the background on W', kind: 'toggle', default: false },
+  // ---- Blank screens: t takes the words off (the screen, or its background, stays); B and W cover it all
+  { key: 'blankB', group: 'Blank screens', label: 'B', kind: 'color', default: '#000000', help: 'Capital B covers the screen with this color.' },
+  { key: 'blankW', group: 'Blank screens', label: 'W', kind: 'color', default: '#ffffff', help: 'Capital W covers the screen with this color.' },
 ];
 
+// The fonts every screen has (near enough), and the church's own ("font-..." records with the file attached)
+const FONTS = [['', 'Browser default'], ['sans', 'Plain (sans-serif)'], ['humanist', 'Soft (Optima, Gill Sans)'], ['serif', 'Book (serif)'],
+  ['oldstyle', 'Old style (Garamond, Palatino)'], ['slab', 'Slab (Rockwell)'], ['rounded', 'Rounded'], ['condensed', 'Narrow'], ['hand', 'Handwritten']];
 const FONT_STACKS = {
   sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+  humanist: 'Optima, Candara, "Gill Sans", "Gill Sans MT", "Noto Sans", sans-serif',
   serif: 'Georgia, Cambria, "Times New Roman", serif',
+  oldstyle: '"EB Garamond", Garamond, "Palatino Linotype", Palatino, "Book Antiqua", serif',
+  slab: 'Rockwell, "Roboto Slab", "Courier New", serif',
   rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif',
   condensed: '"Arial Narrow", "Roboto Condensed", "Helvetica Neue Condensed", "Sans Condensed", sans-serif-condensed, sans-serif',
+  hand: '"Segoe Print", "Bradley Hand", "Comic Neue", "Chalkboard SE", cursive',
 };
 
 // The built-in styles: each is the changes it makes to the defaults above (the defaults are Plain)
 const BUILT_IN_STYLES = {
   plain: { name: 'Plain', values: {},
-    about: 'Words as big as fit on a plain screen. Centered, with the small text in the corners, when a background is on.' },
-  calm: { name: 'Calm', values: { layout: 'calm' },
-    about: 'Words a set size in the middle, with the small text in the corners, with or without a background.' },
+    about: 'Words as big as fit, at the top left of a plain screen.' },
+  calm: { name: 'Calm', values: { size: 'set', across: 'center', upDown: 'middle', labelPlace: 'corner', titlePlace: 'corner', infoPlace: 'corner' },
+    about: 'Words a set size in the middle, with the small text in the corners. Good with a background.' },
 };
+// How Calm lays out the words: picking a background on a style that fills the screen moves the words to this,
+// so the background shows (as a background always did before styles)
+const CALM_LAYOUT = ['size', 'across', 'upDown', 'labelPlace', 'titlePlace', 'infoPlace'];
 
 const SETTING = Object.fromEntries(STYLE_SETTINGS.map(s => [s.key, s]));
 const STYLE_KEYS = STYLE_SETTINGS.map(s => s.key);
@@ -129,6 +139,7 @@ function cleanValue(key, value) {
     case 'picture': return typeof value === 'string' && (value === '' || value === 'none' || /^bg-[\w-]+$/.test(value)) ? value : undefined;
     case 'choice': {
       if (s.choices === 'backgrounds') return typeof value === 'string' && /^[\w-]*$/.test(value) ? value : undefined;
+      if (s.choices === 'fonts') return FONTS.some(([v]) => v === value) || (typeof value === 'string' && /^font-[\w-]+$/.test(value)) ? value : undefined;
       return s.choices.some(([v]) => v === value) ? value : undefined;
     }
   }
@@ -145,15 +156,35 @@ function cleanValues(values) {
   return out;
 }
 
-// A church style record, brought up to this version of the settings (nothing to change yet, at version 1)
+// Settings saved before version 2 (Layout and Line up, and "automatic" places), as version 2's
+function upgradeValues(values, from) {
+  const v = values && typeof values === 'object' ? { ...values } : {};
+  if (from < 2) {
+    // Calm's layout: picked, or 'automatic' with a background on (what a background did then)
+    const calm = v.layout === 'calm' || ((v.layout === undefined || v.layout === 'auto') && !!v.background);
+    if (calm) Object.assign(v, { size: 'set', upDown: 'middle', infoPlace: 'corner' });
+    if (v.layout === 'fill') v.size = 'fill';
+    if (v.align === 'left' || v.align === 'center') v.across = v.align;
+    else if (calm) v.across = 'center';
+    for (const key of ['labelPlace', 'titlePlace']) if (v[key] === 'auto') delete v[key];
+    if (calm && !v.labelPlace) v.labelPlace = 'corner';
+    if (calm && !v.titlePlace) v.titlePlace = 'corner';
+    if (v.titleSize === 0) delete v.titleSize;
+    delete v.layout; delete v.align; delete v.blankBKeep; delete v.blankWKeep;
+  }
+  return v;
+}
+// A church style record, brought up to this version of the settings
 function upgradeStyle(doc) {
   if (!doc || typeof doc !== 'object') return null;
+  const from = Number(doc.v || doc.yCantaStyle) || 1;
   const style = {
     id: doc._id || doc.id || '', name: String(doc.name || 'Untitled style').slice(0, 60),
     basedOn: BUILT_IN_STYLES[doc.basedOn] ? doc.basedOn : 'plain',
-    values: cleanValues(doc.values), css: typeof doc.css === 'string' ? doc.css.slice(0, 20000) : '',
+    values: cleanValues(upgradeValues(doc.values, from)), css: typeof doc.css === 'string' ? doc.css.slice(0, 20000) : '',
   };
-  // (when STYLE_VERSION goes up: if ((doc.v || 1) < 2) { ...move the old setting's value to the new one... })
+  // a style based on Calm keeps only what differs from Calm, which now holds the layout itself
+  if (style.basedOn === 'calm') for (const key of CALM_LAYOUT) if (style.values[key] === BUILT_IN_STYLES.calm.values[key]) delete style.values[key];
   return style;
 }
 
@@ -173,7 +204,7 @@ function styleVariables(values) {
   for (const s of STYLE_SETTINGS) {
     if (!s.var) continue;
     const v = values[s.key];
-    const css = s.css ? s.css(v) : v;
+    const css = s.css ? s.css(v, values) : v;
     out[s.var] = css === undefined || css === null ? '' : String(css);
   }
   return out;
@@ -201,6 +232,7 @@ function readStyleFile(text) {
   // pictures are this church's own, so another church's picture names mean nothing here
   for (const key of ['backPicture', 'stillPicture', 'frontPicture']) delete style.values[key];
   if (style.values.background === 'picture') delete style.values.background;
+  if (/^font-/.test(style.values.wordFont || '')) delete style.values.wordFont; // and so are its fonts
   return style;
 }
 
@@ -217,7 +249,7 @@ const STYLE_PARTS = [
   ['#backdrop, #bdFront', 'The background, and the picture over the words'],
   ['#progress', 'The thin bar along the bottom'],
   ['#menuButton, #searchButton, #leaveButton', 'The buttons in the corners (hide them, and h still opens the Menu)'],
-  ['body.calm-words', 'Centered words; body.wholesong for Whole song, body.white and body.black for f and t'],
+  ['body.calm-words', 'Words at a set size. Also body.words-center, body.words-middle, body.info-corner, body.dark, body.wholesong (Whole song)'],
 ];
 function stylePartsHtml(escape) {
   const vars = STYLE_SETTINGS.filter(s => s.var).map(s => '<tr><td><code>' + s.var + '</code></td><td>' + escape(s.group + ': ' + s.label) + '</td></tr>').join('');
@@ -228,6 +260,6 @@ function stylePartsHtml(escape) {
 }
 
 if (typeof module !== 'undefined') { // the tests (tests/styles.mjs)
-  module.exports = { STYLE_VERSION, STYLE_SETTINGS, BUILT_IN_STYLES, FONT_STACKS, cleanValue, cleanValues, upgradeStyle,
+  module.exports = { upgradeValues, STYLE_VERSION, STYLE_SETTINGS, BUILT_IN_STYLES, CALM_LAYOUT, FONTS, FONT_STACKS, cleanValue, cleanValues, upgradeStyle,
     resolveStyle, styleVariables, cleanCss, styleFile, readStyleFile, STYLE_PARTS };
 }

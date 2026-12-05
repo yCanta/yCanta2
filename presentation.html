@@ -43,12 +43,6 @@
           --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bbb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
         }
       }
-      body.black {
-        --bg-color: black;
-      }
-      body.white {
-        --font-color: white;
-      }
 
       /*===============================*/
       /* First non-presentation styles */
@@ -1198,13 +1192,13 @@
       body.searching #nextButton, body.has-sugcard #nextButton, body:has(#joinCard) #nextButton {
         display: none;
       }
-      /* On a black background (t) they go dark too, so a bright button doesn't glare on the projector */
-      body.black #menuButton, body.black #leaveButton, body.black #searchButton, body.black #nextButton {
+      /* On a dark screen they go dark too, so a bright button doesn't glare on the projector */
+      body.dark #menuButton, body.dark #leaveButton, body.dark #searchButton, body.dark #nextButton {
         background-color: #222;
         color: #ddd;
         box-shadow: 0 2px 6px rgba(0, 0, 0, .6), inset 0 0 0 1px #444;
       }
-      body.black #menuButton.start::after, body.black #leaveButton.start::after, body.black #searchButton.start::after, body.black #nextButton.start::after {
+      body.dark #menuButton.start::after, body.dark #leaveButton.start::after, body.dark #searchButton.start::after, body.dark #nextButton.start::after {
         color: #999;
       }
       #menuButton:active, #leaveButton:active, #searchButton:active, #nextButton:active {
@@ -1258,7 +1252,7 @@
       body.has-sugcard #langHint { /* the suggestion card has the corner: the note sits above it (#168) */
         bottom: calc(1.25rem + var(--sugcard-h, 0px) + .5rem);
       }
-      body.black #langHint {
+      body.dark #langHint {
         background-color: rgba(0, 0, 0, .6);
         color: #999;
       }
@@ -1584,16 +1578,16 @@
       :root {
         --veil-rgb: 255, 255, 255; /* dark words: a light veil */
       }
-      body.white {
+      body.dark {
         --veil-rgb: 0, 0, 0;
       }
       body.has-backdrop #slides .content, body.has-front #slides .content {
         text-shadow: 0 0 .3em rgba(var(--veil-rgb), .85), 0 .04em .12em rgba(var(--veil-rgb), .9);
       }
-      /* Centered words (calm-words): the words stop at a set size and sit in the middle, so a background shows
-         around them (scaleText sets the size and the top margin). The style says when (presstyle.js layout:
-         always, never, or with a background), and presentation.js styleClasses() sets these classes:
-         calm-words, words-center (align), labels-corner and labels-none (labelPlace). Bible verses stay left. */
+      /* Where the words sit, from the style (presstyle.js; presentation.js styleClasses() sets the classes):
+         calm-words (Size: a set size, so a background shows around them; scaleText sets it), words-center (Across),
+         words-middle (Up and down; scaleText sets the top margin), labels-corner and labels-none (Part labels),
+         title-corner and title-none (Title), info-corner (Authors, key and copyright), dark. Bible verses stay left. */
       body.words-center:not(.wholesong):not(.gridview) #slides .content {
         text-align: center;
       }
@@ -1635,10 +1629,10 @@
       body.title-none:not(.wholesong):not(.gridview) #slides stitle {
         display: none;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info,
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info,
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
+      body.info-corner:not(.wholesong):not(.gridview) #slides copyright {
         position: absolute;
         bottom: 1.2rem;
         margin: 0;
@@ -1657,14 +1651,14 @@
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
         color: inherit;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info {
         right: 1rem;
         max-width: 45%;
         text-align: right;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info author,
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info scripture_ref,
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info key {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info author,
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info scripture_ref,
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info key {
         float: none;
         display: inline;
         padding: 0;
@@ -1673,10 +1667,10 @@
         font-size: inherit;
         font-style: inherit;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info key {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info key {
         display: var(--key-display, inline);
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info :empty {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info :empty {
         display: none;
       }
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
@@ -1690,14 +1684,14 @@
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type="final chorus"]:before { content: 'Final Chorus'; }
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=bridge]:before { content: 'Bridge'; }
       body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=ending]:before { content: 'Ending'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
+      body.info-corner:not(.wholesong):not(.gridview) #slides copyright {
         left: 25%;
         right: 25%;
         text-align: center;
         font-size: max(12px, calc(var(--corner-size, 2.2) * .82vmin));
       }
       /* a song with one part has its author and copyright on the same screen: the copyright goes above */
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info ~ copyright {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info ~ copyright {
         bottom: 3.4rem;
       }
       /* Part labels hidden (labels-none) */
@@ -1717,33 +1711,25 @@
       body.calm-words:not(.wholesong):not(.gridview) #slides {
         --chord-auto: #8a5a00;
       }
-      body.calm-words.white:not(.wholesong):not(.gridview) #slides, body.calm-words.has-art:not(.wholesong):not(.gridview) #slides {
+      body.calm-words.dark:not(.wholesong):not(.gridview) #slides, body.calm-words.has-art:not(.wholesong):not(.gridview) #slides {
         --chord-auto: #fde68a;
-      }
-      /* T and F with a background: T alone (dark words on a black screen) and F alone (white words on a white
-         screen) are how the screen is blanked, so the background picture or drawing and the words go too */
-      body.black:not(.white) #backdrop, body.white:not(.black) #backdrop,
-      body.black:not(.white) #bdFront, body.white:not(.black) #bdFront {
-        display: none;
-      }
-      body.has-backdrop.black:not(.white) #slides, body.has-backdrop.white:not(.black) #slides,
-      body.has-front.black:not(.white) #slides, body.has-front.white:not(.black) #slides {
-        visibility: hidden;
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides c {
         font-weight: normal;
         opacity: .9;
       }
       /* Blank screens (#169): capital B and W fill the screen with the style's color for each (presstyle.js
-         blankB, blankW), the words and the thin bar gone and the background too unless the style keeps it.
-         Search still shows. presentation.js blankScreen() sets the classes and --blank-color. */
+         blankB, blankW), the words, the thin bar and the background all gone (blanked). t takes off only the words
+         and the bar (words-off): the screen's color, or its background, stays. One blank at a time, and the
+         mirrors blank with the main window. Search still shows. presentation.js blankScreen() sets the classes. */
       body.blanked {
         background-color: var(--blank-color) !important;
       }
-      body.blanked #slides, body.blanked #progress, body.blanked #joinCard, body.blanked #sugCard {
+      body.blanked #slides, body.blanked #statusbar, body.blanked #joinCard, body.blanked #sugCard,
+      body.words-off #slides, body.words-off #statusbar, body.words-off #joinCard, body.words-off #sugCard {
         visibility: hidden !important;
       }
-      body.blanked:not(.blank-keep) #backdrop, body.blanked:not(.blank-keep) #bdFront {
+      body.blanked #backdrop, body.blanked #bdFront {
         display: none !important;
       }
       #bdVeil {
