@@ -64,3 +64,76 @@ the app test time out, so reseed where shown.
 
 Every step should end with 0 failed. A single failure that passes on a rerun is worth a
 note in the release message, not a silent retry.
+
+## Try the app by hand: local test instance (development only)
+
+**This is a test tool, not a setup script for a real church.** It creates public
+test users with public passwords, deletes and recreates a database, and runs
+everything on localhost. Never point it at a live server and never expose it to a
+network.
+
+```sh
+node tests/test-instance.mjs            # fresh test_church, seeded from Public Domain.json
+node tests/test-instance.mjs --reuse    # keep the last test database; edits survive a restart
+```
+
+It brings up a throwaway instance and opens the browser on the login page with
+`test_church (remote)` already selected:
+
+- runs its **own** CouchDB container (`ycanta-test-couch`) on
+  `http://127.0.0.1:15984`, with its own volume; it never borrows a CouchDB it
+  did not start. Port 5984 is left for the automated tests (`church_a`);
+- creates `test_church` and fills it with the songs and songbook from
+  `Public Domain.json`;
+- creates the usual local test users and the church lists;
+- serves the app on `http://localhost:8765` and the accounts helper on
+  `http://localhost:8790` (sent mail is readable at `/mail`);
+- prints the URL and the logins below.
+
+If port 15984 is already taken, the script stops with a message instead of using
+whatever is there; choose another port with `--couch-port <n>`.
+
+Press **Ctrl-C** to stop what the script started. Its CouchDB container is
+stopped and removed; the `ycanta-test-couch-data` volume stays, so `--reuse`
+still finds the last database. A CouchDB you pointed at with `--couch` is left
+alone.
+
+| User | Password | Who they are |
+|---|---|---|
+| `alice` | `local-test-alice` | church admin |
+| `eddie` | `local-test-eddie` | editor |
+| `vera`, `vic` | `local-test-vera`, `local-test-vic` | members |
+| `leo` | `local-test-leo` | member; old editor tag no longer counts |
+| `olly` | `local-test-olly` | CouchDB user, **not** on the church list |
+| `maker` | `local-test-maker` | accounts helper only |
+
+Useful options: `--db <name>` (must contain `test`), `--couch-port <n>` (default
+15984), `--couch <url>` (use a CouchDB you started yourself instead of the
+script's own container), `--app-port`, `--helper-port`, `--no-helper`,
+`--no-browser`. The script refuses a CouchDB that is not on localhost unless you
+pass `--allow-remote` (strongly discouraged).
+
+The last run is remembered in `database/.test-instance.json`, and the generated
+`test-login.html` preselects the database; both are gitignored. The CouchDB admin
+password comes from `COUCH_ADMIN_PASS` or `database/.admin-pass` (gitignored), the
+same as the other local scripts.
+
+### Other platforms
+
+The script is plain Node with no npm dependencies, so it should run anywhere Node
+and a container runtime do. We have only tried Linux:
+
+- **macOS** — the same Podman/Docker path should work. `openBrowser()` uses
+  `open` there. Native CouchDB (`brew install couchdb`) only listens on 5984, so
+  the default 15984 port needs a container.
+- **Windows** — `which` becomes `where`, and `openBrowser()` uses `start`. Podman
+  Desktop or Docker Desktop should publish `127.0.0.1:15984` the same way.
+  Ctrl-C cleanup has not been exercised under PowerShell or Git Bash, and file
+  paths use `path.join`, so they should be fine, but this is untested.
+- **No container runtime** — the fallback starts a native `couchdb` only when the
+  port is 5984, because a native server listens on its configured port. The
+  script refuses to borrow whatever is already on 15984 either way.
+
+**Do not merge this without someone running it once on Windows** (and ideally
+macOS): the container lifecycle, browser opening and Ctrl-C cleanup are the parts
+most likely to differ.
