@@ -3579,6 +3579,7 @@ function renderMirrors() {
 // this device's own changes. Mirrors show the main window's. A phone following shows the style of the person
 // sharing, with its own changes. A downloaded presentation keeps the style it had when it was saved.
 let styleNow = resolveStyle('plain', {}); // what this screen shows: { values, css }
+let blankNow = ''; // 't', 'B' or 'W' while blanked (here, so the search colors can ask early)
 let churchStyles = [];       // the church's own styles (presstyle.js upgradeStyle)
 let churchStyleId = 'plain'; // the church's style: a built-in's name or a style record's id
 let stylePrefs = { pick: '', tweaks: {} }; // this device: a style picked here ('' is the church's), and its changes
@@ -3703,6 +3704,7 @@ function styleClasses() {
   }
   body.classList.toggle('dark', look.dark); // buttons, hint
   body.classList.toggle('light-words', look.lightWords); // the veil and the chords
+  updateSearchTheme(); // search follows the screen now, and a cover after updateBlank()
   return body.className !== before;
 }
 // This device's change to one setting: kept only while it differs from the style picked
@@ -3779,7 +3781,6 @@ function followSharedStyle(shared) {
 // background, stays); capital B and W cover everything in the style's black and white. One at a time: another
 // key changes to it, and the same key again comes back. The mirrors blank with the main window (the room's screen
 // is often a mirror). Search still shows.
-let blankNow = ''; // 't', 'B' or 'W' while blanked
 function blankScreen(which) {
   setBlank(blankNow === which ? '' : which);
   openMirrors().forEach(win => { try { win.setBlank(blankNow); } catch (err) { /* closed */ } });
@@ -3793,6 +3794,30 @@ function updateBlank() {
   body.classList.toggle('words-off', blankNow === 't');
   body.classList.toggle('blanked', cover);
   if (cover) document.documentElement.style.setProperty('--blank-color', v['blank' + blankNow] || (blankNow === 'B' ? '#000000' : '#ffffff'));
+  updateSearchTheme();
+}
+// The search bar's colors (#169): over a cover it takes the cover's color, otherwise it follows the screen and
+// a dark background (body.dark, from the style or a drawing). The old t/f dark screen did this by changing the
+// screen color; this keeps search readable without a setting. A picture is not measured yet; when body.dark
+// learns about pictures, search follows it with no more work here.
+function updateSearchTheme() {
+  const body = document.body, v = styleNow.values, cover = blankNow === 'B' || blankNow === 'W';
+  let bg, dark;
+  if (cover) {
+    bg = v['blank' + blankNow] || (blankNow === 'B' ? '#000000' : '#ffffff');
+    dark = readableOn(bg) === '#ffffff';
+  } else {
+    dark = body.classList.contains('dark');
+    const screen = v.screenColor || '#ffffff';
+    // a dark screen keeps its color; a dark drawing with a light screen gets a neutral dark bar
+    bg = dark ? (readableOn(screen) === '#ffffff' ? screen : '#111111') : screen;
+  }
+  const fg = dark ? '#eeeeee' : '#111111', dim = dark ? '#bbbbbb' : '#555555', hit = dark ? '#ff9a9a' : 'crimson';
+  body.classList.toggle('search-dark', dark);
+  body.style.setProperty('--search-bg', bg);
+  body.style.setProperty('--search-fg', fg);
+  body.style.setProperty('--search-dim', dim);
+  body.style.setProperty('--search-hit', hit);
 }
 
 // ---- The church's fonts (#169, Evan's review): a church admin adds a font file (Menu, Style, Change the look,

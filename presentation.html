@@ -120,6 +120,12 @@
         width: 100%;
         z-index: 2;
       }
+      /* Search (#169): over a cover it takes the cover's color, otherwise the screen's/dark style's; the colors
+         come from presentation.js updateSearchTheme(). The progress bar keeps the screen's color. */
+      body.searching #statusbar {
+        background-color: var(--search-bg, var(--bg-color));
+        color: var(--search-fg, gray);
+      }
 
       #searchbox {
         border: solid 1px gray;
@@ -373,15 +379,22 @@
       #searchbox {
         display: none;
       }
+      /* the input's caret and selection follow the bar's light or dark colors */
+      body.search-dark #searchbox {
+        color-scheme: dark;
+      }
+      body:not(.search-dark) #searchbox {
+        color-scheme: light;
+      }
 
       #searchresults .count {
-        color: gray;
+        color: var(--search-dim, gray);
       }
       #searchresults .song {
         font-weight: bold;
       }
       #searchresults .match {
-        color: red;
+        color: var(--search-hit, red);
       }
 
       /*====================================*/
@@ -497,13 +510,13 @@
       }
       #searchbox,
       #searchbox input {
-        color: gray;
+        color: var(--search-fg, gray);
       }
       #searchbox input {
         background: transparent;
       }
       #searchbox input:focus {
-        outline-color: gray;
+        outline-color: var(--search-fg, gray);
       }
       /* A button the way the app draws one (style.css .btn): a rounded pill with a soft shadow */
       #help .btn, #report .btn, #suggestBox .btn, #sugCard .btn {

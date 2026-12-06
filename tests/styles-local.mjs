@@ -168,6 +168,12 @@ try {
       label: cs(chunk, '::before').color, labelShown: cs(chunk, '::before').display, verseLabel: q('span[data-verse]') ? cs(q('span[data-verse]')).color : '',
       chordPx: parseFloat(cs(chord).fontSize), linePx: parseFloat(cs(line).fontSize), authorPx: author ? parseFloat(cs(author).fontSize) : 0,
       contentPx: parseFloat(cs(content).fontSize) }; })()`);
+  // search opens, is measured, and closes again (colors included)
+  const searchNow = () => d.ev(`(() => { ${P}.beginSearch();
+    const b = ${D}.getElementById('searchbox'), s = ${D}.getElementById('statusbar'), i = b.querySelector('input');
+    const out = { shown: ${P}.getComputedStyle(b).display, height: Math.round(s.getBoundingClientRect().height),
+      bg: ${P}.getComputedStyle(s).backgroundColor, fg: ${P}.getComputedStyle(i).color };
+    ${P}.endSearch(); return out; })()`);
   let L = await look();
   ok(!/calm-words|labels-corner|labels-none|words-center|words-middle|info-corner/.test(L.body), 'Plain: the words fill the screen, labels above', L.body);
   ok(L.chord !== L.words && L.chord !== L.screen, 'chords are a gray, apart from the words (#103)', L);
@@ -206,6 +212,8 @@ try {
   const title = await d.ev(`(() => { const t = ${D}.querySelector('#cur_slide .content > stitle'), r = t.getBoundingClientRect(), w = ${D}.querySelector('#cur_slide line').getBoundingClientRect();
     return { cls: /title-corner/.test(${D}.body.className), top: Math.round(r.top), left: Math.round(r.left), aboveWords: r.bottom < w.top - 40, weight: ${P}.getComputedStyle(t).fontWeight }; })()`);
   ok(title.cls && title.top < 40 && title.left < 40 && title.aboveWords && title.weight === '400', 'centered, the title is small in the top left corner', title);
+  const darkSearch = await searchNow();
+  ok(darkSearch.bg === 'rgb(0, 0, 0)' && darkSearch.fg === 'rgb(238, 238, 238)', 'search follows a dark screen too', darkSearch);
   await d.shot('3-calm');
   await d.ev(`${P}.backToChurchStyle(), ${P}.setTweak('chordSize', 80), ${P}.setTweak('labelPlace', 'none'), 'ok'`);
   await sleep(200);
@@ -218,11 +226,6 @@ try {
     slides: ${P}.getComputedStyle(${D}.getElementById('slides')).visibility,
     bar: ${P}.getComputedStyle(${D}.getElementById('progress')).display,
     status: Math.round(${D}.getElementById('statusbar').getBoundingClientRect().height) })`);
-  // search stays usable over any blank: open it, look, and close it again
-  const searchNow = () => d.ev(`(() => { ${P}.beginSearch();
-    const b = ${D}.getElementById('searchbox'), s = ${D}.getElementById('statusbar');
-    const out = { shown: ${P}.getComputedStyle(b).display, height: Math.round(s.getBoundingClientRect().height) };
-    ${P}.endSearch(); return out; })()`);
   await d.ev(`${P}.focus(), 'ok'`);
   await d.key('B');
   let blank = await blankNow();
@@ -230,12 +233,14 @@ try {
   ok(blank.bar === 'none' && blank.status === 0, 'and the bar along the bottom goes too (no white strip)', blank);
   let search = await searchNow();
   ok(search.shown === 'block' && search.height > 0, 'search still opens over a black cover (B)', search);
+  ok(search.bg === 'rgb(0, 0, 0)' && search.fg === 'rgb(238, 238, 238)', 'and takes the cover color, with light text', search);
   await d.shot('4-blank-B');
   await d.key('t');
   blank = await blankNow();
   ok(!/blanked/.test(blank.body) && /words-off/.test(blank.body) && blank.slides === 'hidden', 'from B, t changes to words off: one blank at a time', blank);
   search = await searchNow();
   ok(search.shown === 'block' && search.height > 0, 'search still opens with the words off (t)', search);
+  ok(search.bg === 'rgb(255, 255, 255)' && search.fg === 'rgb(17, 17, 17)', 'a light screen keeps search light', search);
   await d.key('t');
   blank = await blankNow();
   ok(!/blanked|words-off/.test(blank.body) && blank.slides === 'visible', 't again brings the words back', blank);
@@ -244,8 +249,11 @@ try {
   ok(/blanked/.test(blank.body) && blank.bg === 'rgb(255, 255, 255)', 'W covers the screen white', blank);
   search = await searchNow();
   ok(search.shown === 'block' && search.height > 0, 'search still opens over a white cover (W)', search);
+  ok(search.bg === 'rgb(255, 255, 255)' && search.fg === 'rgb(17, 17, 17)', 'and a white cover gets dark text', search);
   await d.ev(`${P}.setTweak('blankW', '#123456'), 'ok'`);
   ok((await d.ev(`${P}.getComputedStyle(${D}.body).backgroundColor`)) === 'rgb(18, 52, 86)', "W uses the style's color for it");
+  const customSearch = await searchNow();
+  ok(customSearch.bg === 'rgb(18, 52, 86)' && customSearch.fg === 'rgb(238, 238, 238)', "search follows a custom cover color", customSearch);
   await d.key('W');
   await d.key('f');
   blank = await blankNow();
