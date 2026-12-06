@@ -248,9 +248,10 @@ try {
   ok((await d.ev(`${P}.getComputedStyle(${D}.body).backgroundColor`)) === 'rgb(18, 52, 86)', "W uses the style's color for it");
   await d.key('W');
   await d.key('f');
-  ok(/blanked/.test((await blankNow()).body), 'f still covers it white, for now');
+  blank = await blankNow();
+  ok(/words-off/.test(blank.body) && !/blanked/.test(blank.body), 'f takes the words off, like t');
   await d.key('f');
-  ok(!/blanked/.test((await blankNow()).body), 'and f again brings it back');
+  ok(!/blanked|words-off/.test((await blankNow()).body), 'and f again brings them back');
 
   // ---------- a mirror: the main window's style, its screen and words, and the blanks ----------
   await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('screenColor', '#000000'), ${P}.openWindow(), 'ok'`);

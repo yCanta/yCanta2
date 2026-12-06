@@ -79,8 +79,8 @@ presentation_key_map = {
       
   't'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('t');},
                   "Take the words off the screen and the mirrors (the screen or its background stays); again to bring them back" ],
-  'f'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('W');},
-                  "The same as W, for a while (it was White text before #169)" ],
+  'f'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('t');},
+                  "The same as t, for a while: take the words off (it was White text before #169)" ],
 
   'Enter'     : [ function() {if(isSearching()) searchResult(1); else if((isFollower() || sharing) && !amDriving()) goLive();},
                   "When in search mode show the first search result; following along, go back to live" ],
@@ -1716,7 +1716,7 @@ function toggleHelp() {
       [['w'], 'Whole song, or one part'],
       [['g'], 'Grid, or one part'],
       [['C'], 'Chords on or off (capital C)'],
-      ...(follower ? [] : [[['t'], 'Words off the screen and the mirrors; the screen or its background stays. Again to bring them back'],
+      ...(follower ? [] : [[['t', 'f'], 'Words off the screen and the mirrors; the screen or its background stays. Again to bring them back'],
         [['B', 'W'], 'Cover the screen and the mirrors in black or white (capital B, W); again to come back']]),
       ...(follower ? [] : [[['j'], 'While sharing: the QR code on the screens'], [['l'], 'Presentation Stats']]),
       [['h', '?'], 'This panel'],

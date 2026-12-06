@@ -60,7 +60,7 @@ Amazing grace, how sweet the sound</pre>
       info. Changes stay on your device, with a button to go back to the church's style. Church admins can save a look
       for the whole church, add pictures and fonts every device can use, and pick the church's style in Settings,
       Admin, Presentation styles.</p>
-      <p><b>t</b> takes the words off the screen and the mirrors; the background stays. <b>B</b> and <b>W</b> (capital)
+      <p><b>t</b> (or <b>f</b>) takes the words off the screen and the mirrors; the background stays. <b>B</b> and <b>W</b> (capital)
       cover everything in black or white. Press the same key again to come back.</p>`],
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
@@ -82,7 +82,7 @@ Amazing grace, how sweet the sound</pre>
     ['Presenting', `<p><kbd>Space</kbd> the part people sing next; when the song is finished, start it again · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
       <kbd>PgDn</kbd> <kbd>PgUp</kbd> next or previous song · <kbd>1</kbd>–<kbd>9</kbd> that verse · <kbd>c</kbd> the
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
-      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> words off ·
+      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> or <kbd>f</kbd> words off ·
       <kbd>B</kbd> <kbd>W</kbd> cover the screen in black or white · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
     ['On a phone', `<p>Swipe sideways on a song for the next or previous one. Pull a column down to close it. Swipe in from
       the left edge to see the column behind. Swipe a side panel ("Add songs", Categories, Preview) to open or close it, or
