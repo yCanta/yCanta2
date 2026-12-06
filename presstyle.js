@@ -17,11 +17,12 @@
 // - A style can also carry custom CSS, for anything the settings don't cover. It may hide anything, the Menu
 //   button too (the h key still opens the Menu). It can't load files from other sites.
 
-const STYLE_VERSION = 2; // 2: Layout and Line up became Size, Across, and Up and down (Evan's review of #169)
+const STYLE_VERSION = 2; // 2: Layout and Line up became Size, Across, and Up and down; Dark screen became derived (Evan's review of #169)
 
-// Kinds: 'color' ('' is the usual color; autoLabel names it), 'number' (min, max, step, unit), 'choice' (choices:
-// [value, label]), 'toggle'. css(value, all the values): the value as the variable gets it ('' or undefined leaves
-// the variable unset, so the page's own fallback applies). when: the settings it only matters with. Settings with no css are read by presentation.js.
+// Kinds: 'color' ('' leaves the page's own, or for the words the readable black or white; autoLabel names that),
+// 'number' (min, max, step, unit), 'choice' (choices: [value, label]), 'toggle'. css(value, all the values): the
+// value as the variable gets it ('' or undefined leaves the variable unset, so the page's own fallback applies).
+// when: the settings it only matters with. Settings with no css are read by presentation.js.
 const STYLE_SETTINGS = [
   // ---- Words
   { key: 'size', group: 'Words', label: 'Size', kind: 'choice', default: 'fill',
@@ -29,12 +30,10 @@ const STYLE_SETTINGS = [
     help: 'Fill the screen makes the words as big as fits. A set size keeps them smaller, so a background shows around them.' },
   { key: 'across', group: 'Words', label: 'Across', kind: 'choice', default: 'left', choices: [['left', 'Left'], ['center', 'Center']] },
   { key: 'upDown', group: 'Words', label: 'Up and down', kind: 'choice', default: 'top', choices: [['top', 'Top'], ['middle', 'Middle']] },
-  { key: 'dark', group: 'Words', label: 'Dark screen', kind: 'toggle', default: false,
-    help: 'White words on a black screen, unless you pick colors below.' },
   { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color', autoLabel: 'Usual',
-    css: (v, s) => v || (s.dark ? '#ffffff' : ''), help: 'Usual: black, or white on a dark screen.' },
-  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color', autoLabel: 'Usual',
-    css: (v, s) => v || (s.dark ? '#000000' : ''), help: 'Usual: white, or black on a dark screen.' },
+    css: v => v, help: 'Usual: black or white, whichever reads on the screen.' },
+  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color',
+    css: v => v, help: 'The screen behind the words. Usual words read against it.' },
   { key: 'wordFont', group: 'Words', label: 'Font', kind: 'choice', default: '', var: '--word-font', choices: 'fonts',
     css: v => FONT_STACKS[v] || (/^font-/.test(v) ? '"' + v + '", ' + FONT_STACKS.sans : ''),
     help: "Church admins can add a font file; it goes in the church's fonts, for every screen." },
@@ -156,9 +155,45 @@ function cleanValues(values) {
   return out;
 }
 
+// The color a "usual" setting shows as, worked out from the one beside it. Black or white, whichever reads
+// better on the background (WCAG contrast: the same rule as a web page's text). #abc, #abcd, #aabbcc and
+// #aabbccdd are all understood; alpha is ignored, as a screen and words color is opaque anyway.
+function luminance(color) {
+  const hex = String(color || '').replace('#', '');
+  if (!/^[0-9a-f]{3}$|^[0-9a-f]{4}$|^[0-9a-f]{6}$|^[0-9a-f]{8}$/i.test(hex)) return 1; // an unreadable color is treated as white
+  const full = hex.length <= 4 ? hex.slice(0, 3).split('').map(c => c + c).join('') : hex.slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16) / 255)
+    .map(c => c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4));
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+function contrastRatio(a, b) {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + .05) / (dark + .05);
+}
+function readableOn(background) {
+  return contrastRatio(background || '#ffffff', '#000000') >= contrastRatio(background || '#ffffff', '#ffffff')
+    ? '#000000' : '#ffffff';
+}
+// A style's screen and words colors, with "Usual" words filled in to read on the screen. A built-in drawing is
+// dark, so its usual words are white. Explicit colors always win, even a pair that is hard to read (the editor
+// warns about that). lightWords and dark screen are what the veil, chords and corner buttons follow.
+function styleColors(values, art) {
+  const screen = (values && values.screenColor) || '#ffffff';
+  const words = (values && values.wordColor) || (art ? '#ffffff' : readableOn(screen));
+  return { screen, words, dark: !!art || readableOn(screen) === '#ffffff', lightWords: readableOn(words) === '#000000' };
+}
+
 // Settings saved before version 2 (Layout and Line up, and "automatic" places), as version 2's
 function upgradeValues(values, from) {
   const v = values && typeof values === 'object' ? { ...values } : {};
+  // Dark screen was a setting until the colors worked it out themselves: keep its look as the colors it stood for
+  if ('dark' in v) {
+    if (v.dark) {
+      if (!v.wordColor) v.wordColor = '#ffffff';
+      if (!v.screenColor) v.screenColor = '#000000';
+    }
+    delete v.dark;
+  }
   if (from < 2) {
     // Calm's layout: picked, or 'automatic' with a background on (what a background did then)
     const calm = v.layout === 'calm' || ((v.layout === undefined || v.layout === 'auto') && !!v.background);
@@ -249,17 +284,17 @@ const STYLE_PARTS = [
   ['#backdrop, #bdFront', 'The background, and the picture over the words'],
   ['#progress', 'The thin bar along the bottom'],
   ['#menuButton, #searchButton, #leaveButton', 'The buttons in the corners (hide them, and h still opens the Menu)'],
-  ['body.calm-words', 'Words at a set size. Also body.words-center, body.words-middle, body.info-corner, body.dark, body.wholesong (Whole song)'],
+  ['body.calm-words', 'Words at a set size. Also body.words-center, body.words-middle, body.info-corner, body.dark (a dark screen), body.light-words, body.has-art, body.wholesong (Whole song)'],
 ];
 function stylePartsHtml(escape) {
   const vars = STYLE_SETTINGS.filter(s => s.var).map(s => '<tr><td><code>' + s.var + '</code></td><td>' + escape(s.group + ': ' + s.label) + '</td></tr>').join('');
   const parts = STYLE_PARTS.map(([sel, what]) => '<tr><td><code>' + escape(sel) + '</code></td><td>' + escape(what) + '</td></tr>').join('');
   return '<table class="style-parts"><tr><th colspan="2">Variables (the easy way in)</th></tr>' + vars
     + '<tr><th colspan="2">Parts</th></tr>' + parts + '</table>'
-    + '<p class="help-note">For anything else, right-click the screen and choose Inspect to see its parts.</p>';
+    + '<p class="help-note">For anything else, right-click the screen and choose Inspect to see its parts. A color the style picks is set on the page, so add <code>!important</code> to override it from here.</p>';
 }
 
 if (typeof module !== 'undefined') { // the tests (tests/styles.mjs)
   module.exports = { upgradeValues, STYLE_VERSION, STYLE_SETTINGS, BUILT_IN_STYLES, CALM_LAYOUT, FONTS, FONT_STACKS, cleanValue, cleanValues, upgradeStyle,
-    resolveStyle, styleVariables, cleanCss, styleFile, readStyleFile, STYLE_PARTS };
+    luminance, contrastRatio, readableOn, styleColors, resolveStyle, styleVariables, cleanCss, styleFile, readStyleFile, STYLE_PARTS };
 }

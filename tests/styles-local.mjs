@@ -1,7 +1,8 @@
 // Presentation styles (#169, and the rest of #103), against the LOCAL test server only. alice (a church admin)
 // presents a CCLI song and checks: the Plain look (gray labels and chords, song info sized with the words), this
-// device's changes, Dark screen, Calm's layout, hidden labels, the blanks (t, B, W), the Menu's Style section,
-// a church font, saving a style for the church and making it the church's, and custom CSS. Any
+// device's changes, the words' color following a black or light screen, Calm's layout, hidden labels, the blanks
+// (t, B, W), the Menu's Style section, a church font, saving a style for the church and making it the church's, and
+// custom CSS. Any
 // page error fails the test. It removes the styles it saved.
 //
 // Needs: the local CouchDB set up by database/seed-local-church.mjs, and Chrome, Brave or Edge (or set BROWSER).
@@ -173,12 +174,18 @@ try {
   ok(L.verseLabel !== L.words && L.verseLabel !== L.screen, 'the verse label is a gray too (#103)', L);
   ok(Math.abs(L.authorPx - Math.max(16, L.contentPx * .3)) < 1.5, 'the author is a share of the words\' size (#103)', L);
   await d.shot('1-plain');
-  await d.ev(`${P}.setTweak('dark', true), 'ok'`); // white words on black, the way Canaan presents
+  await d.ev(`${P}.setTweak('screenColor', '#000000'), 'ok'`); // a black screen: usual words turn white
   await sleep(600); // (the slide's colors ease over a quarter second)
   L = await look();
-  ok(L.words === 'rgb(255, 255, 255)' && L.screen === 'rgb(0, 0, 0)' && /\bdark\b/.test(L.body), 'Dark screen: white words on black', L);
+  ok(L.words === 'rgb(255, 255, 255)' && L.screen === 'rgb(0, 0, 0)' && /\bdark\b/.test(L.body), 'black screen: usual words turn white', L);
+  ok(/\blight-words\b/.test(L.body), 'light words get a dark veil', L);
   ok(L.chord !== L.words && L.chord !== L.screen, 'on a dark screen, the chords are a gray on black', L);
   await d.shot('2-plain-dark');
+  await d.ev(`${P}.setTweak('screenColor', '#ff00ff'), 'ok'`);
+  await sleep(600);
+  L = await look();
+  ok(L.words === 'rgb(0, 0, 0)' && !/\bdark\b/.test(L.body) && !/\blight-words\b/.test(L.body), 'light magenta screen: usual words turn black', L);
+  await d.ev(`${P}.setTweak('screenColor', ''), 'ok'`);
 
   // ---------- this device's changes ----------
   await d.ev(`${P}.setTweak('chordSize', 80), 'ok'`);
@@ -187,7 +194,7 @@ try {
   ok(await d.ev(`JSON.parse(${P}.localStorage.getItem(${P}.stylePrefsKey())).tweaks.chordSize === 80`), 'the change is kept on this device');
   await d.ev(`${P}.setTweak('chordColor', '#ff0000'), 'ok'`);
   ok((await look()).chord === 'rgb(255, 0, 0)', 'a chord color of its own');
-  await d.ev(`${P}.setTweak('chordColor', ''), ${P}.pickStyle('calm'), ${P}.setTweak('dark', true), ${P}.setTweak('chordSize', 80), 'ok'`);
+  await d.ev(`${P}.setTweak('chordColor', ''), ${P}.pickStyle('calm'), ${P}.setTweak('screenColor', '#000000'), ${P}.setTweak('chordSize', 80), 'ok'`);
   await sleep(300);
   L = await look();
   ok(['calm-words', 'words-center', 'words-middle', 'labels-corner', 'title-corner', 'info-corner'].every(c => new RegExp('\\b' + c + '\\b').test(L.body)),
@@ -232,13 +239,14 @@ try {
   await d.key('f');
   ok(!/blanked/.test((await blankNow()).body), 'and f again brings it back');
 
-  // ---------- a mirror: the main window's style, dark or light, and the blanks ----------
-  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('dark', true), ${P}.openWindow(), 'ok'`);
+  // ---------- a mirror: the main window's style, its screen and words, and the blanks ----------
+  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('screenColor', '#000000'), ${P}.openWindow(), 'ok'`);
   await sleep(1200);
   const M = `${P}.eval('secondary_windows')[0]`;
   const mirror = await d.ev(`(() => { const w = ${M}; return w ? { calm: w.document.body.classList.contains('calm-words'),
-    screen: w.getComputedStyle(w.document.body).backgroundColor, ownDark: !!w.document.querySelector('[onchange*="white"]') } : null; })()`);
-  ok(mirror && mirror.calm && mirror.screen === 'rgb(0, 0, 0)', "a mirror shows the main window's style, its dark screen too", mirror);
+    screen: w.getComputedStyle(w.document.body).backgroundColor, words: w.getComputedStyle(w.document.querySelector('#cur_slide line')).color } : null; })()`);
+  ok(mirror && mirror.calm && mirror.screen === 'rgb(0, 0, 0)' && mirror.words === 'rgb(255, 255, 255)',
+    "a mirror shows the main window's style, its black screen and white words too", mirror);
   await d.key('t');
   ok(await d.ev(`${M}.document.body.classList.contains('words-off')`), 't takes the words off the mirror too');
   await d.key('t');
@@ -289,13 +297,18 @@ try {
   ok(order === 'This screen|Style|Screens & Sharing', 'the Menu: This screen, Style, Screens & Sharing', order);
   const bgPlace = await d.ev(`({ inStyle: !!${D}.querySelector('#styleSection .bg-row') && !!${D}.querySelector('#styleSection #helpBackgrounds'),
     dark: !!${D}.querySelector('#help section:first-of-type #darkScreen'), oldSwitches: !!${D}.getElementById('fgText') || !!${D}.getElementById('bgColor') })`);
-  ok(bgPlace.inStyle && bgPlace.dark && !bgPlace.oldSwitches, 'the background is under Style; This screen has Dark screen, not White text or Black background', bgPlace);
+  ok(bgPlace.inStyle && !bgPlace.dark && !bgPlace.oldSwitches, 'the background is under Style; no Dark screen switch, nor White text or Black background', bgPlace);
+  // both colors picked and hard to tell apart: the Style editor says so
+  await d.ev(`${P}.setTweak('wordColor', '#ffffff', false), ${P}.setTweak('screenColor', '#ffffff', false), 'ok'`);
+  const warn = await d.ev(`(() => { const p = ${D}.getElementById('contrastWarn'); return p ? { hidden: p.hidden, text: p.textContent } : null; })()`);
+  ok(warn && !warn.hidden && /hard to read/.test(warn.text), 'white words on a white screen are called hard to read', warn);
+  await d.ev(`${P}.setTweak('wordColor', '', false), ${P}.setTweak('screenColor', '', false), 'ok'`);
   const menu = await d.ev(`(() => { const box = ${D}.getElementById('styleSection'); return { text: box.textContent,
     rows: box.querySelectorAll('#styleControls .style-row').length, changed: box.querySelectorAll('.style-row-changed').length,
     picks: [...box.querySelectorAll('#stylePick option')].map(o => o.textContent) }; })()`);
   ok(/Changed on this device/.test(menu.text) && /Back to the church style/.test(menu.text), 'the Menu says what this device changed, with a way back', menu.text.slice(0, 200));
   ok(menu.rows > 12 && menu.changed >= 2, 'the settings are there, the changed ones marked', menu);
-  ok(!/Automatic/.test(menu.text) && /Matches the words/.test(menu.text) && /Browser default/.test(menu.text) && /Add a font/.test(menu.text)
+  ok(!/Automatic|Dark screen/.test(menu.text) && /Matches the words/.test(menu.text) && /Browser default/.test(menu.text) && /Add a font/.test(menu.text)
     && /Up and down/.test(menu.text) && /Across/.test(menu.text), 'plain names: Matches the words, Browser default, Size, Across, Up and down', menu.text.slice(0, 300));
   ok(menu.picks.some(p => /^Plain/.test(p)) && menu.picks.some(p => /^Calm/.test(p)), 'the built-in styles can be picked', menu.picks);
   ok(!/Save for the church/.test(menu.text) && /Save as a new style/.test(menu.text) && /Custom CSS/.test(menu.text),

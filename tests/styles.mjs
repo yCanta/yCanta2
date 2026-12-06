@@ -60,11 +60,23 @@ const vars = S.styleVariables(S.resolveStyle('plain', { chordSize: 85, wordFont:
 ok(vars['--chord-size'] === '0.85', 'chord size as a share of the words', vars['--chord-size']);
 ok(/system-ui/.test(vars['--word-font']), 'a font choice gives its font list');
 ok(vars['--key-display'] === 'none', 'Key off hides the key');
-ok(vars['--chord-color'] === '' && vars['--title-size'] === '' && vars['--font-color'] === '', 'usual settings leave their variable unset (the page picks)');
-const dark = S.styleVariables(S.resolveStyle('plain', { dark: true }).values);
-ok(dark['--font-color'] === '#ffffff' && dark['--bg-color'] === '#000000', 'Dark screen: white words on black');
-const darkOwn = S.styleVariables(S.resolveStyle('plain', { dark: true, wordColor: '#ffee00' }).values);
-ok(darkOwn['--font-color'] === '#ffee00' && darkOwn['--bg-color'] === '#000000', 'Dark screen keeps a color someone picked');
+ok(vars['--chord-color'] === '' && vars['--title-size'] === '' && vars['--font-color'] === '' && vars['--bg-color'] === '', 'usual settings leave their variable unset (the page picks)');
+ok(S.readableOn('#000000') === '#ffffff' && S.readableOn('#ffffff') === '#000000' && S.readableOn('#ff00ff') === '#000000',
+  'Usual words: white on black, black on white, black on light magenta');
+ok(S.contrastRatio('#000000', '#ffffff') > 20 && S.contrastRatio('#ff00ff', '#ffffff') < 4.5,
+  'contrast measures how readable two colors are together');
+const onBlack = S.styleColors({ screenColor: '#000000' }, false), onMagenta = S.styleColors({ screenColor: '#ff00ff' }, false);
+ok(onBlack.words === '#ffffff' && onBlack.dark && onBlack.lightWords, 'black screen: usual words are white', onBlack);
+ok(onMagenta.words === '#000000' && !onMagenta.dark && !onMagenta.lightWords, 'light magenta screen: usual words are black', onMagenta);
+ok(S.styleColors({ wordColor: '#ffffff', screenColor: '#ffffff' }, false).words === '#ffffff',
+  'a color someone picked wins over what would read better');
+ok(S.styleColors({}, true).words === '#ffffff' && S.styleColors({}, true).dark,
+  'a built-in drawing is dark, so its usual words are white');
+ok(!S.STYLE_SETTINGS.some(s => s.key === 'dark') && !S.STYLE_SETTINGS.find(s => s.key === 'screenColor').autoLabel,
+  'no Dark screen setting, and the screen is a color with no "Usual"');
+const darkV2 = S.upgradeStyle({ _id: 'style-dark', v: 2, basedOn: 'plain', values: { dark: true } });
+ok(darkV2.values.screenColor === '#000000' && darkV2.values.wordColor === '#ffffff' && !('dark' in darkV2.values),
+  'a version 2 Dark screen style keeps its look as colors', darkV2.values);
 ok(/^"font-abc12", /.test(S.styleVariables(S.resolveStyle('plain', { wordFont: 'font-abc12' }).values)['--word-font']),
   "a church font, with a usual font after it");
 

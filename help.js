@@ -55,10 +55,11 @@ Amazing grace, how sweet the sound</pre>
     ['Views', `<p><b>w</b> shows the whole song, and <b>g</b> a grid of every song's parts (click a part to show it). The
       thin bar at the bottom is the song, one piece per part; the bright piece is on screen.</p>`],
     ['Styles', `<p>Under Style in Help & Settings, pick how the words look: Plain fills the screen, Calm keeps the words a
-      set size in the middle. The background is part of the style. "Change the look" sets a dark screen, the words' size
-      and place, colors, the font, chords, labels and the song info. Changes stay on your device, with a button to go back
-      to the church's style. Church admins can save a look for the whole church, add pictures and fonts every device can
-      use, and pick the church's style in Settings, Admin, Presentation styles.</p>
+      set size in the middle. The background is part of the style. "Change the look" sets the screen's color and the
+      words' (Usual: black or white, whichever reads), the words' size and place, the font, chords, labels and the song
+      info. Changes stay on your device, with a button to go back to the church's style. Church admins can save a look
+      for the whole church, add pictures and fonts every device can use, and pick the church's style in Settings,
+      Admin, Presentation styles.</p>
       <p><b>t</b> takes the words off the screen and the mirrors; the background stays. <b>B</b> and <b>W</b> (capital)
       cover everything in black or white. Press the same key again to come back.</p>`],
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in

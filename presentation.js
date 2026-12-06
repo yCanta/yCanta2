@@ -1636,10 +1636,9 @@ function toggleHelp() {
       + (mirror ? '' : choice('grid', 'Grid', 'The whole book, the song on screen open. Click a part to show it. (g)')) + '</div>';
     // said out loud, not only in the choices' hover tips (a touch screen never shows those)
     if (main) content += '<p class="help-note">Whole song and Grid are for your own screen: the mirror and the other screens keep showing one part at a time. The part on screen is outlined; the arrow marks where Space goes next.</p>';
-    // Dark screen is part of the style (#169), so the mirrors and the phones following show it too; a mirror's
-    // own panel has only what's its own (chords, the arrow)
+    // Dark screen is part of the style (#169), worked out from the screen and words colors, so the mirrors and
+    // the phones following show it too; a mirror's own panel has only what's its own (chords, the arrow)
     content += '<div class="switches">'
-      + (mirror ? '' : switchHtml('darkScreen', 'Dark screen', !!styleNow.values.dark, 'setTweak(\'dark\', this.checked)', 'White words on a black screen (part of the style)'))
       + switchHtml('chngChords', 'Chords', !on('nochords'), 'toggleChords(true)', 'C (capital)')
       + switchHtml('chngMarker', 'Next-part arrow', !on('nomarker'), 'toggleMarker()', 'A small arrow on the part Space goes to')
       + '</div>';
@@ -3653,8 +3652,6 @@ function applyStyle() {
     document.querySelectorAll('input[name="motion"]').forEach(box => { box.checked = Number(box.value) === motionLevel; });
     openMirrors().forEach(win => { try { win.mirrorMotion = motionLevel; } catch (err) { /* closed */ } });
   }
-  const darkBox = document.getElementById('darkScreen'); // This screen's switch
-  if (darkBox) darkBox.checked = !!style.values.dark;
   openMirrors().forEach(win => { try { win.showStyle(styleNow); win.styleShown = styleNow; } catch (err) { /* closed */ } });
   if (sharing) publishLive();
 }
@@ -3679,7 +3676,9 @@ function showStyle(style) {
   ensureFont(style.values.wordFont);
 }
 // The classes that come from the style: the words' size and where they sit, the labels, the title and the song
-// info where, and a dark screen. True when the words need sizing again.
+// info where, and a dark screen. The words' "Usual" color is worked out here from the screen (black or white,
+// whichever reads), so changing the screen changes it, and a built-in drawing counts as a dark background.
+// True when the words need sizing again.
 function styleClasses() {
   const body = document.body, v = styleNow.values, before = body.className;
   body.classList.toggle('calm-words', v.size === 'set');
@@ -3690,7 +3689,15 @@ function styleClasses() {
   body.classList.toggle('title-corner', v.titlePlace === 'corner');
   body.classList.toggle('title-none', v.titlePlace === 'none');
   body.classList.toggle('info-corner', v.infoPlace === 'corner');
-  body.classList.toggle('dark', !!v.dark);
+  // the screen's color (white unless the style picks one), and the words it needs. When the words are Usual and
+  // would be black, the page's own color is already black: leave the variable alone, so custom CSS can set one.
+  const look = styleColors(v, !!artShown);
+  if (!v.wordColor) {
+    if (look.words === '#000000') document.documentElement.style.removeProperty('--font-color');
+    else document.documentElement.style.setProperty('--font-color', look.words);
+  }
+  body.classList.toggle('dark', look.dark); // buttons, hint
+  body.classList.toggle('light-words', look.lightWords); // the veil and the chords
   return body.className !== before;
 }
 // This device's change to one setting: kept only while it differs from the style picked
@@ -3704,6 +3711,7 @@ function setTweak(key, value, redraw = true) {
   putTweak(key, value);
   saveStylePrefs();
   applyStyle();
+  updateContrastWarn(); // while a color is being dragged, before the controls are made again
   if (redraw) renderStyleControls(); // some settings show only with others
   renderStyleStatus();
 }
@@ -3975,15 +3983,27 @@ function renderStyleControls() {
     } else if (s.kind === 'toggle') {
       control = switchHtml(id, '', !!value, 'setTweak(\'' + s.key + '\', this.checked)');
     } else if (s.kind === 'color') {
-      const auto = s.default === '' ? '<label class="style-auto"><input type="checkbox"' + (value === '' ? ' checked' : '')
-        + ' onchange="setTweak(\'' + s.key + '\', this.checked ? \'\' : this.parentElement.previousElementSibling.value)"> ' + escapeText(s.autoLabel || 'Usual') + '</label>' : '';
-      control = '<input type="color" id="' + id + '" value="' + escapeText(value || autoColor(s.key)) + '"' + (value === '' && s.default === '' ? ' disabled' : '')
+      const auto = s.autoLabel ? '<label class="style-auto"><input type="checkbox"' + (value === '' ? ' checked' : '')
+        + ' onchange="setTweak(\'' + s.key + '\', this.checked ? \'\' : this.parentElement.previousElementSibling.value)"> ' + escapeText(s.autoLabel) + '</label>' : '';
+      control = '<input type="color" id="' + id + '" value="' + escapeText(value || autoColor(s.key)) + '"' + (value === '' && s.autoLabel ? ' disabled' : '')
         + ' oninput="setTweak(\'' + s.key + '\', this.value, false)">' + auto;
     }
     html += '<div class="picture-row style-row' + (changed ? ' style-row-changed' : '') + '"><label for="' + id + '">' + escapeText(s.label) + '</label>'
       + '<span class="picture-pick">' + control + '</span>' + (s.help ? '<span class="help-note">' + escapeText(s.help) + '</span>' : '') + '</div>';
+    if (s.key === 'screenColor') html += '<p id="contrastWarn" class="help-note problem" hidden></p>';
   }
   box.innerHTML = html;
+  updateContrastWarn();
+}
+// A warning when someone picks the words' color and it doesn't read on the screen (4.5:1 is the usual "easy to
+// read" mark). A background picture covers the screen color, so it doesn't count.
+function updateContrastWarn() {
+  const p = document.getElementById('contrastWarn');
+  if (!p) return;
+  const v = styleNow.values, screen = v.screenColor || '#ffffff', both = v.wordColor && !v.background;
+  const ratio = both ? contrastRatio(v.wordColor, screen) : 0;
+  p.hidden = !both || ratio >= 4.5;
+  p.textContent = p.hidden ? '' : 'These colors are hard to read together (contrast ' + ratio.toFixed(1) + ':1).';
 }
 // The color an automatic color setting shows as now, for its color box
 function autoColor(key) {

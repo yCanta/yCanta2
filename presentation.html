@@ -1557,7 +1557,8 @@
         will-change: transform;
       }
       /* A built-in line drawing (#133): a soft color field, and lines that draw themselves in as the song goes
-         on, with a glow and echo lines that dance a little. Its words are always light. */
+         on, with a glow and echo lines that dance a little. Its field is dark, so Usual words are light on it;
+         a color the style picks wins. */
       #bdArt {
         position: absolute;
         top: 0;
@@ -1569,16 +1570,14 @@
       body.has-art #bdArt {
         display: block;
       }
-      body.has-art {
-        --font-color: white;
-        --veil-rgb: 0, 0, 0;
-      }
       /* Keeping the words easy to read over any background: a soft shadow on the letters, and a soft dark (or
-         light, for dark words) patch that follows the box the words take up */
+         light, for dark words) patch that follows the box the words take up. The words' color decides which
+         (presentation.js styleClasses): a dark veil behind light words, a light one behind dark words. A
+         built-in drawing is dark, so its usual words are light. */
       :root {
         --veil-rgb: 255, 255, 255; /* dark words: a light veil */
       }
-      body.dark {
+      body.light-words {
         --veil-rgb: 0, 0, 0;
       }
       body.has-backdrop #slides .content, body.has-front #slides .content {
@@ -1706,12 +1705,12 @@
         padding-top: 1em;
       }
       /* chords, when centered, a soft gold and lighter than the words, so a musician's eye can tell the chord
-         rows from the words at a glance (a darker gold for dark words, a light gold for white words). The
+         rows from the words at a glance (a darker gold for dark words, a light gold for light words). The
          style's own chord color wins (the c rule above). */
       body.calm-words:not(.wholesong):not(.gridview) #slides {
         --chord-auto: #8a5a00;
       }
-      body.calm-words.dark:not(.wholesong):not(.gridview) #slides, body.calm-words.has-art:not(.wholesong):not(.gridview) #slides {
+      body.calm-words.light-words:not(.wholesong):not(.gridview) #slides {
         --chord-auto: #fde68a;
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides c {
