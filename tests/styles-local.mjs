@@ -215,22 +215,35 @@ try {
 
   // ---------- the blanks: t words off, B and W covers, one at a time ----------
   const blankNow = () => d.ev(`({ body: ${D}.body.className, bg: ${P}.getComputedStyle(${D}.body).backgroundColor,
-    slides: ${P}.getComputedStyle(${D}.getElementById('slides')).visibility, bar: ${P}.getComputedStyle(${D}.getElementById('statusbar')).visibility })`);
+    slides: ${P}.getComputedStyle(${D}.getElementById('slides')).visibility,
+    bar: ${P}.getComputedStyle(${D}.getElementById('progress')).display,
+    status: Math.round(${D}.getElementById('statusbar').getBoundingClientRect().height) })`);
+  // search stays usable over any blank: open it, look, and close it again
+  const searchNow = () => d.ev(`(() => { ${P}.beginSearch();
+    const b = ${D}.getElementById('searchbox'), s = ${D}.getElementById('statusbar');
+    const out = { shown: ${P}.getComputedStyle(b).display, height: Math.round(s.getBoundingClientRect().height) };
+    ${P}.endSearch(); return out; })()`);
   await d.ev(`${P}.focus(), 'ok'`);
   await d.key('B');
   let blank = await blankNow();
   ok(/blanked/.test(blank.body) && blank.bg === 'rgb(0, 0, 0)' && blank.slides === 'hidden', 'B covers the screen black', blank);
-  ok(blank.bar === 'hidden', 'and the bar along the bottom goes too (no white strip)', blank);
+  ok(blank.bar === 'none' && blank.status === 0, 'and the bar along the bottom goes too (no white strip)', blank);
+  let search = await searchNow();
+  ok(search.shown === 'block' && search.height > 0, 'search still opens over a black cover (B)', search);
   await d.shot('4-blank-B');
   await d.key('t');
   blank = await blankNow();
   ok(!/blanked/.test(blank.body) && /words-off/.test(blank.body) && blank.slides === 'hidden', 'from B, t changes to words off: one blank at a time', blank);
+  search = await searchNow();
+  ok(search.shown === 'block' && search.height > 0, 'search still opens with the words off (t)', search);
   await d.key('t');
   blank = await blankNow();
   ok(!/blanked|words-off/.test(blank.body) && blank.slides === 'visible', 't again brings the words back', blank);
   await d.key('W');
   blank = await blankNow();
   ok(/blanked/.test(blank.body) && blank.bg === 'rgb(255, 255, 255)', 'W covers the screen white', blank);
+  search = await searchNow();
+  ok(search.shown === 'block' && search.height > 0, 'search still opens over a white cover (W)', search);
   await d.ev(`${P}.setTweak('blankW', '#123456'), 'ok'`);
   ok((await d.ev(`${P}.getComputedStyle(${D}.body).backgroundColor`)) === 'rgb(18, 52, 86)', "W uses the style's color for it");
   await d.key('W');
@@ -270,6 +283,12 @@ try {
     "a church admin's picture goes in the church's pictures and shows", pic);
   ok(await d.ev(`${D}.body.classList.contains('calm-words') && ${D}.body.classList.contains('words-middle')`),
     "a background on Plain moves the words to Calm's layout, so it shows");
+  await d.ev(`${P}.focus(), 'ok'`);
+  await d.key('t');
+  await sleep(1200);
+  const veil = await d.ev(`${P}.getComputedStyle(${D}.getElementById('bdVeil')).opacity`);
+  ok(Number(veil) < .2, 't takes the words and their veil off, leaving the picture', veil);
+  await d.key('t');
   await d.ev(`${P}.setBackground(''), ${P}.setTweak('backPicture', ''), 'ok'`);
   ok(await d.ev(`!${D}.body.classList.contains('calm-words') && !('size' in ${P}.eval('stylePrefs').tweaks)`), 'None puts the words back');
 

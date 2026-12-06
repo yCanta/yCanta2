@@ -1724,9 +1724,14 @@
       body.blanked {
         background-color: var(--blank-color) !important;
       }
-      body.blanked #slides, body.blanked #statusbar, body.blanked #joinCard, body.blanked #sugCard,
-      body.words-off #slides, body.words-off #statusbar, body.words-off #joinCard, body.words-off #sugCard {
+      body.blanked #slides, body.blanked #joinCard, body.blanked #sugCard,
+      body.words-off #slides, body.words-off #joinCard, body.words-off #sugCard {
         visibility: hidden !important;
+      }
+      /* The thin bar goes too (it was the white strip), but the status bar stays a container so search still
+         works while blanked: no progress bar, so it has no height until the search box opens. */
+      body.blanked #progress, body.words-off #progress {
+        display: none !important;
       }
       body.blanked #backdrop, body.blanked #bdFront {
         display: none !important;

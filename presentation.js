@@ -3465,7 +3465,12 @@ function artFrame(dt, place, dance, t) {
 // The words' box: the dark layer sits on it and the drawing fades under it. Measured a few times a second
 // (the words change size with each part) and eased, so nothing jumps when a part changes.
 function veilFrame(dt, now) {
-  if (!art.measured || now - art.measured > 250) { art.measured = now; art.target = wordsBox(); artSize(); }
+  if (!art.measured || now - art.measured > 250) {
+    art.measured = now;
+    // with the words off (t) or a cover (B/W) there is no words box: the veil fades and the drawing closes its hole
+    art.target = document.body.classList.contains('words-off') || document.body.classList.contains('blanked') ? null : wordsBox();
+    artSize();
+  }
   const target = art.target;
   const veil = document.getElementById('bdVeil');
   const k = 1 - Math.exp(-dt / .35);
