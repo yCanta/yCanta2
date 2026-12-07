@@ -4087,24 +4087,38 @@ function renderStyleBox() {
   renderStyleControls();
 }
 let styleLookOpen = false;
+const styleGroupsOpen = new Set(); // Change the look's groups open now (Words, Chords...), kept as it redraws
 function renderStyleStatus() {
   const box = document.getElementById('styleStatus');
   if (!box) return;
+  // church admins: the save sits here too, near the top, so it shows just when there's something to save
+  const picked = pickedStyle(), admin = !isFollower() && !savedStyle && isChurchAdmin() && !!appHost();
+  const save = !admin ? '' : typeof picked === 'string'
+    ? '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
+    : '<button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>';
   box.innerHTML = deviceChanged() || cssDraft !== null
     ? '<p class="help-note style-changed">' + (cssDraft !== null ? 'Custom CSS not saved yet. ' : '') + (deviceChanged() ? 'Changed on this device. ' : '')
-      + '<button type="button" class="btn" onclick="backToChurchStyle()">Back to ' + (isFollower() ? 'theirs' : 'the church style') + '</button></p>'
+      + save + '<button type="button" class="btn" onclick="backToChurchStyle()">Back to ' + (isFollower() ? 'theirs' : 'the church style') + '</button></p>'
     : '';
 }
 function renderStyleControls() {
   const box = document.getElementById('styleControls');
   if (!box) return;
   const v = styleNow.values, base = resolveStyle(pickedStyle(), {}).values;
+  const isChanged = s => s.key in stylePrefs.tweaks && v[s.key] !== base[s.key];
   let html = '', group = '';
   for (const s of STYLE_SETTINGS) {
     if (s.group === 'Background') continue; // its own rows, above
     if (s.when && !s.when(v)) continue;
-    if (s.group !== group) { group = s.group; html += '<h5>' + escapeText(group) + '</h5>'; }
-    const id = 'style-' + s.key, value = v[s.key], changed = s.key in stylePrefs.tweaks && value !== base[s.key];
+    // each group folds on its own, so the list stays short; "changed" on a group this device changed
+    if (s.group !== group) {
+      const changedHere = STYLE_SETTINGS.some(other => other.group === s.group && isChanged(other));
+      html += (group ? '</details>' : '') + '<details class="style-group" data-group="' + escapeText(s.group) + '"' + (styleGroupsOpen.has(s.group) ? ' open' : '')
+        + ' ontoggle="styleGroupsOpen[this.open ? \'add\' : \'delete\'](this.dataset.group)"><summary>' + escapeText(s.group)
+        + (changedHere ? ' <span class="style-group-changed">changed</span>' : '') + '</summary>';
+      group = s.group;
+    }
+    const id = 'style-' + s.key, value = v[s.key], changed = isChanged(s);
     let control = '';
     if (s.kind === 'choice') {
       // the fonts: every screen's, then the church's own (a church admin adds one here)
@@ -4130,7 +4144,7 @@ function renderStyleControls() {
       + '<span class="picture-pick">' + control + '</span>' + (s.help ? '<span class="help-note">' + escapeText(s.help) + '</span>' : '') + '</div>';
     if (s.key === 'screenColor') html += '<p id="contrastWarn" class="help-note problem" hidden></p>';
   }
-  box.innerHTML = html;
+  box.innerHTML = html + (group ? '</details>' : '');
   updateContrastWarn();
 }
 // A warning when someone picks the words' color and it doesn't read on the screen (4.5:1 is the usual "easy to

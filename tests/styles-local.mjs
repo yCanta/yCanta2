@@ -374,6 +374,19 @@ try {
   ok(!/Save for the church/.test(menu.text) && /Save as a new style/.test(menu.text) && /Custom CSS/.test(menu.text),
     'a church admin, on a built-in style, can save it as a new style, and has custom CSS', menu.text.slice(0, 300));
   await d.ev(`${P}.showHelpTab('style'), ${D}.getElementById('styleLook').open = true, 'ok'`);
+  // Change the look: each group its own fold, shut until opened, and marked when this device changed it
+  const folds = await d.ev(`(() => { const groups = [...${D}.querySelectorAll('#styleControls details.style-group')];
+    return { names: groups.map(g => g.dataset.group), open: groups.filter(g => g.open).length,
+      changed: groups.filter(g => g.querySelector('.style-group-changed')).map(g => g.dataset.group),
+      save: [...${D}.querySelectorAll('#styleStatus .btn')].map(b => b.textContent) }; })()`);
+  ok(folds.names.join() === 'Words,Part labels,Chords,Song info,Second language,Blank screens' && folds.open === 0,
+    'Change the look: each group folds on its own, all shut at first', folds);
+  ok(folds.changed.length >= 1 && folds.changed.every(g => folds.names.includes(g)), 'a group this device changed says so', folds.changed);
+  ok(folds.save[0] === 'Save as a new style' && /^Back to/.test(folds.save[1]), "church admins: the save sits on the Changed on this device line too", folds.save);
+  await d.ev(`(() => { const g = ${D}.querySelector('#styleControls details.style-group[data-group="Chords"]'); g.open = true; })(), 'ok'`);
+  await sleep(100); // the toggle event comes a moment later
+  await d.ev(`${P}.renderStyleControls(), 'ok'`);
+  ok(await d.ev(`${D}.querySelector('#styleControls details.style-group[data-group="Chords"]').open`), 'an open group stays open when the list redraws');
   await sleep(200);
   await d.shot('5-menu-style');
   if (process.env.SHOTS) { // the rest of the Style section, a screen at a time, and Backgrounds

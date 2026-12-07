@@ -27,34 +27,30 @@ const STYLE_SETTINGS = [
   // ---- Words
   { key: 'size', group: 'Words', label: 'Size', kind: 'choice', default: 'fill',
     choices: [['fill', 'Fill the screen'], ['set', 'A set size']],
-    help: 'Fill the screen makes the words as big as fits. A set size keeps them smaller, so a background shows around them.' },
+    help: 'A set size leaves room for a background.' },
   { key: 'across', group: 'Words', label: 'Across', kind: 'choice', default: 'left', choices: [['left', 'Left'], ['center', 'Center']] },
   { key: 'upDown', group: 'Words', label: 'Up and down', kind: 'choice', default: 'top', choices: [['top', 'Top'], ['middle', 'Middle']] },
   { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color', autoLabel: 'Usual',
-    css: v => v, help: 'Usual: black or white, whichever reads on the background.' },
-  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color',
-    css: v => v, help: 'The screen behind the words. Usual words read against it.' },
+    css: v => v, help: 'Usual: black or white, whichever reads.' },
+  { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color', css: v => v },
   { key: 'wordFont', group: 'Words', label: 'Font', kind: 'choice', default: '', var: '--word-font', choices: 'fonts',
-    css: v => FONT_STACKS[v] || (/^font-/.test(v) ? '"' + v + '", ' + FONT_STACKS.sans : ''),
-    help: "Church admins can add a font file; it goes in the church's fonts, for every screen." },
+    css: v => FONT_STACKS[v] || (/^font-/.test(v) ? '"' + v + '", ' + FONT_STACKS.sans : '') },
   { key: 'wordWeight', group: 'Words', label: 'Bold words', kind: 'toggle', default: true, var: '--word-weight',
     css: v => v ? '' : 'normal' },
   { key: 'calmSize', group: 'Words', label: 'Set size', kind: 'number', default: 82, min: 40, max: 100, step: 2, unit: '%',
-    help: 'How big the words are, next to filling the screen.', when: s => s.size === 'set' },
+    help: 'Next to filling the screen.', when: s => s.size === 'set' },
   { key: 'calmCap', group: 'Words', label: 'Biggest line', kind: 'number', default: 10, min: 4, max: 30, step: 1, unit: '% of the screen',
-    help: 'The words never grow taller than this, however short the part.', when: s => s.size === 'set' },
+    help: 'Short parts never grow past this.', when: s => s.size === 'set' },
 
   // ---- Part labels (Verse 1, Chorus)
   { key: 'labelPlace', group: 'Part labels', label: 'Where', kind: 'choice', default: 'above',
     choices: [['above', 'Above the part'], ['corner', 'Bottom left corner'], ['none', 'Hidden']] },
-  { key: 'labelColor', group: 'Part labels', label: 'Color', kind: 'color', default: '', var: '--label-color', autoLabel: 'Matches the words',
-    help: 'Matches the words: a gray between the words and the screen.' },
+  { key: 'labelColor', group: 'Part labels', label: 'Color', kind: 'color', default: '', var: '--label-color', autoLabel: 'Matches the words' },
   { key: 'labelSize', group: 'Part labels', label: 'Size', kind: 'number', default: 60, min: 30, max: 100, step: 5, unit: '% of the words',
     var: '--label-size', css: v => String(v / 100) },
 
   // ---- Chords
-  { key: 'chordColor', group: 'Chords', label: 'Color', kind: 'color', default: '', var: '--chord-color', autoLabel: 'Matches the words',
-    help: 'Matches the words: a gray that reads apart from them, or gold at a set size.' },
+  { key: 'chordColor', group: 'Chords', label: 'Color', kind: 'color', default: '', var: '--chord-color', autoLabel: 'Matches the words' },
   { key: 'chordSize', group: 'Chords', label: 'Size', kind: 'number', default: 100, min: 50, max: 120, step: 5, unit: '% of the words',
     var: '--chord-size', css: v => String(v / 100) },
 
@@ -62,15 +58,14 @@ const STYLE_SETTINGS = [
   { key: 'titlePlace', group: 'Song info', label: 'Title', kind: 'choice', default: 'above',
     choices: [['above', 'Above the words'], ['corner', 'Top left corner'], ['none', 'Hidden']], help: "It shows on the song's first part." },
   { key: 'titleSize', group: 'Song info', label: 'Title size', kind: 'number', default: 100, min: 40, max: 120, step: 5, unit: '% of the words',
-    var: '--title-size', css: v => v === 100 ? '' : v / 100 + 'em', when: s => s.titlePlace === 'above',
-    help: 'At 100% the title is as big as the words, or a little smaller at a set size.' },
+    var: '--title-size', css: v => v === 100 ? '' : v / 100 + 'em', when: s => s.titlePlace === 'above' },
   { key: 'infoPlace', group: 'Song info', label: 'Authors, key and copyright', kind: 'choice', default: 'words',
     choices: [['words', 'With the words'], ['corner', 'In the corners']] },
   { key: 'metaSize', group: 'Song info', label: 'Their size', kind: 'number', default: 30, min: 15, max: 70, step: 5, unit: '% of the words',
-    var: '--meta-size', css: v => v / 100 + 'em', help: 'They grow and shrink with the words, never smaller than easy to read.',
+    var: '--meta-size', css: v => v / 100 + 'em', help: 'Never smaller than easy to read.',
     when: s => s.infoPlace === 'words' },
   { key: 'cornerSize', group: 'Song info', label: 'Corner text', kind: 'number', default: 2.2, min: 1.4, max: 4, step: .2, unit: '% of the screen',
-    var: '--corner-size', css: v => String(v), help: 'The small text in the corners.',
+    var: '--corner-size', css: v => String(v),
     when: s => s.infoPlace === 'corner' || s.labelPlace === 'corner' || s.titlePlace === 'corner' },
   { key: 'showKey', group: 'Song info', label: 'Key', kind: 'toggle', default: true, var: '--key-display', css: v => v ? '' : 'none' },
 
@@ -91,8 +86,8 @@ const STYLE_SETTINGS = [
   { key: 'motion', group: 'Background', label: 'Motion', kind: 'choice', default: 1, choices: [[0, 'Off'], [1, 'Gentle'], [2, 'Lively']] },
 
   // ---- Blank screens: t takes the words off (the screen, or its background, stays); B and W cover it all
-  { key: 'blankB', group: 'Blank screens', label: 'B', kind: 'color', default: '#000000', help: 'Capital B covers the screen with this color.' },
-  { key: 'blankW', group: 'Blank screens', label: 'W', kind: 'color', default: '#ffffff', help: 'Capital W covers the screen with this color.' },
+  { key: 'blankB', group: 'Blank screens', label: 'B', kind: 'color', default: '#000000', help: 'Capital B or W covers the screen with its color.' },
+  { key: 'blankW', group: 'Blank screens', label: 'W', kind: 'color', default: '#ffffff' },
 ];
 
 // The fonts every screen has (near enough), and the church's own ("font-..." records with the file attached)

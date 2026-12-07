@@ -1068,9 +1068,26 @@
       }
       /* The Style section (#169): its settings in groups, made from presstyle.js's list. Rows are the picture
          rows above; a setting this device changed is marked with a bar in the song color. */
-      #help #styleControls h5 {
-        margin: .8rem 0 .4rem;
-        font-size: .85rem;
+      /* each group (Words, Chords...) its own smaller fold inside Change the look */
+      #help #styleControls {
+        padding-left: .9rem; /* inside Change the look */
+      }
+      #help #styleControls details.style-group {
+        padding: .55rem 0 .1rem;
+      }
+      #help #styleControls details.style-group:last-child {
+        border-bottom: none;
+      }
+      #help #styleControls details.style-group summary {
+        margin-bottom: .5rem;
+        font-size: .95rem;
+      }
+      #help .style-group-changed {
+        margin-left: .3rem;
+        padding: 0 .4rem;
+        font-size: .75rem;
+        font-weight: normal;
+        border-left: 3px solid var(--song-color);
         color: var(--light-text-color);
       }
       #help .style-row {
