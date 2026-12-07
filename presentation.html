@@ -571,8 +571,31 @@
       #help .help-foot .help-leave {
         margin-right: auto;
       }
-      #help.docked .help-foot {
+      #help.docked .help-foot { /* the docked Style tab keeps its height for the settings; the other tabs have these */
         display: none;
+      }
+      @media (max-width: 39.99rem) { /* a phone: "Stats", so the row fits on one line */
+        #help .help-foot .help-wide {
+          display: none;
+        }
+      }
+      /* the Background's six choices in an even grid, three across, since the Style tab is always narrow (docked, or a
+         phone): a row of six wrapped, leaving two alone on a second line */
+      #help .bg-row .segmented {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border-radius: 1rem;
+      }
+      #help .bg-row .segmented label {
+        padding-left: .5rem;
+        padding-right: .5rem;
+        text-align: center;
+      }
+      #help .bg-row .segmented label:nth-child(3n+1) {
+        border-left: none;
+      }
+      #help .bg-row .segmented label:nth-child(n+4) {
+        border-top: 1px solid rgba(128, 128, 128, .25);
       }
       #help .help-tab[hidden] {
         display: none;

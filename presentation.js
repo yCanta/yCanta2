@@ -985,7 +985,7 @@ function renderShare() {
       + '<div style="width:' + percent + '%"></div><span>' + (total ? 'Sending the songs… ' + percent + '%' : 'Starting…') + '</span></div></div>';
   } else {
     box.innerHTML = '<div class="screen-row"><button type="button" class="btn" onclick="startShare()">Share with other devices</button>'
-      + '<span class="help-note">A TV, leaders\' tablets, or phones follow along with a code or a QR code. Leaders signed in on their own device can be handed the screens.</span></div>';
+      + '<span class="help-note">A TV, tablets or phones follow along with a code. A leader signed in can be handed the screens.</span></div>';
   }
   if (shareProblem) box.insertAdjacentHTML('beforeend', '<p class="share-problem">' + escapeText(shareProblem) + '</p>');
 }
@@ -1644,7 +1644,7 @@ function toggleHelp() {
       + choice('whole', 'Whole song', 'Every part of the song, the one on screen outlined. Click a part to show it. (w)')
       + (mirror ? '' : choice('grid', 'Grid', 'The whole book, the song on screen open. Click a part to show it. (g)')) + '</div>';
     // said out loud, not only in the choices' hover tips (a touch screen never shows those)
-    if (main) content += '<p class="help-note">Whole song and Grid are for your own screen: the mirror and the other screens keep showing one part at a time. The part on screen is outlined; the arrow marks where Space goes next.</p>';
+    if (main) content += '<p class="help-note">Whole song and Grid show only here; mirrors and phones keep one part at a time.</p>';
     // Dark screen is part of the style (#169), worked out from the screen and words colors, so the mirrors and
     // the phones following show it too; a mirror's own panel has only what's its own (chords, the arrow)
     content += '<div class="switches">'
@@ -1665,7 +1665,7 @@ function toggleHelp() {
         + (follower ? bgOption('same', "Leader's") : '') + bgOption('', 'None') + (main ? bgOption('picture', 'Picture') : '')
         + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span>'
         + '<span class="help-note">' + (main
-          ? 'Behind the words. A drawing draws itself in as the song goes on; Picture uses the pictures below. Picking one on a style that fills the screen moves the words to a set size in the middle, so it shows. Each mirror can pick its own under Sharing.'
+          ? 'Behind the words. A drawing draws itself in as the song goes on. With one on, words that fill the screen move to the middle so it shows.'
           : 'The person sharing picks one for their screen. This phone can show that, or its own.') + '</span></div>';
     }
     if (main) {
@@ -1696,7 +1696,7 @@ function toggleHelp() {
     if (main) {
       content += '<section class="help-tab" data-tab="share">'
         + '<div class="screen-row"><button type="button" class="btn" onclick="openWindow()">Open a mirror</button>'
-        + '<span class="help-note">A second window on this computer, for a projector or the band: drag it to that screen and press F11 for full screen. Set its look here, so the room never sees a panel.</span></div>'
+        + '<span class="help-note">For a projector or the band: drag it to that screen and press F11. Set its look here, so the room never sees a panel.</span></div>'
         + '<div id="mirrorList"></div>'
         + (canShare() ? '<div id="share"></div>' : '')
         + '</section>';
@@ -1743,7 +1743,7 @@ function toggleHelp() {
       + '</section>';
     const foot = (canLeave() ? '<button type="button" class="btn help-leave" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">Leave</button>'
         + '<button type="button" class="btn" onclick="openAppHelp()" title="yCanta\'s Help, on presenting">Help</button>' : '')
-      + (main ? '<button type="button" class="btn" onclick="toggleReport()">Presentation Stats</button>' // (#53, #158)
+      + (main ? '<button type="button" class="btn" onclick="toggleReport()"><span class="help-wide">Presentation </span>Stats</button>' // (#53, #158); just Stats on a phone
         + '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>' : '');
     if (foot) content += '<div class="help-foot">' + foot + '</div>';
     content += '</div></div>';
