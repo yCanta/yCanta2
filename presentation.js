@@ -1625,7 +1625,7 @@ function toggleHelp() {
     content += '<div class="help-head"><h3>' + (mirror ? 'This window' : 'Help & Settings') + '</h3>'
       + '<button type="button" class="help-close help-side" onclick="flipDockSide()">' + presIcon('swap') + '</button>'
       + '<button type="button" class="btn help-min" onclick="event.stopPropagation(); minimizeHelp(true)" title="Minimize it to the bottom, to see the screen behind it">'
-      + presIcon('down') + ' Minimize</button>'
+      + '<span>' + presIcon('down') + ' Minimize</span></button>'
       + '<button type="button" class="help-close" onclick="hideHelp()" aria-label="Close" title="Close (Esc)">' + presIcon('close') + '</button>'
       + '<small class="help-back">Tap to open it again ' + presIcon('up') + '</small>';
     // Tabs (#169): This screen, Style, Sharing, then Keys on the right. Style docks to the side, so the screen shows

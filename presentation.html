@@ -625,6 +625,9 @@
         left: 0;
         right: auto;
       }
+      #help.docked { /* its drop shadow shows past the panel's edge, so it's clear where the panel ends and the screen begins */
+        overflow: visible;
+      }
       #help.docked > div {
         max-height: calc(100vh - 1.5rem);
       }
@@ -645,9 +648,10 @@
           width: auto;
           padding: 0;
         }
-        #help.docked > div {
+        #help.docked > div { /* a sheet up from the bottom: its shadow and top edge set it apart from the words above */
           max-height: 55vh;
           border-radius: 1.25rem 1.25rem 0 0;
+          box-shadow: 0 -6px 24px rgba(0, 0, 0, .35), 0 -1px 0 rgba(128, 128, 128, .45);
         }
         #help.docked .help-head .help-side {
           display: none;
@@ -770,6 +774,16 @@
       #help .help-head .btn {
         margin: 0;
         font-size: .85rem;
+      }
+      /* Minimize the same size as the app's (style.css .task-min, .player-min): the button keeps the close button's
+         height, and only the arrow and the word get smaller */
+      #help .help-head .help-min {
+        font-size: 1rem;
+        padding: .3125rem .6rem;
+        line-height: 1.2;
+      }
+      #help .help-head .help-min span {
+        font-size: .8em;
       }
       /* the app's one close button (style.css .close-x, #159): a round × on the button surface */
       #help .help-close {
