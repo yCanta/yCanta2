@@ -99,7 +99,7 @@ const CONTACT_EMAIL = 'info.ycanta' + '@' + 'gmail.com';
 function helpOverlay() {
   let dialog = document.getElementById('helpOverlay');
   if (dialog) return dialog;
-  const tabs = HELP_SECTIONS.map(s => `<button type="button" class="help-tab" data-section="${s.id}">${escapeHtml(s.title)}</button>`).join('');
+  const tabs = HELP_SECTIONS.map(s => `<button type="button" class="help-tab" data-section="${s.id}" data-label="${escapeHtml(s.title)}">${escapeHtml(s.title)}</button>`).join('');
   const sections = HELP_SECTIONS.map(s => `<section class="help-section" data-section="${s.id}"><h3>${escapeHtml(s.title)}</h3>`
     + s.items.map(([title, html]) => `<div class="help-item"><h4>${escapeHtml(title)}</h4>${html}</div>`).join('') + '</section>').join('');
   document.body.insertAdjacentHTML('beforeend', `<dialog id="helpOverlay" aria-labelledby="helpOverlayTitle">

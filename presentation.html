@@ -26,6 +26,7 @@
         --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
         --btn-color: white;
         --btn-edge: transparent;
+        --line-color: rgba(128, 128, 128, .35); /* a border or divider, grey so it shows on both (style.css) */
         --song-color: lightblue;
         --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow (style.css) */
       }
@@ -504,7 +505,7 @@
       }
       /* Its tabs (#169): This screen, Style, Sharing, Keys, in the header so they stay put. Tabs, not buttons: plain
          words on the header's bottom line, the open one bold with a bar under it in the song color. One shows at a
-         time (presentation.js showHelpTab). */
+         time (presentation.js showHelpTab). The app's Help has the same tabs (style.css #helpOverlay .help-tab). */
       #help .help-tabs {
         display: flex;
         flex-basis: 100%;
@@ -651,7 +652,7 @@
         #help.docked > div { /* a sheet up from the bottom: its shadow and top edge set it apart from the words above */
           max-height: 55vh;
           border-radius: 1.25rem 1.25rem 0 0;
-          box-shadow: 0 -6px 24px rgba(0, 0, 0, .35), 0 -1px 0 rgba(128, 128, 128, .45);
+          box-shadow: var(--box-shadow-var), 0 -1px 0 var(--line-color);
         }
         #help.docked .help-head .help-side {
           display: none;

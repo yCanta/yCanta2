@@ -4271,29 +4271,51 @@ only screen and (max-height: 31.25rem) {
   color: var(--text-color);
 }
 
+/* The app's tabs, the same as the presentation Menu's (presentation.html #help .help-tabs): words on a line,
+   the one picked bold and underlined in the song color, so they read as tabs and not as buttons */
 #helpOverlay .help-tabs {
+  flex: none; /* its full height, however long the section below it */
   display: flex;
-  gap: .4rem;
+  gap: 1.25rem;
   overflow-x: auto;
-  padding: .3rem 1.25rem .6rem;
+  padding: .1rem 1.25rem 0;
   border-bottom: 1px solid var(--line-color);
   scrollbar-width: none;
+  scroll-padding-inline: 1.25rem; /* a picked tab scrolled into view keeps the edge's room */
+}
+#helpOverlay .help-tabs::after { /* room after the last tab when they scroll sideways on a phone */
+  content: '';
+  flex: none;
+  width: 0;
 }
 #helpOverlay .help-tab {
   flex: none;
   border: none;
-  border-radius: 2rem;
-  padding: .3rem .8rem;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: .45rem 0 .5rem;
   font: inherit;
-  font-size: .9rem;
-  background: var(--btn-color);
-  color: var(--text-color);
-  box-shadow: var(--btn-raised);
+  font-size: .95rem;
+  white-space: nowrap;
+  background: none;
+  color: var(--light-text-color);
+  box-shadow: none;
   cursor: pointer;
 }
+#helpOverlay .help-tab::after { /* room for the bold word, so the tabs don't shift when one is picked */
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: bold;
+}
+#helpOverlay .help-tab:hover {
+  color: var(--text-color);
+}
 #helpOverlay .help-tab[aria-current="true"] {
-  background: var(--song-color);
-  color: black;
+  border-bottom-color: var(--song-color);
+  color: var(--text-color);
   font-weight: bold;
 }
 #helpOverlay .help-body {
