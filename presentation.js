@@ -2294,6 +2294,13 @@ function searchDatabase(){
 
 }
 
+// A box someone types into (a textarea, a text or number field, an editable part), other than search's own box,
+// whose letters and numbers are the keys that work the search
+function isTypingBox(el) {
+  if (!el || el.id === 'searchinput') return false;
+  if (el.isContentEditable || el.nodeName === 'TEXTAREA' || el.nodeName === 'SELECT') return true;
+  return el.nodeName === 'INPUT' && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(el.type);
+}
 function isSearching(){
   const searchbox = document.getElementById('searchbox'); // a mirror has none: its status bar is the main window's
   return !!searchbox && searchbox.style.display != 'none';
@@ -2931,6 +2938,7 @@ const MOVE_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp
 const SCROLL_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End']);
 function processKey(e){
   if (e.target && e.target.closest && e.target.closest('#suggestBox')) return; // typing a suggestion, not keys
+  if (isTypingBox(e.target) && e.key !== 'Escape') return; // typing in the Menu (custom CSS, a name, a number), not keys
   if (e.target && e.target.classList && e.target.classList.contains('sug-find')) { // Find it on the card (#168)
     if (e.key === 'Escape') closeFindIt(e.target.dataset.id);
     return;
