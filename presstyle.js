@@ -31,7 +31,7 @@ const STYLE_SETTINGS = [
   { key: 'across', group: 'Words', label: 'Across', kind: 'choice', default: 'left', choices: [['left', 'Left'], ['center', 'Center']] },
   { key: 'upDown', group: 'Words', label: 'Up and down', kind: 'choice', default: 'top', choices: [['top', 'Top'], ['middle', 'Middle']] },
   { key: 'wordColor', group: 'Words', label: 'Words', kind: 'color', default: '', var: '--font-color', autoLabel: 'Usual',
-    css: v => v, help: 'Usual: black or white, whichever reads on the screen.' },
+    css: v => v, help: 'Usual: black or white, whichever reads on the background.' },
   { key: 'screenColor', group: 'Words', label: 'Screen', kind: 'color', default: '', var: '--bg-color',
     css: v => v, help: 'The screen behind the words. Usual words read against it.' },
   { key: 'wordFont', group: 'Words', label: 'Font', kind: 'choice', default: '', var: '--word-font', choices: 'fonts',
@@ -174,13 +174,16 @@ function readableOn(background) {
   return contrastRatio(background || '#ffffff', '#000000') >= contrastRatio(background || '#ffffff', '#ffffff')
     ? '#000000' : '#ffffff';
 }
-// A style's screen and words colors, with "Usual" words filled in to read on the screen. A built-in drawing is
-// dark, so its usual words are white. Explicit colors always win, even a pair that is hard to read (the editor
-// warns about that). lightWords and dark screen are what the veil, chords and corner buttons follow.
-function styleColors(values, art) {
+// A style's screen and words colors, with "Usual" words filled in to read on the background. background is
+// true for a dark picture or drawing, false for a light one, and null/undefined when there is none (then the
+// screen color decides). Explicit colors always win, even a pair that is hard to read (the editor warns about
+// that). lightWords and dark screen are what the veil, chords and corner buttons follow.
+function styleColors(values, background) {
   const screen = (values && values.screenColor) || '#ffffff';
-  const words = (values && values.wordColor) || (art ? '#ffffff' : readableOn(screen));
-  return { screen, words, dark: !!art || readableOn(screen) === '#ffffff', lightWords: readableOn(words) === '#000000' };
+  const words = (values && values.wordColor) ||
+    (background === true ? '#ffffff' : background === false ? '#000000' : readableOn(screen));
+  const dark = background === true || (background !== false && readableOn(screen) === '#ffffff');
+  return { screen, words, dark, lightWords: readableOn(words) === '#000000' };
 }
 
 // Settings saved before version 2 (Layout and Line up, and "automatic" places), as version 2's

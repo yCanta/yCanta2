@@ -286,10 +286,16 @@ try {
     const file = new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'Test Sky ${tag}.png', { type: 'image/png' });
     await ${P}.pickPicture('back', { files: [file], value: '', closest: () => null });
     const id = ${P}.eval('styleNow').values.backPicture;
-    return { id, background: ${P}.eval('screenBg'), shown: ${D}.body.classList.contains('has-backdrop'), doc: await db.get(id).then(d => d.type + ':' + d.name, () => '') };
+    return { id, background: ${P}.eval('screenBg'), shown: ${D}.body.classList.contains('has-backdrop'),
+      dark: ${P}.eval('pictureDark.back'), bodyDark: ${D}.body.classList.contains('dark'),
+      words: ${P}.getComputedStyle(${D}.querySelector('#cur_slide line')).color,
+      doc: await db.get(id).then(d => d.type + ':' + d.name, () => '') };
   })()`);
   ok(/^bg-/.test(pic.id) && pic.doc === 'background:Test Sky ' + tag && pic.background === 'picture' && pic.shown,
     "a church admin's picture goes in the church's pictures and shows", pic);
+  ok(pic.dark === true && pic.bodyDark && pic.words === 'rgb(255, 255, 255)', 'a dark picture turns Usual words white', pic);
+  const picSearch = await searchNow();
+  ok(picSearch.bg === 'rgb(17, 17, 17)' && picSearch.fg === 'rgb(238, 238, 238)', 'search follows a dark picture', picSearch);
   ok(await d.ev(`${D}.body.classList.contains('calm-words') && ${D}.body.classList.contains('words-middle')`),
     "a background on Plain moves the words to Calm's layout, so it shows");
   await d.ev(`${P}.focus(), 'ok'`);

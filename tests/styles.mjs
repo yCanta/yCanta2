@@ -65,13 +65,17 @@ ok(S.readableOn('#000000') === '#ffffff' && S.readableOn('#ffffff') === '#000000
   'Usual words: white on black, black on white, black on light magenta');
 ok(S.contrastRatio('#000000', '#ffffff') > 20 && S.contrastRatio('#ff00ff', '#ffffff') < 4.5,
   'contrast measures how readable two colors are together');
-const onBlack = S.styleColors({ screenColor: '#000000' }, false), onMagenta = S.styleColors({ screenColor: '#ff00ff' }, false);
+const onBlack = S.styleColors({ screenColor: '#000000' }, null), onMagenta = S.styleColors({ screenColor: '#ff00ff' }, null);
 ok(onBlack.words === '#ffffff' && onBlack.dark && onBlack.lightWords, 'black screen: usual words are white', onBlack);
 ok(onMagenta.words === '#000000' && !onMagenta.dark && !onMagenta.lightWords, 'light magenta screen: usual words are black', onMagenta);
-ok(S.styleColors({ wordColor: '#ffffff', screenColor: '#ffffff' }, false).words === '#ffffff',
+ok(S.styleColors({ wordColor: '#ffffff', screenColor: '#ffffff' }, null).words === '#ffffff',
   'a color someone picked wins over what would read better');
 ok(S.styleColors({}, true).words === '#ffffff' && S.styleColors({}, true).dark,
-  'a built-in drawing is dark, so its usual words are white');
+  'a dark drawing or picture, so its usual words are white');
+ok(S.styleColors({ screenColor: '#000000' }, false).words === '#000000' && !S.styleColors({ screenColor: '#000000' }, false).dark,
+  'a light picture wins over a dark screen: usual words are black');
+ok(S.styleColors({ screenColor: '#ffffff' }, true).words === '#ffffff' && S.styleColors({ screenColor: '#ffffff' }, true).dark,
+  'a dark picture wins over a light screen: usual words are white');
 ok(!S.STYLE_SETTINGS.some(s => s.key === 'dark') && !S.STYLE_SETTINGS.find(s => s.key === 'screenColor').autoLabel,
   'no Dark screen setting, and the screen is a color with no "Usual"');
 const darkV2 = S.upgradeStyle({ _id: 'style-dark', v: 2, basedOn: 'plain', values: { dark: true } });

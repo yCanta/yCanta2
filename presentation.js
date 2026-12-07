@@ -3111,6 +3111,9 @@ function makeDraggable() {
 // during each part, so nothing jumps or speeds up at the moment a part changes.
 const PICTURES = ['back', 'still', 'front'];
 const pictureBlobs = {}, pictureUrls = {};
+const pictureDark = {}; // back/still/front: true (dark) or false (light), or null when it can't be read
+const pictureDarkCache = new WeakMap(); // each file's answer, once measured
+let picturesPick = 0; // the newest choosePictures() wins if an older one is still loading
 let motionLevel = 1; // 0 off, 1 gentle, 2 lively: the style's (applyStyle); this device's pick is one of its changes (#169)
 
 function pictureStore(mode, work) {
@@ -3140,6 +3143,48 @@ async function shrinkPicture(file, which) {
   // the front picture keeps its see-through parts
   return new Promise(resolve => canvas.toBlob(resolve, which === 'front' ? 'image/png' : 'image/jpeg', 0.88));
 }
+// Whether a picture is dark overall: draw it tiny (the downscale is the blur) and average the pixels that are
+// not see-through. The answer picks "Usual" word colors, the veil, the corner buttons and the search bar (#169).
+async function pictureDarkness(blob) {
+  if (!blob) return null;
+  if (pictureDarkCache.has(blob)) return pictureDarkCache.get(blob);
+  let answer = null;
+  try {
+    let source;
+    try {
+      source = await createImageBitmap(blob);
+    } catch (err) { // an SVG is not always a bitmap; let an <img> read it
+      const url = URL.createObjectURL(blob);
+      try {
+        source = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = url;
+        });
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, 32, 32);
+    if (source.close) source.close();
+    const data = ctx.getImageData(0, 0, 32, 32).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 16) continue; // see-through parts take the screen color, which the style already covers
+      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+    }
+    if (n) {
+      const hex = '#' + [r, g, b].map(value => Math.round(value / n).toString(16).padStart(2, '0')).join('');
+      answer = readableOn(hex) === '#ffffff'; // white words read better, so the picture is dark
+    }
+  } catch (err) { answer = null; }
+  pictureDarkCache.set(blob, answer);
+  return answer;
+}
 // A picture added under Backgrounds (#169): a church admin's goes in the church's pictures, for every device and
 // for the style when they save it; anyone else's stays on this device. An SVG is small and sharp as it is.
 async function pickPicture(which, input) {
@@ -3161,6 +3206,7 @@ async function pickPicture(which, input) {
   }
   input.value = '';
   if (!screenBg) setBackground('picture'); // a picture just added shows here, unless a drawing is picked
+  await choosePictures(); // measure it before the screen is drawn again
   renderPictures();
 }
 // One of the church's pictures picked, or None, or this device's own ('')
@@ -3199,18 +3245,27 @@ function applyPictures() {
 }
 // A screen's background: the pictures, a drawing, or nothing; on this page or a mirror's
 function showBackground(win, choice) {
-  showPictures(win.document, choice === 'picture' ? pictureUrls : {});
+  const urls = choice === 'picture' ? pictureUrls : {};
+  let dark = null;
+  if (choice === 'picture') { // the still picture covers the back one; front is over the words, so it doesn't count
+    const which = urls.still ? 'still' : urls.back ? 'back' : '';
+    if (which && typeof pictureDark[which] === 'boolean') dark = pictureDark[which];
+  }
+  showPictures(win.document, urls, dark);
   if (win.applyArt) win.applyArt(ART[choice] ? choice : '');
 }
 function mirrorBackground(win) { return win.mirrorBg === undefined || win.mirrorBg === 'same' ? (screenBg || '') : win.mirrorBg; }
 // Put pictures on a page: this one, or a mirror
-function showPictures(doc, urls) {
+function showPictures(doc, urls, dark) {
   const set = (id, url) => { const el = doc.getElementById(id); if (el) el.style.backgroundImage = url ? 'url("' + url + '")' : 'none'; };
   set('bdBack', urls.back);
   set('bdStill', urls.still);
   set('bdFrontPic', urls.front);
   const win = doc.defaultView;
-  if (win) win.picturesHere = { back: !!urls.back, still: !!urls.still };
+  if (win) {
+    win.picturesHere = { back: !!urls.back, still: !!urls.still };
+    win.pictureDarkNow = typeof dark === 'boolean' ? dark : null; // whether the picture behind the words is dark
+  }
   doc.body.classList.toggle('has-front', !!urls.front);
   if (win && win.backdropClass) win.backdropClass();
 }
@@ -3695,9 +3750,13 @@ function styleClasses() {
   body.classList.toggle('title-corner', v.titlePlace === 'corner');
   body.classList.toggle('title-none', v.titlePlace === 'none');
   body.classList.toggle('info-corner', v.infoPlace === 'corner');
-  // the screen's color (white unless the style picks one), and the words it needs. When the words are Usual and
-  // would be black, the page's own color is already black: leave the variable alone, so custom CSS can set one.
-  const look = styleColors(v, !!artShown);
+  // the screen's color (white unless the style picks one), and the words it needs. A dark built-in drawing or a
+  // measured picture decides the words; a picture that can't be read falls back to the screen color. When the
+  // words are Usual and would be black, the page's own color is already black: leave the variable alone, so
+  // custom CSS can set one.
+  const picture = !!(window.picturesHere && (window.picturesHere.back || window.picturesHere.still));
+  const background = artShown ? true : picture && typeof window.pictureDarkNow === 'boolean' ? window.pictureDarkNow : null;
+  const look = styleColors(v, background);
   if (!v.wordColor) {
     if (look.words === '#000000') document.documentElement.style.removeProperty('--font-color');
     else document.documentElement.style.setProperty('--font-color', look.words);
@@ -3797,9 +3856,9 @@ function updateBlank() {
   updateSearchTheme();
 }
 // The search bar's colors (#169): over a cover it takes the cover's color, otherwise it follows the screen and
-// a dark background (body.dark, from the style or a drawing). The old t/f dark screen did this by changing the
-// screen color; this keeps search readable without a setting. A picture is not measured yet; when body.dark
-// learns about pictures, search follows it with no more work here.
+// a dark background (body.dark, from the style, a drawing, or a measured picture). The old t/f dark screen did
+// this by changing the screen color; this keeps search readable without a setting. A picture that can't be
+// measured falls back to the screen color.
 function updateSearchTheme() {
   const body = document.body, v = styleNow.values, cover = blankNow === 'B' || blankNow === 'W';
   let bg, dark;
@@ -3809,8 +3868,11 @@ function updateSearchTheme() {
   } else {
     dark = body.classList.contains('dark');
     const screen = v.screenColor || '#ffffff';
-    // a dark screen keeps its color; a dark drawing with a light screen gets a neutral dark bar
-    bg = dark ? (readableOn(screen) === '#ffffff' ? screen : '#111111') : screen;
+    const picture = !!(window.picturesHere && (window.picturesHere.back || window.picturesHere.still));
+    const hasBackground = !!artShown || picture;
+    // a cover of its own, or a neutral bar over a picture/drawing; otherwise the screen's color
+    bg = dark ? (hasBackground ? '#111111' : (readableOn(screen) === '#ffffff' ? screen : '#111111'))
+      : (hasBackground ? '#ffffff' : screen);
   }
   const fg = dark ? '#eeeeee' : '#111111', dim = dark ? '#bbbbbb' : '#555555', hit = dark ? '#ff9a9a' : 'crimson';
   body.classList.toggle('search-dark', dark);
@@ -3902,12 +3964,22 @@ async function libraryBlob(id) {
 }
 // The pictures this screen shows: each one the style's pick ('' this device's own, if it has one; 'none')
 async function choosePictures() {
+  const mine = ++picturesPick;
   for (const which of PICTURES) {
     const pick = styleNow.values[which + 'Picture'] || '';
     const blob = pick === 'none' ? null : pick ? await libraryBlob(pick) : devicePictures[which];
-    if (blob) pictureBlobs[which] = blob; else delete pictureBlobs[which];
+    if (mine !== picturesPick) return; // a newer style or picture won while this one loaded
+    if (blob) {
+      const dark = await pictureDarkness(blob); // so Usual words, the veil and search know what is behind
+      if (mine !== picturesPick) return; // a newer style or picture won while this one was measured
+      pictureBlobs[which] = blob;
+      pictureDark[which] = dark;
+    } else {
+      delete pictureBlobs[which];
+      delete pictureDark[which];
+    }
   }
-  applyPictures();
+  if (mine === picturesPick) applyPictures();
 }
 // An SVG made safe to keep: no scripts or links out (as a background picture it can't run them anyway)
 function cleanSvg(text) {
