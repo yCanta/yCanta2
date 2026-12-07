@@ -15,7 +15,8 @@
         --font-color: black;
         --bg-color: white;
         --pick-color: var(--song-color); /* the part on screen in Whole song and Grid */
-        /* The app's theme (style.css), light; syncTheme() puts in the app's own as it changes */
+        /* The panels' colors: the app's light theme (style.css); the dark one below goes with a dark screen */
+        color-scheme: light; /* the boxes' own parts too: a caret, a checkbox, a dropdown's list */
         --background-color: white;
         --background-color-rgb: 255,255,255;
         --text-color: black;
@@ -28,8 +29,9 @@
         --song-color: lightblue;
         --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow (style.css) */
       }
-      @media (prefers-color-scheme: dark) {
-        :root {
+      /* The app's dark theme (style.css), when the screen is dark (#169: the panels match the presentation) */
+      :root.ui-dark {
+          color-scheme: dark;
           --background-color: #121212;
           --background-color-rgb: 18,18,18;
           --text-color: white;
@@ -41,7 +43,6 @@
           --btn-edge: rgba(255, 255, 255, .16);
           --song-color: #008296; /* dark mode: white text reads on it (4.5:1) */
           --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bbb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-        }
       }
 
       /*===============================*/
@@ -379,13 +380,6 @@
       #searchbox {
         display: none;
       }
-      /* the input's caret and selection follow the bar's light or dark colors */
-      body.search-dark #searchbox {
-        color-scheme: dark;
-      }
-      body:not(.search-dark) #searchbox {
-        color-scheme: light;
-      }
 
       #searchresults .count {
         color: var(--search-dim, gray);
@@ -465,9 +459,9 @@
       }
 
       /* ---- The panels over the slides: Help & Settings, Presentation Stats, the suggest form, the suggestion
-         card and the live bar (#51). They take the app's theme colors (style.css), copied in by syncTheme() and
-         kept in step when the app's theme changes; the values here are the app's light theme, for a page on
-         its own (a downloaded file). The slides keep their own colors (--font-color, --bg-color). */
+         card and the live bar (#51). They take the app's light or dark theme colors (style.css) to match what's
+         on the screen, not the app's own theme (:root.ui-dark, from presentation.js updateSearchTheme()): a dark
+         screen or cover gets the dark panels. The slides keep their own colors (--font-color, --bg-color). */
       #help, #report, #suggestBox {
         background-color: rgba(var(--background-color-rgb), .35);
         position: fixed;
@@ -801,7 +795,7 @@
         cursor: pointer;
       }
       /* Dropdowns in the panel look like the app's (style.css select, #159): rounded on the button surface, with
-         the app's own arrow (--select-chevron comes from the app's theme, syncTheme) */
+         the app's own arrow (--select-chevron, light or dark with the panels) */
       #help select {
         -webkit-appearance: none;
         appearance: none;

@@ -164,7 +164,6 @@ document.addEventListener('DOMContentLoaded', function() {
       const host = window.parent !== window && typeof window.parent.logError === 'function' ? window.parent : null;
       if (host) window.addEventListener('error', event => host.logError('present', event.error || event.message));
     } catch (err) { /* not in the app */ }
-    watchTheme(); // the panels take the app's theme colors (#51)
     if (document.getElementById('data').getAttribute('data') === 'mirror') return startMirror();
     // the style (#169): this device's changes and the built-in now, the church's as soon as it's read
     loadStylePrefs();
@@ -1808,30 +1807,6 @@ function menuHintDone() {
   peekMenu(2000);
 }
 
-// ---- The app's theme (#51): the panels take the app's colors, and change when its theme does. A mirror takes
-// them from the window that opened it; a follower from live.html; a downloaded file keeps the light ones.
-const THEME_VARS = ['--background-color', '--background-color-rgb', '--text-color', '--light-text-color', '--box-shadow-var',
-  '--btn-shadow-var', '--btn-color', '--btn-edge', '--song-color', '--select-chevron'];
-function themeSource() {
-  try { if (window.parent !== window && window.parent.document) return window.parent.document; } catch (err) { /* another site */ }
-  try { if (window.opener && window.opener.document) return window.opener.document; } catch (err) { /* closed */ }
-  return null;
-}
-function syncTheme() {
-  const source = themeSource();
-  if (!source) return;
-  const values = source.defaultView.getComputedStyle(source.documentElement);
-  THEME_VARS.forEach(name => {
-    const value = values.getPropertyValue(name).trim();
-    if (value) document.documentElement.style.setProperty(name, value);
-  });
-}
-function watchTheme() {
-  syncTheme();
-  const source = themeSource();
-  if (source) new source.defaultView.MutationObserver(syncTheme).observe(source.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(syncTheme, 50));
-}
 
 function toggleMarker() {
   document.body.classList.toggle('nomarker');
@@ -3883,7 +3858,8 @@ function updateSearchTheme() {
       : (hasBackground ? '#ffffff' : screen);
   }
   const fg = dark ? '#eeeeee' : '#111111', dim = dark ? '#bbbbbb' : '#555555', hit = dark ? '#ff9a9a' : 'crimson';
-  body.classList.toggle('search-dark', dark);
+  // the Menu and the other panels go light or dark with it, so they match what's on the screen, not the app
+  document.documentElement.classList.toggle('ui-dark', dark);
   body.style.setProperty('--search-bg', bg);
   body.style.setProperty('--search-fg', fg);
   body.style.setProperty('--search-dim', dim);
