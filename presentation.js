@@ -1632,7 +1632,8 @@ function toggleHelp() {
     // as its look changes. A mirror's panel has its look and keys; a follower's has no sharing.
     const tabs = [['screen', mirror ? 'Look' : 'This screen'], ...(main || follower ? [['style', 'Style']] : []),
       ...(main ? [['share', 'Sharing']] : []), ['keys', 'Keys']];
-    content += '<div class="help-tabs" role="tablist" aria-label="Menu">' + tabs.map(([value, label]) =>
+    // radios, so a screen reader reads them as one group of choices
+    content += '<div class="help-tabs" role="radiogroup" aria-label="Menu">' + tabs.map(([value, label]) =>
       '<label data-label="' + label + '"><input type="radio" name="helpTab" value="' + value + '" onchange="showHelpTab(this.value)">' + label + '</label>').join('') + '</div></div>';
 
     // This screen first: what it shows sets everything else on it
@@ -2968,8 +2969,8 @@ function processKey(e){
     if (e.key === 'Escape') closeFindIt(e.target.dataset.id);
     return;
   }
-  // the arrows move between the song choices on the card, not the slides
-  if (e.target && e.target.closest && e.target.closest('#sugCard') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
+  // the arrows move between the choices on the card or in the Menu (its tabs, the view, the background), not the slides
+  if (e.target && e.target.closest && e.target.closest('#sugCard, #help') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
   // A held key counts as one press (#51): holding an arrow or Space used to run on through the songs
   if (e.repeat && !isSearching() && MOVE_KEYS.has(e.key)) { e.preventDefault(); return; } 
   //console.log("key: '" + e.key +"'", "originalEvent.key: '" + e.originalEvent.key + "'", e);

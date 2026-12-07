@@ -54,7 +54,7 @@ Amazing grace, how sweet the sound</pre>
       own device can be handed the screens.</p>`],
     ['Views', `<p><b>w</b> shows the whole song, and <b>g</b> a grid of every song's parts (click a part to show it). The
       thin bar at the bottom is the song, one piece per part; the bright piece is on screen.</p>`],
-    ['Styles', `<p>On the Style tab in Help & Settings (it moves to the side, so the screen shows each change), pick how the words look: Plain fills the screen, Calm keeps the words a
+    ['Styles', `<p>On the Style tab in Help & Settings (it moves out of the way, so the screen shows each change), pick how the words look: Plain fills the screen, Calm keeps the words a
       set size in the middle. The background is part of the style. "Change the look" sets the screen's color and the
       words' (Usual: black or white, whichever reads), the words' size and place, the font, chords, labels and the song
       info. Changes stay on your device, with a button to go back to the church's style. Church admins can save a look

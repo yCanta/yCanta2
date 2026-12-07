@@ -160,14 +160,21 @@ try {
   ok((await d.ev(`getComputedStyle(${P}.document.getElementById('help')).display`)) === 'none', 'a click outside the panel closes it');
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(300);
-  // the panels take the app's theme, and follow it when it changes
+  // the panels match the screen, not the app's theme (#169): the app going dark leaves them light, and a dark
+  // screen makes them dark
+  const panelBg = () => d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`);
   await d.ev(`document.documentElement.classList.add('dark'), 'ok'`);
-  await d.until(`${P}.document.documentElement.style.getPropertyValue('--background-color').trim() === '#121212'`, 'the dark theme in the presentation', 3000).catch(() => {});
-  const darkBg = await d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`);
+  await sleep(500);
+  const appDark = await panelBg();
   await d.ev(`document.documentElement.classList.remove('dark'), 'ok'`);
-  await d.until(`${P}.document.documentElement.style.getPropertyValue('--background-color').trim() === 'white'`, 'the light theme back', 3000).catch(() => {});
-  ok(darkBg === 'rgb(18, 18, 18)' && (await d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`)) === 'rgb(255, 255, 255)',
-    'the panel follows the app\'s theme, dark and back', darkBg);
+  await d.ev(`${P}.setTweak('screenColor', '#000000'), 'ok'`);
+  await d.until(`${P}.document.documentElement.classList.contains('ui-dark')`, 'the panels dark with the screen', 3000).catch(() => {});
+  const screenDark = await panelBg();
+  await d.ev(`${P}.setTweak('screenColor', ''), 'ok'`);
+  await d.until(`!${P}.document.documentElement.classList.contains('ui-dark')`, 'the panels light again', 3000).catch(() => {});
+  const panels = { appDark, screenDark, back: await panelBg() };
+  ok(panels.appDark === 'rgb(255, 255, 255)' && panels.screenDark === 'rgb(18, 18, 18)' && panels.back === 'rgb(255, 255, 255)',
+    'the panel matches the screen, dark and back, not the app\'s theme', panels);
 
   // ---------- share ----------
   await d.ev(`${P}.startShare().then(() => 'ok')`);

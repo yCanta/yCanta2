@@ -293,6 +293,9 @@ try {
   })()`);
   ok(/^bg-/.test(pic.id) && pic.doc === 'background:Test Sky ' + tag && pic.background === 'picture' && pic.shown,
     "a church admin's picture goes in the church's pictures and shows", pic);
+  // the slide eases its colors over a quarter second, so wait for the words to finish turning
+  await d.until(`${P}.getComputedStyle(${D}.querySelector('#cur_slide line')).color === 'rgb(255, 255, 255)'`, 'the words white', 2000).catch(() => {});
+  pic.words = await d.ev(`${P}.getComputedStyle(${D}.querySelector('#cur_slide line')).color`);
   ok(pic.dark === true && pic.bodyDark && pic.words === 'rgb(255, 255, 255)', 'a dark picture turns Usual words white', pic);
   const picSearch = await searchNow();
   ok(picSearch.bg === 'rgb(17, 17, 17)' && picSearch.fg === 'rgb(238, 238, 238)', 'search follows a dark picture', picSearch);
@@ -341,6 +344,17 @@ try {
   ok(tabs.first.shown === 'screen' && !tabs.first.docked, 'the Menu opens on This screen', tabs);
   ok(tabs.style.shown === 'style' && tabs.style.docked && tabs.style.blur === 'none', 'the Style tab docks to the side, the screen unblurred', tabs);
   ok(tabs.min.bar < 80 && tabs.min.atBottom === 0 && tabs.back, 'Minimize: a bar along the bottom, a tap opens it again', tabs);
+  // → on a focused tab moves to the next tab, and the slide stays where it is
+  const slideText = () => d.ev(`${D}.getElementById('cur_slide').textContent`);
+  await d.ev(`${P}.showHelpTab('screen'), ${D}.querySelector('#help input[name="helpTab"][value="screen"]').focus(), 'ok'`);
+  const slideBefore = await slideText();
+  const arrow = { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 };
+  await d.send('Input.dispatchKeyEvent', { type: 'keyDown', ...arrow });
+  await d.send('Input.dispatchKeyEvent', { type: 'keyUp', ...arrow });
+  await sleep(300);
+  const arrowed = { tab: await d.ev(`${D}.getElementById('help').dataset.tab`), same: (await slideText()) === slideBefore };
+  ok(arrowed.tab === 'style' && arrowed.same, 'an arrow key on the Menu\'s tabs changes the tab, not the slide', arrowed);
+  await d.ev(`${P}.showHelpTab('screen'), 'ok'`);
   const bgPlace = await d.ev(`({ inStyle: !!${D}.querySelector('#styleSection .bg-row') && !!${D}.querySelector('#styleSection #helpBackgrounds'),
     dark: !!${D}.querySelector('#help section:first-of-type #darkScreen'), oldSwitches: !!${D}.getElementById('fgText') || !!${D}.getElementById('bgColor') })`);
   ok(bgPlace.inStyle && !bgPlace.dark && !bgPlace.oldSwitches, 'the background is under Style; no Dark screen switch, nor White text or Black background', bgPlace);
