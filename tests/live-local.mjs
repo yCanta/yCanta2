@@ -151,10 +151,10 @@ try {
   const panel = await d.ev(`(() => { const h = ${P}.document.getElementById('help'); return { html: h.innerHTML, text: h.textContent }; })()`);
   ok(!/Child Windows|data:image\/svg|Image backgrounds/.test(panel.html), 'setup panel: no cast icon or dead controls');
   ok(/This screen/.test(panel.text) && /Open a mirror/.test(panel.text) && /Share with other devices/.test(panel.text), 'setup panel: this screen, a mirror, share', panel.text.slice(0, 200));
-  const head = await d.ev(`[...${P}.document.querySelectorAll('#help .help-head .btn')].map(b => b.textContent).join('|')`);
-  ok(head === 'Download|Presentation Stats|Help|Leave', "the panel's buttons: Download, Presentation Stats, Help, Leave", head);
-  const order = await d.ev(`[...${P}.document.querySelectorAll('#help section h4')].map(h => h.textContent).join('|')`);
-  ok(order === 'This screen|Style|Screens & Sharing', 'This screen, then Style (#169), then Screens & Sharing', order);
+  const head = await d.ev(`[...${P}.document.querySelectorAll('#help .help-foot .btn')].map(b => b.textContent).join('|')`);
+  ok(head === 'Leave|Help|Presentation Stats|Download', "the panel's bottom row: Leave, Help, Presentation Stats, Download", head);
+  const order = await d.ev(`[...${P}.document.querySelectorAll('#help .help-tabs label')].map(l => l.textContent).join('|')`);
+  ok(order === 'This screen|Style|Sharing|Keys', 'the tabs: This screen, Style (#169), Sharing, Keys', order);
   // a click outside the panel closes it
   await d.ev(`${P}.document.getElementById('help').dispatchEvent(new (${P}.MouseEvent)('click', { bubbles: true })), 'ok'`);
   ok((await d.ev(`getComputedStyle(${P}.document.getElementById('help')).display`)) === 'none', 'a click outside the panel closes it');

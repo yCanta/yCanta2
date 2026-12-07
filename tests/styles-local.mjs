@@ -327,8 +327,20 @@ try {
   // ---------- the Menu ----------
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(400);
-  const order = await d.ev(`[...${D}.querySelectorAll('#help section h4')].map(h => h.textContent).join('|')`);
-  ok(order === 'This screen|Style|Screens & Sharing', 'the Menu: This screen, Style, Screens & Sharing', order);
+  const order = await d.ev(`[...${D}.querySelectorAll('#help .help-tabs label')].map(l => l.textContent).join('|')`);
+  ok(order === 'This screen|Style|Sharing|Keys', 'the Menu\'s tabs: This screen, Style, Sharing, Keys', order);
+  const tabs = await d.ev(`(() => { const help = ${D}.getElementById('help'), shown = () => [...help.querySelectorAll('.help-tab')].filter(t => !t.hidden).map(t => t.dataset.tab).join();
+    const first = { shown: shown(), docked: help.classList.contains('docked') };
+    ${P}.showHelpTab('style');
+    const style = { shown: shown(), docked: help.classList.contains('docked'), blur: ${P}.getComputedStyle(help).backdropFilter };
+    ${P}.minimizeHelp(true);
+    const min = { bar: Math.round(help.firstElementChild.getBoundingClientRect().height), atBottom: Math.round(${P}.innerHeight - help.getBoundingClientRect().bottom) };
+    help.firstElementChild.click();
+    const back = !help.classList.contains('minimized');
+    return { first, style, min, back }; })()`);
+  ok(tabs.first.shown === 'screen' && !tabs.first.docked, 'the Menu opens on This screen', tabs);
+  ok(tabs.style.shown === 'style' && tabs.style.docked && tabs.style.blur === 'none', 'the Style tab docks to the side, the screen unblurred', tabs);
+  ok(tabs.min.bar < 80 && tabs.min.atBottom === 0 && tabs.back, 'Minimize: a bar along the bottom, a tap opens it again', tabs);
   const bgPlace = await d.ev(`({ inStyle: !!${D}.querySelector('#styleSection .bg-row') && !!${D}.querySelector('#styleSection #helpBackgrounds'),
     dark: !!${D}.querySelector('#help section:first-of-type #darkScreen'), oldSwitches: !!${D}.getElementById('fgText') || !!${D}.getElementById('bgColor') })`);
   ok(bgPlace.inStyle && !bgPlace.dark && !bgPlace.oldSwitches, 'the background is under Style; no Dark screen switch, nor White text or Black background', bgPlace);
@@ -347,7 +359,7 @@ try {
   ok(menu.picks.some(p => /^Plain/.test(p)) && menu.picks.some(p => /^Calm/.test(p)), 'the built-in styles can be picked', menu.picks);
   ok(!/Save for the church/.test(menu.text) && /Save as a new style/.test(menu.text) && /Custom CSS/.test(menu.text),
     'a church admin, on a built-in style, can save it as a new style, and has custom CSS', menu.text.slice(0, 300));
-  await d.ev(`${D}.getElementById('styleLook').open = true, 'ok'`);
+  await d.ev(`${P}.showHelpTab('style'), ${D}.getElementById('styleLook').open = true, 'ok'`);
   await sleep(200);
   await d.shot('5-menu-style');
   if (process.env.SHOTS) { // the rest of the Style section, a screen at a time, and Backgrounds

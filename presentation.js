@@ -291,6 +291,9 @@ const PRES_ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
   next: '<path d="M9 6l6 6-6 6"/>', // the app's chevron-right (icons.svg)
+  down: '<path d="M6 9l6 6 6-6"/>', // chevron-down: Minimize, as in the app
+  up: '<path d="M6 15l6-6 6 6"/>', // chevron-up: open it again
+  swap: '<path d="M4 8h16l-4-4M20 16H4l4 4"/>', // arrows both ways: the docked panel to the other side
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
@@ -1610,7 +1613,6 @@ function switchHtml(id, label, checked, onchange, title = '', disabled = false) 
   return '<label class="switch"' + (title ? ' title="' + escapeText(title) + '"' : '') + '><input type="checkbox" id="' + id + '"'
     + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + ' onchange="' + onchange + '"><span class="switch-track"></span>' + label + '</label>';
 }
-function keysOpen() { try { return localStorage.getItem('yCantaKeysOpen') === '1'; } catch (err) { return false; } }
 function toggleHelp() {
   if(!document.getElementById('help')) { // help element not created yet -- lets do it
     const mirror = isMirror();
@@ -1618,15 +1620,23 @@ function toggleHelp() {
     const main = !mirror && !follower;
     const on = name => document.body.classList.contains(name); // set to match the screen as it is now
     let content = '<div id="help"><div>';
+    // The top row: the title, Minimize and close, then the tabs. What the panel does (Leave, Help, the stats,
+    // Download) is in a row along its bottom (help-foot), Leave apart on the left.
     content += '<div class="help-head"><h3>' + (mirror ? 'This window' : 'Help & Settings') + '</h3>'
-      + (main ? '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>'
-        + '<button type="button" class="btn" onclick="toggleReport()">Presentation Stats</button>' : '') // (#53, #158)
-      + (canLeave() ? '<button type="button" class="btn" onclick="openAppHelp()" title="yCanta\'s Help, on presenting">Help</button>'
-        + '<button type="button" class="btn" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">Leave</button>' : '')
-      + '<button type="button" class="help-close" onclick="hideHelp()" aria-label="Close" title="Close (Esc)">' + presIcon('close') + '</button></div>';
+      + '<button type="button" class="help-close help-side" onclick="flipDockSide()">' + presIcon('swap') + '</button>'
+      + '<button type="button" class="btn help-min" onclick="event.stopPropagation(); minimizeHelp(true)" title="Minimize it to the bottom, to see the screen behind it">'
+      + presIcon('down') + ' Minimize</button>'
+      + '<button type="button" class="help-close" onclick="hideHelp()" aria-label="Close" title="Close (Esc)">' + presIcon('close') + '</button>'
+      + '<small class="help-back">Tap to open it again ' + presIcon('up') + '</small>';
+    // Tabs (#169): This screen, Style, Sharing, then Keys on the right. Style docks to the side, so the screen shows
+    // as its look changes. A mirror's panel has its look and keys; a follower's has no sharing.
+    const tabs = [['screen', mirror ? 'Look' : 'This screen'], ...(main || follower ? [['style', 'Style']] : []),
+      ...(main ? [['share', 'Sharing']] : []), ['keys', 'Keys']];
+    content += '<div class="help-tabs" role="tablist" aria-label="Menu">' + tabs.map(([value, label]) =>
+      '<label data-label="' + label + '"><input type="radio" name="helpTab" value="' + value + '" onchange="showHelpTab(this.value)">' + label + '</label>').join('') + '</div></div>';
 
     // This screen first: what it shows sets everything else on it
-    content += '<section><h4>' + (mirror ? 'Look' : 'This screen') + '</h4>';
+    content += '<section class="help-tab" data-tab="screen">';
     const view = currentView();
     const choice = (value, label, title) => '<label title="' + title + '"><input type="radio" name="showView" value="' + value + '"'
       + (view === value ? ' checked' : '') + ' onchange="pickView(this.value)">' + label + '</label>';
@@ -1644,7 +1654,7 @@ function toggleHelp() {
     if (main || follower) content += '<div id="langRows"></div>'; // a second language, or a follower's own (#90): renderLangRows
     content += '</section>';
     // The background is part of the style (#169, Evan's review), so it's under Style: a drawing, the pictures, or
-    // nothing. Each mirror picks its own (Screens & Sharing), and a phone following can show the leader's
+    // nothing. Each mirror picks its own (the Sharing tab), and a phone following can show the leader's
     // drawing or its own.
     let bgHtml = '';
     if (main || follower) {
@@ -1655,7 +1665,7 @@ function toggleHelp() {
         + (follower ? bgOption('same', "Leader's") : '') + bgOption('', 'None') + (main ? bgOption('picture', 'Picture') : '')
         + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span>'
         + '<span class="help-note">' + (main
-          ? 'Behind the words. A drawing draws itself in as the song goes on; Picture uses the pictures below. Picking one on a style that fills the screen moves the words to a set size in the middle, so it shows. Each mirror can pick its own under Screens & Sharing.'
+          ? 'Behind the words. A drawing draws itself in as the song goes on; Picture uses the pictures below. Picking one on a style that fills the screen moves the words to a set size in the middle, so it shows. Each mirror can pick its own under Sharing.'
           : 'The person sharing picks one for their screen. This phone can show that, or its own.') + '</span></div>';
     }
     if (main) {
@@ -1684,7 +1694,7 @@ function toggleHelp() {
     if (main || follower) content += styleSectionHtml(bgHtml); // the words' look and the background (#169)
 
     if (main) {
-      content += '<section><h4>Screens & Sharing</h4>'
+      content += '<section class="help-tab" data-tab="share">'
         + '<div class="screen-row"><button type="button" class="btn" onclick="openWindow()">Open a mirror</button>'
         + '<span class="help-note">A second window on this computer, for a projector or the band: drag it to that screen and press F11 for full screen. Set its look here, so the room never sees a panel.</span></div>'
         + '<div id="mirrorList"></div>'
@@ -1721,7 +1731,7 @@ function toggleHelp() {
       [['h', '?'], 'This panel'],
       [['Esc'], 'Close search, this panel, or the stats' + (canLeave() ? '; press it twice to leave' : '')],
     ];
-    content += '<details id="helpKeys"' + (keysOpen() ? ' open' : '') + '><summary>Keys</summary><div class="keys">'
+    content += '<section class="help-tab" data-tab="keys" id="helpKeys"><div class="keys">'
       + keys.map(([caps, what]) => '<div><span class="caps">' + caps.map(cap => '<kbd>' + escapeText(cap) + '</kbd>').join('')
         + '</span><span>' + escapeText(what) + '</span></div>').join('')
       + '</div>'
@@ -1730,15 +1740,19 @@ function toggleHelp() {
       + [['verse', 'verse'], ['chorus', 'chorus'], ['bridge', 'bridge'], ['ending', 'ending'], ['other', 'other']]
         .map(([cls, label]) => '<span class="swatch ' + cls + '"></span>' + label).join(', ')
       + '. The bright piece is the part on screen, and the small arrow is where Space goes next.</p>'
-      + '</details>';
+      + '</section>';
+    const foot = (canLeave() ? '<button type="button" class="btn help-leave" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">Leave</button>'
+        + '<button type="button" class="btn" onclick="openAppHelp()" title="yCanta\'s Help, on presenting">Help</button>' : '')
+      + (main ? '<button type="button" class="btn" onclick="toggleReport()">Presentation Stats</button>' // (#53, #158)
+        + '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>' : '');
+    if (foot) content += '<div class="help-foot">' + foot + '</div>';
     content += '</div></div>';
     document.body.insertAdjacentHTML('afterbegin', content);
     const help = document.getElementById('help');
     help.style.display = 'none';
     help.addEventListener('click', e => { if (e.target === help) hideHelp(); }); // a click outside the panel closes it
-    document.getElementById('helpKeys').addEventListener('toggle', e => { // remembered for next time
-      try { localStorage.setItem('yCantaKeysOpen', e.target.open ? '1' : '0'); } catch (err) { /* private window */ }
-    });
+    help.firstElementChild.addEventListener('click', () => { if (help.classList.contains('minimized')) minimizeHelp(false); });
+    help.classList.toggle('dock-left', dockLeft());
     renderShare();
     renderPictures();
     renderStyleBox();
@@ -1746,8 +1760,44 @@ function toggleHelp() {
   renderMirrors(); // the mirrors as they are now
   renderLangRows(); // the song on screen's languages (#90)
 
-  // now certain that all is inited
-  slideToggle(document.getElementById('help'), 200);
+  // now certain that all is inited. Opening, it starts on This screen, what's wanted mid-service.
+  const help = document.getElementById('help');
+  if (getComputedStyle(help).display === 'none') {
+    help.classList.remove('minimized');
+    showHelpTab('screen');
+  }
+  slideToggle(help, 200);
+}
+// The Menu's tabs (#169). Style docks the panel to one side with no blur, so the screen itself shows each change.
+function showHelpTab(name) {
+  const help = document.getElementById('help');
+  if (!help) return;
+  if (!help.querySelector('.help-tab[data-tab="' + name + '"]')) name = 'screen';
+  help.dataset.tab = name;
+  help.querySelectorAll('.help-tab').forEach(tab => { tab.hidden = tab.dataset.tab !== name; });
+  const radio = help.querySelector('input[name="helpTab"][value="' + name + '"]');
+  if (radio) radio.checked = true;
+  help.classList.toggle('docked', name === 'style');
+  sideLabel(help, dockLeft());
+  help.firstElementChild.scrollTop = 0;
+}
+// Minimize (the app's word and look, lib.js TaskDialog): a bar along the bottom; a tap on it opens the panel again
+function minimizeHelp(on) {
+  const help = document.getElementById('help');
+  if (help) help.classList.toggle('minimized', on);
+}
+function dockLeft() { try { return localStorage.getItem('yCantaDockLeft') === '1'; } catch (err) { return false; } }
+function flipDockSide() {
+  const left = !dockLeft();
+  try { localStorage.setItem('yCantaDockLeft', left ? '1' : '0'); } catch (err) { /* private window */ }
+  const help = document.getElementById('help');
+  help.classList.toggle('dock-left', left);
+  sideLabel(help, left);
+}
+function sideLabel(help, left) {
+  const button = help.querySelector('.help-side'), label = left ? 'Move to the right side' : 'Move to the left side';
+  button.title = label;
+  button.setAttribute('aria-label', label);
 }
 
 // ---- The Menu button (#51): always there in Whole song and Grid. In One part it's a hint that peeks out: at the
@@ -3990,7 +4040,7 @@ async function addLibraryPicture(which, file) {
 // church, with its custom CSS. Made from presstyle.js's list, so a new setting shows here with no more work.
 // The Background group has its own rows (bg, from toggleHelp), between the style picked and Change the look.
 function styleSectionHtml(bg = '') {
-  return '<section id="styleSection"><h4>Style</h4><div id="styleBox"></div>' + bg + '<div id="styleMore"></div></section>';
+  return '<section id="styleSection" class="help-tab" data-tab="style"><div id="styleBox"></div>' + bg + '<div id="styleMore"></div></section>';
 }
 function renderStyleBox() {
   const box = document.getElementById('styleBox');

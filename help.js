@@ -47,14 +47,14 @@ Amazing grace, how sweet the sound</pre>
   { id: 'present', title: 'Presenting', items: [
     ['Starting', `<p>Open a songbook and choose Present (in its menu button). The words fill the screen. Press Space for the
       part people sing next, and h or the Menu button for Help & Settings. Esc twice, or ${icon('close')} Leave, goes back.</p>`],
-    ['A second screen', `<p>In Help & Settings, "Open a mirror" opens a second window. Drag it to the projector and press F11
+    ['A second screen', `<p>On the Sharing tab in Help & Settings, "Open a mirror" opens a second window. Drag it to the projector and press F11
       for full screen. Set its look there, so the room never sees a panel.</p>`],
     ['Phones and tablets', `<p>"Share with other devices" shows a code and a QR code, and "Copy link" puts the link on the
       clipboard to paste in a group chat. Phones and tablets that open it follow along, and leaders signed in on their
       own device can be handed the screens.</p>`],
     ['Views', `<p><b>w</b> shows the whole song, and <b>g</b> a grid of every song's parts (click a part to show it). The
       thin bar at the bottom is the song, one piece per part; the bright piece is on screen.</p>`],
-    ['Styles', `<p>Under Style in Help & Settings, pick how the words look: Plain fills the screen, Calm keeps the words a
+    ['Styles', `<p>On the Style tab in Help & Settings (it moves to the side, so the screen shows each change), pick how the words look: Plain fills the screen, Calm keeps the words a
       set size in the middle. The background is part of the style. "Change the look" sets the screen's color and the
       words' (Usual: black or white, whichever reads), the words' size and place, the font, chords, labels and the song
       info. Changes stay on your device, with a button to go back to the church's style. Church admins can save a look
