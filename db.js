@@ -378,26 +378,51 @@ async function dropStyleCss(id) {
   }
   loadStyleAdmin();
 }
+// Deleting a church style, picture or font asks in the app's own dialog, as deleting an export format does
+// (deleteExportCfg); a presentation asks in its own card (presentation.js deleteChurchStyle)
 async function deleteStyle(id) {
+  let doc, isChurch;
   try {
-    const doc = await db.get(id);
-    if (!confirm(`Delete the style ${doc.name}? Presentations that use it go back to ${(await db.get('settings').catch(() => ({}))).presentationStyle === id ? 'Plain' : "the church's style"}.`)) return;
-    await db.remove(doc);
-    await db.upsert('settings', s => s.presentationStyle === id ? { ...s, presentationStyle: 'plain' } : false);
+    doc = await db.get(id);
+    isChurch = (await db.get('settings').catch(() => ({}))).presentationStyle === id;
   } catch (err) {
-    reportDbError(err, 'delete the style');
+    reportDbError(err, 'find that style');
+    return;
   }
+  const dialog = new TaskDialog(`Delete "${doc.name}"?`);
+  const done = await dialog.run({
+    text: `It's gone for everyone. Presentations that use it go back to ${isChurch ? 'Plain' : "the church's style"}.`,
+    submit: 'Delete',
+    danger: true,
+    working: 'Deleting…',
+    action: async () => {
+      await db.remove(doc);
+      await db.upsert('settings', s => s.presentationStyle === id ? { ...s, presentationStyle: 'plain' } : false);
+    },
+  });
+  if (done === null) return;
+  dialog.close();
   loadStyleAdmin();
 }
 async function deleteStylePicture(id) {
+  let doc;
   try {
-    const doc = await db.get(id);
-    const font = doc.type === 'font';
-    if (!confirm(font ? `Delete the font ${doc.name || ''}? Styles that use it show a usual font instead.` : `Delete the picture ${doc.name || ''}? Styles that use it show no picture there.`)) return;
-    await db.remove(doc);
+    doc = await db.get(id);
   } catch (err) {
-    reportDbError(err, 'delete it');
+    reportDbError(err, 'find it');
+    return;
   }
+  const font = doc.type === 'font';
+  const dialog = new TaskDialog(`Delete "${doc.name || (font ? 'Font' : 'Picture')}"?`);
+  const done = await dialog.run({
+    text: font ? 'Styles that use it show a usual font instead.' : 'Styles that use it show no picture there.',
+    submit: 'Delete',
+    danger: true,
+    working: 'Deleting…',
+    action: () => db.remove(doc),
+  });
+  if (done === null) return;
+  dialog.close();
   loadStyleAdmin();
 }
 

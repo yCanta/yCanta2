@@ -388,7 +388,22 @@ try {
   }
 
   // ---------- saving for the church ----------
-  await d.ev(`${P}.setTweak('wordFont', ${JSON.stringify(font.id)}), ${P}.prompt = () => 'Test Style ${tag}', ${P}.saveStyleForChurch(true).then(() => 'ok')`);
+  // the presentation's own question card (presAsk): type a name when it asks for one, then press its button or Cancel
+  const ask = async ({ name, cancel = false, shot } = {}) => {
+    await d.until(`!!${D}.getElementById('askBox')`, 'the question card');
+    const card = await d.ev(`(() => { const b = ${D}.getElementById('askBox'), go = b.querySelector('[type="submit"]');
+      return { title: b.querySelector('h4').textContent, text: b.querySelector('.ask-text').textContent, button: go.textContent, danger: go.classList.contains('danger') }; })()`);
+    if (shot) await d.shot(shot);
+    await d.ev(`(() => { const f = ${D}.querySelector('#askBox form'); f.dataset.answered = 1; ${name ? `f.elements.answer.value = ${JSON.stringify(name)};` : ''}
+      ${cancel ? `f.querySelector('[data-cancel]').click();` : 'f.requestSubmit();'} })(), 'ok'`);
+    // closed, or a new card in its place (a Replace question right after the name)
+    await d.until(`!${D}.querySelector('#askBox form[data-answered]')`, 'the card to close');
+    return card;
+  };
+  await d.ev(`${P}.setTweak('wordFont', ${JSON.stringify(font.id)}), ${P}.saving = ${P}.saveStyleForChurch(true), 'ok'`);
+  const naming = await ask({ name: 'Test Style ' + tag, shot: '6-ask-name' });
+  ok(naming.title === 'Save as a new style' && naming.button === 'Save' && !naming.danger, 'Save as a new style asks for a name in its own card', naming);
+  await d.ev(`${P}.saving.then(() => 'ok')`);
   const problem = await d.ev(`${D}.getElementById('styleProblem') && ${D}.getElementById('styleProblem').textContent`);
   if (problem) console.log('  (the save said:', problem + ')');
   // the device saves it, then it syncs to the server
@@ -405,6 +420,27 @@ try {
   const sent = await d.ev(`Object.keys(${P}.sharedFonts())`);
   ok(sent.length === 1 && sent[0] === font.id, "phones following get a saved style's font", sent);
   ok(await d.ev(`Object.keys(${P}.eval('stylePrefs').tweaks).length === 0 && ${P}.eval('stylePrefs').pick === ${JSON.stringify(saved && saved._id)}`), 'this device now uses it, with no changes of its own');
+  // the same name again (any capitals): it asks before replacing, like export Formats
+  const sameName = `db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true }).then(r => r.rows.map(x => x.doc)
+    .filter(doc => doc.type === 'style' && doc.name.toLowerCase() === ${JSON.stringify(('Test Style ' + tag).toLowerCase())}).map(doc => doc._id))`;
+  await d.ev(`${P}.saving = ${P}.saveStyleForChurch(true), 'ok'`);
+  await ask({ name: 'test style ' + tag });
+  const replace = await ask({ cancel: true, shot: '6-ask-replace' });
+  await d.ev(`${P}.saving.then(() => 'ok')`);
+  ok(replace.title === `Replace "Test Style ${tag}"?` && replace.danger && (await d.ev(sameName)).length === 1,
+    'a name the church already has asks to Replace it, and Cancel saves nothing', replace);
+  await d.ev(`${P}.saving = ${P}.saveStyleForChurch(true), 'ok'`);
+  await ask({ name: 'test style ' + tag });
+  await ask();
+  await d.ev(`${P}.saving.then(() => 'ok')`);
+  const kept = await d.ev(sameName);
+  ok(kept.length === 1 && kept[0] === (saved && saved._id) && await d.ev(`${P}.eval('stylePrefs').pick === ${JSON.stringify(saved && saved._id)}`),
+    'Replace saves into that style, so the church never has two by one name', kept);
+  // Save for the church asks first too: it changes the style for everyone
+  await d.ev(`${P}.saving = ${P}.saveStyleForChurch(false), 'ok'`);
+  const over = await ask({ cancel: true, shot: '6-ask-save-over' });
+  await d.ev(`${P}.saving.then(() => 'ok')`);
+  ok(over.title === `Save over "Test Style ${tag}"?` && over.button === 'Save', 'Save for the church asks before saving over the style', over);
   await d.ev(`${P}.useForChurch().then(() => 'ok')`);
   let churchPick = '';
   for (let tries = 0; tries < 60 && churchPick !== (saved && saved._id); tries++) {
@@ -433,7 +469,21 @@ try {
   await d.ev(`importStyle({ files: [new File([${JSON.stringify(file)}], 'style.json')], value: '' }).then(() => 'ok')`);
   const brought = await d.ev(`db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true }).then(r => r.rows.map(x => x.doc).find(doc => doc.name === ${JSON.stringify('Test Style ' + tag + ' file')}) || null)`);
   ok(brought && brought.basedOn === 'calm' && brought.values.chordSize === 75 && !('backPicture' in brought.values), 'a style comes in from a file, without the other church\'s picture', brought);
-  await d.ev(`deleteStyle(${JSON.stringify(saved && saved._id)}).then(() => 'ok')`); // its confirm is answered yes
+  // a church admin can delete a style from the presentation too, after its card asks
+  await d.ev(`${P}.loadChurchStyles().then(() => (${P}.pickStyle(${JSON.stringify(brought && brought._id)}), 'ok'))`);
+  ok(await d.ev(`!!${D}.querySelector('.style-admin .btn.danger')`), "the Style tab has Delete when a church style is picked");
+  await d.ev(`${P}.saving = ${P}.deleteChurchStyle(), 'ok'`);
+  const del = await ask({ shot: '6-ask-delete' });
+  await d.ev(`${P}.saving.then(() => 'ok')`);
+  const gone = await d.ev(`db.get(${JSON.stringify(brought && brought._id)}).then(() => 'there', () => 'gone')`);
+  ok(del.title === `Delete "Test Style ${tag} file"?` && del.danger && gone === 'gone' && await d.ev(`${P}.eval('stylePrefs').pick === ''`),
+    'Delete there asks, removes it, and the screen goes back to the church style', { del, gone });
+  // Admin's Delete asks in the app's own card
+  await d.ev(`window.deleting = deleteStyle(${JSON.stringify(saved && saved._id)}), 'ok'`);
+  await d.until(`!!document.querySelector('dialog.task-dialog[open] [type="submit"]')`, "Admin's delete card");
+  await d.shot('7-admin-delete');
+  await d.ev(`document.querySelector('dialog.task-dialog[open] [type="submit"]').click(), 'ok'`);
+  await d.ev(`window.deleting.then(() => 'ok')`);
   const after = await d.ev(`Promise.all([db.get(${JSON.stringify(saved && saved._id)}).then(() => 'there', () => 'gone'), db.get('settings')]).then(([s, set]) => ({ s, pick: set.presentationStyle }))`);
   ok(after.s === 'gone' && after.pick === 'plain', "deleting the church's style puts the church back on Plain", after);
 

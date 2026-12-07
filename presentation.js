@@ -2976,7 +2976,7 @@ function processKey(e){
   //console.log("key: '" + e.key +"'", "originalEvent.key: '" + e.originalEvent.key + "'", e);
   key = e.key;
   // Space or Enter on a box or button in the list or the help works it, and doesn't change the slide
-  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard')) {
+  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard, #askBox')) {
     return;
   }
   if((key == '/' || key == 's') & !isSearching()) {
@@ -4069,7 +4069,8 @@ function renderStyleBox() {
     html += '<div class="style-admin">' + (typeof picked === 'string' ? ''
         : '<button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>')
       + '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
-      + (styleId(picked) !== churchStyleId ? '<button type="button" class="btn" onclick="useForChurch()">Use for the whole church</button>' : '') + '</div>'
+      + (styleId(picked) !== churchStyleId ? '<button type="button" class="btn" onclick="useForChurch()">Use for the whole church</button>' : '')
+      + (typeof picked === 'string' ? '' : '<button type="button" class="btn danger" onclick="deleteChurchStyle()">Delete</button>') + '</div>'
       + '<p class="help-note">Church admins: ' + (typeof picked === 'string'
         ? BUILT_IN_STYLES[picked].name + ' is built in, so Save as a new style keeps these changes as one of the church\'s own.'
         : 'Save for the church keeps these changes in this style for everyone.') + ' Other people\'s changes stay on their own device.</p>'
@@ -4168,23 +4169,60 @@ function styleProblem(text) {
   p.textContent = text;
   p.hidden = !text;
 }
+// A question in the presentation's own card, worded and laid out like the app's (lib.js TaskDialog), which
+// can't show here: the presentation covers the app. Resolves with the name typed (when it asks for one), true,
+// or null when cancelled (Cancel, Esc, or a click outside the card).
+function presAsk({ title, text = '', field = null, submit, danger = false }) {
+  document.getElementById('askBox')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div id="askBox" role="dialog" aria-modal="true" aria-labelledby="askTitle"><div><form>'
+    + '<h4 id="askTitle"></h4><p class="ask-text"></p>'
+    + (field ? '<label><span></span><input name="answer" maxlength="60" autocomplete="off" spellcheck="false" required></label>' : '')
+    + '<div class="ask-buttons"><button type="button" class="btn" data-cancel>Cancel</button>'
+    + '<button type="submit" class="btn ' + (danger ? 'danger' : 'primary') + '"></button></div></form></div></div>');
+  const box = document.getElementById('askBox'), form = box.querySelector('form'), input = form.elements.answer;
+  box.querySelector('h4').textContent = title;
+  box.querySelector('.ask-text').textContent = text;
+  box.querySelector('[type="submit"]').textContent = submit;
+  if (field) {
+    form.querySelector('label span').textContent = field.label;
+    input.value = field.value || '';
+  }
+  return new Promise(resolve => {
+    const done = value => { box.remove(); resolve(value); };
+    form.addEventListener('submit', e => { e.preventDefault(); const name = input ? input.value.trim() : true; if (name) done(name); });
+    box.querySelector('[data-cancel]').addEventListener('click', () => done(null));
+    box.addEventListener('click', e => { if (e.target === box) done(null); });
+    // Esc closes only this card, not the Menu behind it
+    box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); done(null); } });
+    if (input) { input.focus(); input.select(); } else box.querySelector('[type="submit"]').focus();
+  });
+}
 // Church admins: this screen's look, kept in a church style for everyone (the one picked, or a new one)
 async function saveStyleForChurch(asNew) {
   const host = appHost();
   if (!host || !isChurchAdmin()) return;
   const picked = pickedStyle(), church = typeof picked === 'string' ? null : picked;
-  let name = church ? church.name : '';
+  let name = church ? church.name : '', id = church ? church.id : '';
+  const everyone = style => style.id === churchStyleId ? ', and every presentation starts in it' : '';
   if (asNew || !church) {
-    name = prompt('A name for this style', church ? church.name + ' 2' : 'Our style');
-    if (!name || !name.trim()) return;
-    name = name.trim().slice(0, 60);
-  }
+    name = await presAsk({ title: 'Save as a new style', text: "Name this look. It's kept with the church's styles, for every screen.",
+      field: { label: 'Name', value: church ? church.name + ' 2' : 'Our style' }, submit: 'Save' });
+    if (!name) return;
+    name = name.slice(0, 60);
+    // the church already has a style by that name: replace it, or stop (two styles with one name can't be told apart)
+    const same = churchStyles.find(style => style.name.trim().toLowerCase() === name.toLowerCase());
+    if (same && !await presAsk({ title: 'Replace "' + same.name + '"?', submit: 'Replace', danger: true,
+      text: 'The church already has a style by that name. This look replaces it for everyone who uses it' + everyone(same) + '.' })) return;
+    id = same ? same.id : '';
+    if (same) name = same.name;
+  } else if (!await presAsk({ title: 'Save over "' + church.name + '"?', submit: 'Save',
+    text: 'This look replaces ' + church.name + ' for everyone who uses it' + everyone(church) + ". Other people's own changes stay on their devices." })) return;
   const basedOn = church ? church.basedOn : picked;
   const values = { ...(church ? church.values : {}), ...stylePrefs.tweaks };
   const builtIn = resolveStyle(basedOn, {}).values; // keep only what differs from the built-in it's based on
   for (const key of Object.keys(values)) if (values[key] === builtIn[key]) delete values[key];
   const css = cssDraft !== null ? cssDraft : (church ? church.css : '');
-  const id = asNew || !church ? 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : church.id;
+  if (!id) id = 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   try {
     await host.db.upsert(id, doc => ({ ...doc, type: 'style', v: STYLE_VERSION, name, basedOn, values, css,
       updatedBy: host.user ? host.user._id : '', updatedAt: new Date().toISOString() }));
@@ -4193,6 +4231,23 @@ async function saveStyleForChurch(asNew) {
   }
   stylePrefs = { pick: id === churchStyleId ? '' : id, tweaks: {} };
   cssDraft = null;
+  saveStylePrefs();
+  await loadChurchStyles();
+}
+// Church admins: delete the church style picked, here as in Admin, Presentation styles (db.js deleteStyle)
+async function deleteChurchStyle() {
+  const host = appHost(), style = pickedStyle();
+  if (!host || !isChurchAdmin() || typeof style === 'string') return;
+  const isChurch = style.id === churchStyleId;
+  if (!await presAsk({ title: 'Delete "' + style.name + '"?', submit: 'Delete', danger: true,
+    text: "It's gone for everyone. Presentations that use it go back to " + (isChurch ? 'Plain' : "the church's style") + '.' })) return;
+  try {
+    await host.db.remove(await host.db.get(style.id));
+    if (isChurch) await host.db.upsert('settings', s => s.presentationStyle === style.id ? { ...s, presentationStyle: 'plain' } : false);
+  } catch (err) {
+    return styleProblem("Couldn't delete the style: " + (err.reason || err.message || err));
+  }
+  stylePrefs.pick = '';
   saveStylePrefs();
   await loadChurchStyles();
 }

@@ -22,6 +22,7 @@
         --text-color: black;
         --light-text-color: #555;
         --danger-text: crimson; /* a problem said in words (style.css) */
+        --danger-color: crimson; /* a button for deleting (style.css), the same in both palettes */
         --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
         --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
         --btn-color: white;
@@ -463,7 +464,7 @@
          card and the live bar (#51). They take the app's light or dark theme colors (style.css) to match what's
          on the screen, not the app's own theme (:root.ui-dark, from presentation.js updateSearchTheme()): a dark
          screen or cover gets the dark panels. The slides keep their own colors (--font-color, --bg-color). */
-      #help, #report, #suggestBox {
+      #help, #report, #suggestBox, #askBox {
         background-color: rgba(var(--background-color-rgb), .35);
         position: fixed;
         top: 0;
@@ -476,11 +477,11 @@
         padding: 1rem;
         overflow-y: auto;
       }
-      #help, #report, #suggestBox, #sugCard, #liveBar, #joinCard {
+      #help, #report, #suggestBox, #sugCard, #liveBar, #joinCard, #askBox {
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
         font-weight: normal;
       }
-      #help > div, #report > div, #suggestBox > div {
+      #help > div, #report > div, #suggestBox > div, #askBox > div {
         position: relative;
         background-color: var(--background-color);
         color: var(--text-color);
@@ -491,8 +492,52 @@
         margin-right: auto;
         box-shadow: var(--box-shadow-var);
       }
-      #report > div, #suggestBox > div {
+      #report > div, #suggestBox > div, #askBox > div {
         padding-top: 1rem;
+      }
+      /* A question (presentation.js presAsk): the app's TaskDialog in this page's panel card, over the Menu */
+      #askBox {
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #askBox > div {
+        box-sizing: border-box;
+        width: min(26rem, 100%);
+        margin: 0;
+        padding: 1.25rem 1.25rem 1rem;
+      }
+      #askBox h4 {
+        margin: 0 0 .75rem;
+        font-size: 1.15rem;
+      }
+      #askBox p {
+        margin: 0 0 1rem;
+      }
+      #askBox label {
+        display: block;
+        font-weight: bold;
+      }
+      #askBox .ask-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: .5rem;
+      }
+      #askBox .ask-buttons .btn { /* (over the panels' button margin, below) */
+        margin: 0;
+      }
+      #askBox label input {
+        margin-top: .35rem;
+      }
+      #askBox .btn.primary {
+        background-color: var(--song-color);
+        color: black;
+      }
+      #help .btn.danger, #askBox .btn.danger { /* deletes or can't be undone (style.css .btn.danger) */
+        background-color: var(--danger-color);
+        color: white;
       }
       /* Help & Settings scrolls inside its own card, so its header stays at the card's top */
       #help {
@@ -707,7 +752,7 @@
         outline-color: var(--search-fg, gray);
       }
       /* A button the way the app draws one (style.css .btn): a rounded pill with a soft shadow */
-      #help .btn, #report .btn, #suggestBox .btn, #sugCard .btn {
+      #help .btn, #report .btn, #suggestBox .btn, #sugCard .btn, #askBox .btn {
         box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
         border: none;
         font: inherit;
@@ -719,7 +764,7 @@
         margin: 0 0 0 .75rem;
         cursor: pointer;
       }
-      #help .btn:active, #report .btn:active, #suggestBox .btn:active, #sugCard .btn:active {
+      #help .btn:active, #report .btn:active, #suggestBox .btn:active, #sugCard .btn:active, #askBox .btn:active {
         transform: scale3d(0.9, 0.9, 1);
       }
       #help .btn.btn-stop {
@@ -1196,7 +1241,7 @@
         color: inherit;
       }
       /* Suggested songs (#51): the form a follower sends one with, and the card leaders answer on */
-      #suggestBox input, #sugCard input {
+      #suggestBox input, #sugCard input, #askBox input {
         font: inherit;
         width: 100%;
         margin: 0 0 .75rem;
