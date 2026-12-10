@@ -16,7 +16,8 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **`presentation.html` + `presentation.js`** — the projector/slide view, also usable
   standalone. Talks back to the parent via `window.parent.Live` and
   `window.presentationEnded` (defined in lib.js); announces readiness via
-  `window.presentationReady`.
+  `window.presentationReady`. It also borrows the parent's `remoteDb`, `qrcode` and
+  `openHelp`.
 - **`live.html` + `live.js`** — what a follower's phone opens. No account needed; reads
   the shared `ycanta_live` CouchDB database.
 
@@ -36,7 +37,8 @@ Three HTML entry points, all served as static files straight from the repo root:
   the column containers (`#songList`, `#song`, `#export`) to control which columns are
   expanded or collapsed. Dark mode toggles `html.dark`; accent colors use CSS custom
   properties (`--song-color`, `--songbookList-color`, `--songList-color`,
-  `--export-color`, …). There is no `--songbook-color`.
+  `--export-color`, …). There is no `--songbook-color`. Shared colors for grey text,
+  reds, the dark layer behind windows, and lines are listed in AGENTS.md's design rules.
 - **Icons (`icons.svg`)**: UI icons are `<symbol>` defs in `icons.svg`. Use the helper
   `icon(name)` in `lib.js`, which inlines the drawing once `icons.svg` has loaded. Don't
   write `<use href="icons.svg#…"/>` by hand: that's the slow path, and `icon()` only falls
@@ -77,7 +79,8 @@ receives every document change (local or synced) and dispatches by id prefix (se
    the strip; edits queue locally and sync later.
 2. Every change (local save, or arriving from the server) fires `dbChanges()`, which
    updates the UI piece by piece — this is how a song edited on one device appears on
-   another mid-session.
+   another mid-session. Synced songs often come in a burst (coming back online), so the
+   slow redraws (All Songs, Recent) wait until the burst is over and run once (`allSongsSoon`, `recentSongsSoon`).
 3. Before saving a song or songbook, `keepHistory()`/`saveWithHistory()` store the
    replaced version as an upload-only `h-` doc (see [Data model](Data-model.md)).
 4. `canEdit()` in `lib.js` answers "may this person edit this song or songbook?" (an

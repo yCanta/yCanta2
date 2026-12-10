@@ -54,7 +54,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 - **Before a production push**: run the full test order once (`wiki/Testing.md`), bump
   `CACHE_VERSION` in `sw.js`, then ask.
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
-  push. While working, check changes by hand in the browser. The two quick tests that need
+  push. While working, check changes by hand in the browser. The three quick tests that need
   no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`) are fine whenever you change the
   code they cover.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
@@ -76,8 +76,12 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 
 - **Reuse the shared styles.** Raised things use `--btn-color` (surface) and `--btn-raised`
   (shadow plus edge, built from `--btn-shadow-var` and `--btn-edge`); buttons use the `.btn` classes; folded sections
-  use the export page's `.export-more` cards. Don't add a color, shadow, variable or class
-  just for one component: look for the one that already does it, and ask if nothing fits.
+  use the export page's `.export-more` cards. Shared colors in `style.css` (each with a light and a
+  dark value): `--light-text-color` for grey text, `--danger-color` for delete buttons and error
+  marks, `--danger-text` for a problem said in words, `--scrim` for the dark layer behind an open
+  window, `--line-color` and `--line-strong` for borders and dividers. Don't add a color, shadow,
+  variable or class just for one component: look for the one that already does it, and ask if
+  nothing fits.
 - **The name button** at the top right (initials, and "Hi," on the home page) is a
   deliberate design. Don't change it or list it as a problem.
 - **The Info window** (`#dialog`, opened from ⓘ) is round on every screen size. Fix fit
