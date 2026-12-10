@@ -374,6 +374,7 @@ function dbChanges() {
       console.log('deleted: ' + id);
       const isOpen = id !== window.deletingId && location.hash.replace('#', '').split('&').some(part => part.split('?')[0] === id);
       if (id.startsWith('s-')) {
+        forgetSongSearch(id);
         recentSongsSoon();
         window.songbook_list?.remove('song-id', id);
         window.songbook_edit_togglesongs_list?.remove('song-id', id);

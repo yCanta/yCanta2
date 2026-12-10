@@ -28,11 +28,22 @@ function stripAccents(text) {
 // Hindi and Arabic word, and fixing the saved one would have meant saving every song again. Letters, marks
 // and numbers of every alphabet stay. Kept per song until the song changes, since All Songs is listed again
 // on every synced change.
+// (The song lists keep only the folded copy, in songSearchFolded, so this cache holds just the songs shown.)
 const songSearchCache = new Map(); // song id -> { rev, text }
 function songSearchText(doc) {
   if (!doc) return '';
   const kept = doc._id && doc._rev ? songSearchCache.get(doc._id) : null;
   if (kept && kept.rev === doc._rev) return kept.text;
+  const result = buildSongSearchText(doc);
+  if (doc._id && doc._rev) songSearchCache.set(doc._id, { rev: doc._rev, text: result });
+  return result;
+}
+// A deleted song's kept search text is let go, so the caches don't grow with songs that are gone
+function forgetSongSearch(id) {
+  songSearchCache.delete(id);
+  songFoldedCache.delete(id);
+}
+function buildSongSearchText(doc) {
   const song = songShape(doc);
   const spaces = value => String(value).replace(/\s{2,}/g, ' ');
   const list = (items, letter) => spaces(items.join(',') !== '' ? items.join(` ${letter}:`) : `!${letter}`);
@@ -50,14 +61,12 @@ function songSearchText(doc) {
     if (words) lines.add(words);
   }));
   const fields = [
-    `t:${song.title}`, `a:${list(song.authors, 'a')}`, `s:${list(song.scripture_ref, 's')}`,
+    `t:${doc.title == null ? '(no title)' : song.title}`,`a:${list(song.authors, 'a')}`, `s:${list(song.scripture_ref, 's')}`,
     `i:${text(song.introduction, 'i')}`, `k:${text(song.key, 'k')}`, `c:${list(song.categories, 'c')}`,
     `cp:${text(song.copyright, 'cp')}`, `yt:${number(doc.yt, 'yt')}`, `cclis:${number(doc.cclis, 'cclis')}`,
     `chords:${text(doc.chords, 'chords')}`, `addedBy:${person(doc.addedBy, 'addedBy')}`, `editedBy:${person(doc.editedBy, 'editedBy')}`,
   ];
-  const result = fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
-  if (doc._id && doc._rev) songSearchCache.set(doc._id, { rev: doc._rev, text: result });
-  return result;
+  return fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
 }
 
 // ---- A song's languages (#90): an optional `langs` list of two-letter codes on the song ("es", or
@@ -1508,8 +1517,9 @@ function newSearchList(container, options, values) {
 
 function highlightText(){
   // the search's own pieces, as typed (mark.js finds them without minding capitals or accents), with any
-  // "t:", "a:" and the like taken off the front
-  const text = searchPieces(document.querySelector('#songList .search').value).map(word => word.replace(/^.*?:/, ''));
+  // "t:", "a:" and the like taken off the front. Only those: "romans 8:28" keeps its whole reference.
+  const text = searchPieces(document.querySelector('#songList .search').value)
+    .map(word => word.replace(/^(t|a|s|i|k|c|cp|yt|cclis|chords|addedby|editedby):/i, ''));
   if(!document.getElementById('song').classList.contains('edit')){
     instance.unmark().mark(text, {
       "exclude": [
@@ -2401,7 +2411,7 @@ const songFoldedCache = new Map(); // song id -> { rev, text }
 function songSearchFolded(doc) {
   const kept = doc._id && doc._rev ? songFoldedCache.get(doc._id) : null;
   if (kept && kept.rev === doc._rev) return kept.text;
-  const text = foldForSearch(songSearchText(doc));
+  const text = foldForSearch(buildSongSearchText(doc)); // not through songSearchText: one copy per song, not two
   if (doc._id && doc._rev) songFoldedCache.set(doc._id, { rev: doc._rev, text });
   return text;
 }
@@ -2410,7 +2420,7 @@ function mapSongbookRowToValue(row) {
   return { 'songbook-id':           row.doc._id,
     'songbook-rev':                 row.doc._rev,
     // what the songbooks list searches, folded (its sort uses it too, so the sort doesn't mind capitals)
-    'songbook-title': foldForSearch('t:' + row.doc.title + '\0'
+    'songbook-title': foldForSearch('t:' + (row.doc.title ?? '(no title)') + '\0'
   + 'addedBy:' + userName(row.doc.addedBy) + '\0'
   + 'editedBy:' + userName(row.doc.editedBy) + '\0'),
     'link': '#'+row.doc._id,
@@ -2452,7 +2462,7 @@ function mapSongRowToValue(row) {
     } 
     status = status;
     title = row.deletedTitle ? `${row.deletedTitle} (deleted)` : "Deleted";
-    search = title; // found by its old title, or "deleted" (a list searches only song-search, not the name shown)
+    search = foldForSearch(title); // found by its old title, or "deleted" (a list searches only song-search, not the name shown)
   }
   else {
     id = row.doc._id;
@@ -2463,7 +2473,7 @@ function mapSongRowToValue(row) {
   }
   return { 'song-id':           id,
     'song-rev':                 rev,
-    'song-search':              foldForSearch(search), // (a song's is folded already; folding again changes nothing)
+    'song-search':              search, // folded already: a song's from its cache, a deleted one's just above
     'song-status':              status,
     'song-deleted':             deleted,
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)

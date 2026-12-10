@@ -40,7 +40,8 @@ Amazing grace, how sweet the sound</pre>
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
-      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>`],
+      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>
+      <p>The Songbooks list puts your favorite songbooks first, then the rest, each in A to Z order without minding capitals.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
