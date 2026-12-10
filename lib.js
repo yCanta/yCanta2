@@ -3385,15 +3385,23 @@ function readingChoices(input, use) {
   };
   const shorten = text => (text.length > 90 ? text.slice(0, 90).replace(/\s+\S*$/, '') + '…' : text);
   async function find(text, mine) {
-    show('<span class="row-hint">Looking through the Bible…</span>');
+    // The first time on a device the whole Bible downloads (about 12 MB): how far along, so it never looks stuck
+    const waiting = () => {
+      const percent = BibleList.progress();
+      return `<span class="row-hint">${percent === null ? 'Looking through the Bible…' : `Getting the Bible ready to search… ${percent}%`}</span>`;
+    };
+    show(waiting());
+    const ticker = setInterval(() => { if (mine === runs) el.innerHTML = waiting(); }, 300);
     let result;
     try {
       result = await BibleList.verses(text, READING_CHOICES);
     } catch (err) {
+      clearInterval(ticker);
       if (mine === runs) show(`<span class="row-hint">${navigator.onLine ? "The Bible couldn't load for searching."
         : 'Finding verses by their words needs the Bible on this device first. Connect to the internet once to load it.'}</span>`);
       return;
     }
+    clearInterval(ticker);
     if (mine !== runs) return; // more was typed meanwhile
     const { list, total } = result;
     show(list.map((verse, i) => `<button type="button" role="option" tabindex="-1" id="${el.id}_${i}" data-ref="${escapeHtml(verse.ref)}">`

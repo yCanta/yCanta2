@@ -140,18 +140,24 @@ self.addEventListener('fetch', function(evt) {
 
   // A Bible file: from its own cache if it's there, else fetched once and kept (never checked again). Kept only
   // if it's whole: one cut off on the way (it happened through githack, #160) would stay broken for good.
+  // The page gets it as it comes in, and it's checked and kept after: held back until the whole file was in,
+  // the page saw nothing for so long on a slow connection that it gave up on a book still downloading
+  // (bible.js download).
   if (/\/bible\/[^?]*\.json$/.test(url.pathname)) {
-    return evt.respondWith(caches.open(BIBLE_CACHE).then(cache => cache.match(evt.request, {ignoreSearch: true}).then(kept =>
-      kept || fetch(evt.request).then(async response => {
-        if (!response.ok) return response;
-        try {
-          JSON.parse(await response.clone().text());
-        } catch (err) {
-          return response; // not kept: the page sees it's broken, and it's fetched again next time
+    // Matched exactly: the app never adds a ?... to a Bible file's address, and ignoring one made each lookup
+    // look through every file kept (about 2.7 seconds for the whole Bible on a fast computer; exact, 0.1)
+    return evt.respondWith(caches.open(BIBLE_CACHE).then(cache => cache.match(evt.request).then(kept => {
+      if (kept) return kept;
+      return fetch(evt.request).then(response => {
+        if (response.ok) {
+          evt.waitUntil(response.clone().text().then(text => {
+            JSON.parse(text); // not kept if it's cut off: the page sees it's broken, and it's fetched again next time
+            return cache.put(evt.request, new Response(text, {headers: {'Content-Type': 'application/json'}}));
+          }).catch(() => {})); // a full disk: shown now, just not kept
         }
-        await cache.put(evt.request, response.clone()).catch(() => {}); // a full disk: shown now, just not kept
         return response;
-      }))));
+      });
+    })));
   }
 
   evt.respondWith(

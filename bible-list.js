@@ -148,13 +148,18 @@ const BibleList = (() => {
 
   // The first search's download, counted for its "Getting the Bible ready" note: books fetched so far of each
   // translation still loading. Kept here, not in one search, so the count goes on while more is typed.
-  const loadingNow = new Map(); // translation id -> { done, of }
+  const loadingNow = new Map(); // translation id -> { done, of, over } (over: finished, or failed)
   const LOADING = 'Getting the Bible ready to search…';
-  function showProgress() {
+  // How far along the loading is, as a percent (null: nothing loading). A reading's box shows it too.
+  function progress() {
     let done = 0, of = 0;
     loadingNow.forEach(p => { done += p.done; of += p.of; });
+    return of ? Math.round(100 * done / of) : null;
+  }
+  function showProgress() {
     const el = listEl()?.querySelector('.bible-note.loading');
-    if (el && of) el.textContent = `${LOADING} ${Math.round(100 * done / of)}%`;
+    const percent = progress();
+    if (el && percent !== null) el.textContent = `${LOADING} ${percent}%`;
   }
 
   // Books are fetched a few at a time, in the order asked (the church's translation first). All 198 at once
@@ -203,7 +208,11 @@ const BibleList = (() => {
           at: books.flatMap(book => book.at),
         }));
       loading.catch(() => index.delete(id)) // a failed download is tried again next time
-        .finally(() => loadingNow.delete(id));
+        .finally(() => {
+          // A translation that's done stays counted until all are, so the percent never goes back down
+          progress.over = true;
+          if ([...loadingNow.values()].every(p => p.over)) loadingNow.clear();
+        });
       index.set(id, loading);
     }
     return index.get(id);
@@ -303,5 +312,5 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search, showOpen, prepare, verses, pick(id) { picked = id; }, get picked() { return picked; } };
+  return { ID, open, leave, search, showOpen, prepare, verses, progress, pick(id) { picked = id; }, get picked() { return picked; } };
 })();
