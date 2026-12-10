@@ -2419,6 +2419,12 @@ span.deleteicon input {
 }
 
 /*Login CSS */
+#lower {
+  overflow: hidden; /* the columns scroll on their own */
+}
+body.login #lower {
+  overflow-y: auto; /* the login box scrolls on a short screen, like a phone on its side, so Login can be reached */
+}
 #login > input {
   width: calc(100% - 2rem);
 }
@@ -2453,6 +2459,11 @@ span.deleteicon input {
 }
 .login #login {
   display: block;
+}
+@media (max-height: 500px) {
+  #login {
+    margin-top: 1rem; /* less empty room above the box on a short screen */
+  }
 }
 .login #login + div {
   display: none;
