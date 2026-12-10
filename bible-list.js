@@ -314,3 +314,4 @@ const BibleList = (() => {
 
   return { ID, open, leave, search, showOpen, prepare, verses, progress, pick(id) { picked = id; }, get picked() { return picked; } };
 })();
+window.BibleList = BibleList; // a top-level const isn't on window by itself: the presentation, in a frame, finds verses with it

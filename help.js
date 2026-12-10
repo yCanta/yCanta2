@@ -71,6 +71,10 @@ Amazing grace, how sweet the sound</pre>
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
+    ['Bible verses', `<p>Press <b>s</b> and type a reference, like John 3:16-18, then Enter to show it. To find a verse by
+      its words, start with <b>v:</b>, like <b>v: still waters</b>: the verses that have them are listed, using the same
+      rules as song search. Pick one with its number or Enter, and its reference goes in the box. You can make it longer,
+      like Psalm 23:1-6, then Enter shows it. The first time on a device the whole Bible loads, which takes a moment.</p>`],
     ['CCLI', `<p>When a presentation ends, a note lists what was on screen long enough to count for your CCLI report. Open it
       to copy the list.</p>`],
   ]},

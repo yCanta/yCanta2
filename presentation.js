@@ -299,12 +299,17 @@ function bibleTranslation() {
 }
 
 // The reference in the search box, if it is one: { text, label, translation }. Not after "s:": that searches
-// the songs' scripture references, as it always has, and its numbers pick a song.
+// the songs' scripture references, as it always has, and its numbers pick a song. Not after "v:" either: that
+// finds verses by their words (searchVerses).
 function bibleRefIn(text) {
-  if (typeof Bible === 'undefined' || /^\s*s\s*:/i.test(text)) return null;
+  if (typeof Bible === 'undefined' || /^\s*[sv]\s*:/i.test(text)) return null;
   const found = Bible.parse(text);
   if (found.error) return null;
-  return { text, label: found.label, translation: bibleTranslation() };
+  // A verse picked from a v: search that only matched in another translation shows in that one, while the box
+  // still names its chapter (made longer, "Psalm 23:1-6", it stays in it)
+  const part = found.parts[0];
+  const picked = versePicked && part.book.id === versePicked.book && part.chapter === versePicked.chapter ? versePicked.translation : null;
+  return { text, label: found.label, translation: picked || bibleTranslation() };
 }
 
 // Is a reference being typed, so a number goes on it instead of picking a search result? A book's name and
@@ -317,10 +322,10 @@ function typingReference() {
 }
 
 // Show a passage: put it in after the song on screen (or in place of a passage on screen) and go to it
-async function showPassage(refText) {
+async function showPassage(refText, translation = bibleTranslation()) {
   let passage;
   try {
-    passage = await Bible.passage(refText, bibleTranslation());
+    passage = await Bible.passage(refText, translation);
   } catch (err) {
     // offline, the same plain words as the song page, not "Failed to fetch" (UX audit #23)
     showBibleProblem(navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.");
@@ -2156,8 +2161,88 @@ function renderLangRows() {
         shown === version, 'setSecondLang(secondLang, this.value)')).join('') + '</span></div>' : '');
 }
 
+// ---- Verses by their words (#160). "v:" and some words from a verse ("v: still waters") list the verses that
+// have them, found by the app's own Bible search (BibleList.verses in bible-list.js, in the app's page around
+// this one), with the same rules as the Bible's list. Picking one (its number, Enter for the first, or a click)
+// puts its reference in the box, "Psalm 23:2", where it can be made longer, "Psalm 23:1-6", before Enter shows
+// it. Only after v:, so song search never waits on the Bible, and nothing shows up late under a song list.
+const VERSE_START = /^\s*v\s*:\s*/i;
+let versePicked = null; // the chapter of a verse picked from a v: search, and its translation: { book, chapter, translation }
+let verseWords = null; // the words last searched, so a key that doesn't change them (Shift) doesn't search again
+let verseRuns = 0, verseTimer = null, verseTicker = null;
+function appBibleList() {
+  try { return window.parent !== window && window.parent.BibleList ? window.parent.BibleList : null; }
+  catch (err) { return null; }
+}
+function stopVerseSearch() {
+  clearTimeout(verseTimer);
+  clearInterval(verseTicker);
+  verseRuns++;
+  verseWords = null;
+}
+function showVerseNote(text) {
+  document.getElementById('searchresults').innerHTML = '<div class="count">' + escapeText(text) + '</div>';
+}
+function searchVerses(words) {
+  if (words === verseWords) return;
+  stopVerseSearch();
+  verseWords = words;
+  const mine = verseRuns;
+  versePicked = null;
+  last_search_results = [];
+  const info = document.querySelector('#searchbox > span.info');
+  if (info) info.textContent = '';
+  const list = appBibleList();
+  // (a presentation saved to a file, or a phone following along, has no app around it)
+  if (!list) return showVerseNote("Finding verses by their words works only when presenting from the app. A reference, like John 3:16, works here.");
+  list.prepare(); // its words, ready to search by the time some are typed
+  if (words.replace(/[^\p{L}]/gu, '').length < 3) return showVerseNote('Type some words from a verse after v:');
+  verseTimer = setTimeout(async () => { // a pause in typing first, as in the Bible's list
+    // The first time on a device the whole Bible downloads: how far along, so it never looks stuck
+    const waiting = () => {
+      const percent = list.progress();
+      showVerseNote(percent === null ? 'Looking through the Bible…' : 'Getting the Bible ready to search… ' + percent + '%');
+    };
+    waiting();
+    verseTicker = setInterval(() => { if (mine === verseRuns) waiting(); }, 300);
+    let found;
+    try {
+      found = await list.verses(words, MAX_SEARCH_RESULTS);
+    } catch (err) {
+      clearInterval(verseTicker);
+      if (mine === verseRuns) showVerseNote(navigator.onLine ? "The Bible couldn't load for searching."
+        : 'Finding verses by their words needs the Bible on this device first. Connect to the internet once to load it.');
+      return;
+    }
+    clearInterval(verseTicker);
+    if (mine !== verseRuns || !isSearching()) return; // more was typed, or the search closed
+    last_search_results = found.list.map(verse => ({ verseRef: verse.ref, from: verse.from }));
+    const shorten = text => (text.length > 120 ? text.slice(0, 120).replace(/\s+\S*$/, '') + '…' : text);
+    const rows = found.list.map((verse, i) => '<div onclick="javascript:void(searchResult(' + (i + 1) + '));">'
+      + '<span class="count">[' + (i + 1) + ']</span> <span class="song">' + escapeText(verse.ref) + '</span>'
+      + (verse.from ? ' (' + escapeText(verse.from) + ')' : '') + ': '
+      + '<span class="matchline">' + escapeText(shorten(verse.text)) + '</span></div>');
+    if (!found.total) rows.push('<div class="count">No verse has that. Check the spelling, or try fewer words.</div>');
+    else if (found.total > found.list.length) rows.push('<div class="count">' + (found.total - found.list.length) + ' more verses. Add a word to narrow it down.</div>');
+    document.getElementById('searchresults').innerHTML = rows.join('\n');
+    if (info) info.textContent = '  showing ' + found.list.length + ' of ' + found.total;
+  }, 250);
+}
+// A verse picked: its reference goes in the box, found there as a reference (Enter shows it)
+function pickVerse(hit) {
+  const found = Bible.parse(hit.verseRef);
+  versePicked = hit.from && !found.error ? { book: found.parts[0].book.id, chapter: found.parts[0].chapter, translation: hit.from } : null;
+  stopVerseSearch();
+  const input = document.querySelector('#searchbox input');
+  input.value = hit.verseRef;
+  input.focus();
+  searchDatabase();
+}
+
 function searchDatabase(){
   const text = document.querySelector('#searchbox input').value.trim();
+  if (VERSE_START.test(text)) return searchVerses(text.replace(VERSE_START, ''));
+  stopVerseSearch();
   if(text.length < 2) {
     document.getElementById('searchresults').innerHTML = '';
     return;
@@ -2206,7 +2291,7 @@ function searchDatabase(){
   // A Bible reference ("John 3:16-18", "Ps 23") is the first result: its verses, then the songs that cite it (#157)
   const ref = bibleRefIn(text);
   if (ref) {
-    matches = [{ bibleRef: ref.text }].concat(matches.slice(0, MAX_SEARCH_RESULTS - 1));
+    matches = [{ bibleRef: ref.text, translation: ref.translation }].concat(matches.slice(0, MAX_SEARCH_RESULTS - 1));
   }
   last_search_results = matches;     // save for future reference
 
@@ -2269,6 +2354,9 @@ function endSearch(){
   document.body.classList.remove('searching');
   searchbox.querySelector('input').value = '';
   document.getElementById('searchresults').innerHTML = '';
+  stopVerseSearch();
+  versePicked = null;
+  last_search_results = [];
   const infoSpan = searchbox.querySelector('span.info');
   if(infoSpan) infoSpan.textContent = '';
 }
@@ -2277,8 +2365,9 @@ function searchResult(n){
   if(n > last_search_results.length){
     return;
   }
+  if (last_search_results[n - 1].verseRef) return pickVerse(last_search_results[n - 1]); // found with v:
   if (last_search_results[n - 1].bibleRef) {
-    showPassage(last_search_results[n - 1].bibleRef);
+    showPassage(last_search_results[n - 1].bibleRef, last_search_results[n - 1].translation);
     endSearch();
     return;
   }
@@ -2932,6 +3021,11 @@ function processKey(e){
   //}
 
   //console.log("key: '" + key +"'", e);
+
+  // A verse found with v: picked by its number or Enter: its reference goes in the box, and the key isn't
+  // typed after it ("Psalm 23:21")
+  if (e.type === 'keydown' && isSearching() && last_search_results.some(hit => hit.verseRef)
+    && (key === 'Enter' || (/^[1-9]$/.test(key) && Number(key) <= last_search_results.length))) e.preventDefault();
 
   if(key in presentation_key_map){
   //  console.log("Presentation map function: ", presentation_key_map[key])
