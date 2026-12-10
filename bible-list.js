@@ -94,8 +94,9 @@ const BibleList = (() => {
       setCount('');
     }
     // Get the text ready to search now, while the list is looked at, so a search is usually quick by the time
-    // one is typed. One that can't load (offline) is tried again at the search.
-    Bible.translations().forEach(t => load(t.id).catch(() => {}));
+    // one is typed. The church's translation first. One that can't load (offline) is tried again at the search.
+    churchBible().then(church => [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)]
+      .forEach(id => load(id).catch(() => {}))).catch(() => {});
   }
 
   // The open chapter's button (or verse) in view, when it's out of sight: opened from a link, or coming back
@@ -150,6 +151,25 @@ const BibleList = (() => {
     if (el && of) el.textContent = `${LOADING} ${Math.round(100 * done / of)}%`;
   }
 
+  // Books are fetched a few at a time, in the order asked (the church's translation first). All 198 at once
+  // shared a slow connection so thinly that none finished until nearly all did, and the count sat still.
+  const AT_ONCE = 8;
+  let fetching = 0;
+  const waiting = [];
+  function fewAtATime(job) {
+    return new Promise((resolve, reject) => {
+      const run = () => {
+        fetching++;
+        job().then(resolve, reject).finally(() => {
+          fetching--;
+          waiting.shift()?.();
+        });
+      };
+      if (fetching < AT_ONCE) run();
+      else waiting.push(run);
+    });
+  }
+
   // One translation's verses in plain lists, loaded and folded once. at[i] says where verse i is, as one number:
   // its book's place in the list, chapter and verse (book * 1000000 + chapter * 1000 + verse), which also sorts.
   function load(id) {
@@ -159,7 +179,7 @@ const BibleList = (() => {
       loadingNow.set(id, progress);
       // Each book is folded as it comes, so the work is done in small pieces and the page stays smooth to scroll
       // while it loads (all at once, it held the page still for a moment, longer on a phone)
-      const loading = Promise.all(Bible.books().map((book, b) => Bible.chapters(id, book.id).then(bookChapters => {
+      const loading = Promise.all(Bible.books().map((book, b) => fewAtATime(() => Bible.chapters(id, book.id)).then(bookChapters => {
         const text = [], folded = [], at = [];
         bookChapters.forEach((verses, c) => verses.forEach((words, v) => {
           if (!words) return;
