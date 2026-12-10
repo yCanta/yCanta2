@@ -935,6 +935,7 @@
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
         await showReading(ref);
         if (/^v\d+$/.test(piece[1] || '')) showVerse(piece[1].slice(1)); // a verse the Bible's search found (#160)
+        if (window.songbook?._id === BibleList.ID) BibleList.showOpen(); // its button in the Bible's list, in view
         if (piece[1] == 'export') { // the reading alone, as a one-song PDF of its verses
           document.getElementById('export').classList.add('active');
           if (piece[1] !== context.oldHashOb[route] || context.oldHashOb['login']) {

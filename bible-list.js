@@ -1,6 +1,6 @@
 // The Bible in the Songbooks list (#160): a book you can read, not one you edit. It opens in the songbook column
-// like any songbook, with a header for each book of the Bible and its chapters as small numbered buttons under
-// it. A chapter opens in the song column, as a reading in a songbook does (showReading).
+// like any songbook, with a header for each book of the Bible and its chapters under it, one row each, as a
+// songbook lists its songs. A chapter opens in the song column, as a reading in a songbook does (showReading).
 //
 // Its search box looks through every word of the Bible, in all three translations, so a half-remembered phrase
 // finds the passage. The rules are the song search's: no quotes means the whole text is one phrase; quoted
@@ -22,6 +22,17 @@ const BibleList = (() => {
   let timer = null;
   let runs = 0; // each search's number: a slow one that finishes after a newer one leaves the list alone
   let tipsBefore = null; // the search box's own tips and placeholder, put back on leaving the Bible
+  let headerWatch = null;
+
+  // A book's header sticks just under the songbook's title and search box, which stick at the top too. Their
+  // height changes with the screen's width, so it's measured, and again whenever it changes.
+  function watchHeader() {
+    const content = document.getElementById('songbook_content');
+    const header = document.getElementById('songbook_header');
+    const set = () => content.style.setProperty('--bible-header-top', header.offsetHeight + 'px');
+    set();
+    if (!headerWatch && window.ResizeObserver) (headerWatch = new ResizeObserver(set)).observe(header);
+  }
 
   const box = () => document.querySelector('#songbook_content .search');
   const tips = () => document.querySelector('#songbook_content .search-tips');
@@ -46,7 +57,7 @@ const BibleList = (() => {
 
   function chapters() {
     return chapterRows ||= Bible.books().flatMap(book => [header(book),
-      ...book.verses.map((_, i) => row('reading', readingHash(chapterRef(book, i + 1)), `<span class="bible-ch">${i + 1}</span>`))]);
+      ...book.verses.map((_, i) => row('reading', readingHash(chapterRef(book, i + 1)), `<span class="bible-ch">Chapter ${i + 1}</span>`))]);
   }
 
   // Put these rows in the list. Another songbook's search or filter doesn't apply here, so both are let go.
@@ -74,9 +85,27 @@ const BibleList = (() => {
     box().placeholder = 'Search the Bible';
     if (tips()) tips().title = BIBLE_TIPS;
     setSongbookInfo(window.songbook);
+    watchHeader();
     await Bible.ready();
     if (box().value.trim()) search(box().value);
-    else { show(chapters()); setCount(''); }
+    else {
+      show(chapters());
+      setCount('');
+    }
+  }
+
+  // The open chapter's button (or verse) in view, when it's out of sight: opened from a link, or coming back
+  // to the Bible, the list would start at Genesis. Called once the chapter is open (the router), since opening
+  // it changes the columns' widths. Only the list scrolls: scrollIntoView moved the whole page too.
+  function showOpen() {
+    // found by its link, as updateAllLinks lights it (which happens after this, at the end of the route)
+    const here = decodeURIComponent(location.hash);
+    const open = window.songbook_list?.items.find(item => decodeURIComponent(item.values().link) === here)?.elm;
+    const scroller = open?.closest('.subcolumn');
+    if (!open || !scroller) return;
+    const top = open.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const header = document.getElementById('songbook_header').offsetHeight;
+    if (top < header || top > scroller.clientHeight - open.offsetHeight) scroller.scrollTop += top - scroller.clientHeight / 2;
   }
 
   // Another songbook is opening: its list searches its own way again (buildSongbookList comes here)
@@ -191,5 +220,5 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search };
+  return { ID, open, leave, search, showOpen };
 })();

@@ -1599,34 +1599,22 @@ li[data-song-id="reading"] > a::before {
 li[data-song-id="reading"] > a {
   font-style: italic;
 }
-/* The Bible in the songbook column (#160): each book's header, its chapters as small numbered buttons in rows
-   under it, and a search's verses each on their own line. The header of the book scrolling by stays at the top. */
-#songbook_content.bible-list .list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem;
-}
-#songbook_content.bible-list li {
-  flex: 1 1 100%;
-}
+/* The Bible in the songbook column (#160): each book's header with its chapters under it, one row each like a
+   songbook's songs, or a search's verses. The header of the book scrolling by stays at the top. */
 #songbook_content.bible-list li[data-song-id="section"] {
   position: sticky;
-  top: 0;
+  top: var(--bible-header-top, 6rem); /* just under the title and search box, which stick too (BibleList measures them) */
   z-index: 1;
   margin-top: .5rem;
 }
-#songbook_content.bible-list li:has(.bible-ch) {
-  flex: 0 0 2.75rem;
-}
-#songbook_content.bible-list li:has(.bible-ch) > a {
-  text-align: center;
-  font-style: normal;
+#songbook_content.bible-list #songbook_header {
+  z-index: 2; /* a book's header slides under the title and search box, not over them */
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */
 }
-#songbook_content.bible-list li:has(.bible-hit) > a {
-  font-style: normal;
+#songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a {
+  font-style: normal; /* plain, like a song's row */
 }
 .bible-hit small, .bible-note {
   color: var(--light-text-color);
