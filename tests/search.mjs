@@ -4,7 +4,7 @@
 // With SHOW=1 in front, it also prints how many songs each search finds.
 //
 // Search used to run inside list.min.js. lib.js now does it (searchPieces, searchTerms, searchFinds,
-// rowSearchTexts, runListSearch), so a songbook's section headers can stay above the songs that match under
+// foldForSearch, rowSearchText, runListSearch), so a songbook's section headers can stay above the songs that match under
 // them. What's checked:
 //   1. The same songs are found as before. The old search code is taken out of list.min.js and run on the
 //      same rows and the same searches, from "Public Domain.json" plus rows with accents, Arabic and Hindi.
@@ -39,8 +39,8 @@ const libLine = start => {
 const ctx = { console, WeakMap, Map, Set };
 vm.createContext(ctx);
 vm.runInContext([
-  libLine('const ARABIC_MARKS'), libLine('const searchFolded'),
-  ...['stripAccents', 'searchPieces', 'searchTerms', 'searchFinds', 'rowSearchTexts', 'settleHeaders', 'runListSearch'].map(libFunction),
+  libLine('const ARABIC_MARKS'), libLine('const searchColumnKeys'),
+  ...['stripAccents', 'searchPieces', 'searchTerms', 'searchFinds', 'foldForSearch', 'rowSearchText', 'settleHeaders', 'runListSearch'].map(libFunction),
 ].join('\n'), ctx, { filename: 'lib-search-functions.js' });
 const { stripAccents, searchPieces, runListSearch } = ctx;
 
@@ -109,7 +109,7 @@ for (const text of searches) {
 console.log(`${same} of ${searches.length} searches find the same songs as list.min.js did`);
 
 // ---- 2. The rule, as help.js says it
-const finds = (text, texts) => ctx.searchFinds(ctx.searchTerms(text), texts.map(t => stripAccents(t.toLowerCase())));
+const finds = (text, texts) => ctx.searchFinds(ctx.searchTerms(text), texts.map(ctx.foldForSearch).join('\0'));
 ok(finds('amazing grace', ['Amazing grace how sweet']), 'no quotes: a phrase is found');
 ok(!finds('grace amazing', ['Amazing grace how sweet']), 'no quotes: the words out of order are not');
 ok(finds('"grace" amazing', ['Amazing grace how sweet']), 'quotes: every piece, in any order');

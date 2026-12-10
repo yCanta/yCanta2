@@ -1412,22 +1412,36 @@ function searchTerms(text) {
   return searchPieces(stripAccents(String(text ?? '').toLowerCase()));
 }
 
-// Is every piece somewhere in one of a record's (folded) texts?
-function searchFinds(terms, texts) {
-  return terms.length > 0 && terms.every(term => texts.some(text => text.includes(term)));
+// Is every piece somewhere in a record's folded text? (Plain loops: this runs once per row on every key.)
+function searchFinds(terms, text) {
+  if (!terms.length) return false;
+  for (let i = 0; i < terms.length; i++) if (!text.includes(terms[i])) return false;
+  return true;
 }
 
-// A list row's texts to search, folded. Kept per row until its text changes, so typing doesn't fold every
-// song's words again on each key.
-const searchFolded = new WeakMap(); // a List.js row -> { raw, folded }
-function rowSearchTexts(item, columns) {
+// A row's text for searching: in small letters. Its accents are already off: the text a list searches is made
+// with stripAccents when the row is (song-search, songbook-title, a category's search), as list.min.js expected.
+// Taking them off again here made the first search after a list loads several times slower (tests/search-speed.mjs).
+function foldForSearch(value) {
+  return value == null ? '' : String(value).toLowerCase();
+}
+
+// A list row's text to search: its search columns folded, with a NUL between them (nobody can type one, so a
+// piece is still only found inside one column). Kept on the row until its text changes, so typing doesn't fold
+// every song's words again on each key. `columnsKey` names the columns, so another set isn't mistaken for these.
+const searchColumnKeys = new Map(); // one string for each set of columns, so rows compare it in one step
+function rowSearchText(item, columns, columnsKey) {
   const values = item.values();
-  const raw = columns.map(column => (values[column] == null ? '' : String(values[column])));
-  const kept = searchFolded.get(item);
-  if (kept && kept.raw.every((text, i) => text === raw[i])) return kept.folded;
-  const folded = raw.map(text => stripAccents(text.toLowerCase()));
-  searchFolded.set(item, { raw, folded });
-  return folded;
+  const kept = item.searchKept;
+  if (kept && kept.columnsKey === columnsKey) {
+    let same = true;
+    for (let i = 0; i < columns.length; i++) if (values[columns[i]] !== kept.raw[i]) { same = false; break; }
+    if (same) return kept.text;
+  }
+  const raw = columns.map(column => values[column]);
+  const text = raw.map(foldForSearch).join('\0');
+  item.searchKept = { columnsKey, raw, text };
+  return text;
 }
 
 // Headers (a songbook's sections) stay above what matches under them: a header shows when any row under it
@@ -1461,10 +1475,14 @@ function runListSearch(list, text) {
   }
   return list.search(text, (folded, columns) => {
     const terms = searchTerms(folded);
+    const joined = columns.join('\0');
+    const columnsKey = searchColumnKeys.get(joined) || (searchColumnKeys.set(joined, joined), joined);
     const ownFound = new Set();
-    for (const item of list.items) {
-      item.found = !!list.searchKeep?.(item) || searchFinds(terms, rowSearchTexts(item, columns));
-      if (item.found && list.searchHeader?.(item)) ownFound.add(item);
+    const { items, searchKeep: keep, searchHeader: isHeader } = list;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      item.found = (keep && keep(item)) || searchFinds(terms, rowSearchText(item, columns, columnsKey));
+      if (item.found && isHeader && isHeader(item)) ownFound.add(item);
     }
     if (list.searchHeader) {
       settleHeaders(list, item => item.found && (!list.filtered || item.filtered), header => !list.filtered && ownFound.has(header));
