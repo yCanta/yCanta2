@@ -2443,13 +2443,13 @@ function mapSongRowToValue(row) {
 
   if(row.id=="section"){
     id = row.id;
-    search = row.title;
+    search = foldForSearch(row.title);
     title = row.title;
   }
   else if(row.id=="reading"){ // a Bible reading (#157): its reference, or "New Reading" in "Add songs"
     id = row.id;
     title = row.ref ?? row.title ?? '';
-    search = row.search ?? title;
+    search = foldForSearch(row.search ?? title);
   }
   else if(deleted){
     deleted = true;
@@ -2473,7 +2473,7 @@ function mapSongRowToValue(row) {
   }
   return { 'song-id':           id,
     'song-rev':                 rev,
-    'song-search':              search, // folded already: a song's from its cache, a deleted one's just above
+    'song-search':              search, // folded already, by each kind of row above (a song's comes from its cache)
     'song-status':              status,
     'song-deleted':             deleted,
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
