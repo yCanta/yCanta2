@@ -50,7 +50,8 @@ Amazing grace, how sweet the sound</pre>
       it was found in. The BSB, WEB and KJV buttons above a chapter switch between them, the next chapters
       you open stay in the one you picked, and Export prints the one on screen.
       Type a reference, like John 3:16, to go straight to it. Opening the Bible gets it ready to search; the very first
-      time on a device it loads the whole Bible, so a search right away may take a moment.
+      time on a device it loads the whole Bible, so a search right away may take a moment. The search box shows how far
+      along that is, and says if part of it didn't load (a search tries it again).
       A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],

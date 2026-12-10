@@ -85,7 +85,7 @@ const BibleList = (() => {
     window.songbook_list.searchOwn = search;
     document.getElementById('songbook_content').classList.add('bible-list');
     if (!tipsBefore) tipsBefore = { placeholder: box().placeholder, title: tips()?.title };
-    box().placeholder = 'Search the Bible';
+    showReadiness();
     if (tips()) tips().title = BIBLE_TIPS;
     setSongbookInfo(window.songbook);
     if (box().value.trim()) search(box().value);
@@ -160,6 +160,21 @@ const BibleList = (() => {
     const el = listEl()?.querySelector('.bible-note.loading');
     const percent = progress();
     if (el && percent !== null) el.textContent = `${LOADING} ${percent}%`;
+    showReadiness();
+  }
+
+  // The search box's placeholder says how the loading is going, from the moment the Bible opens, not only once
+  // a search is typed: on a slow connection it can take a while, and nothing else on screen would say so. The
+  // placeholder changes in place, so nothing on the page moves. Once something is typed it's hidden, and the
+  // list's own "Getting the Bible ready" note counts instead.
+  const failed = new Set(); // translations whose loading failed, until it's tried again
+  function showReadiness() {
+    if (!tipsBefore || !box()) return; // the Bible isn't open: the box is another songbook's
+    const percent = progress();
+    // short, to fit a phone's box (a search tries a failed part again, and says if it still can't)
+    box().placeholder = percent !== null ? `Search the Bible (loading ${percent}%)`
+      : failed.size ? "Search the Bible (part didn't load)"
+      : 'Search the Bible';
   }
 
   // Books are fetched a few at a time, in the order asked (the church's translation first). All 198 at once
@@ -188,6 +203,8 @@ const BibleList = (() => {
       if (!Bible.books().length) return Promise.reject(new Error('The Bible is still loading.')); // nothing to keep yet
       const progress = { done: 0, of: Bible.books().length };
       loadingNow.set(id, progress);
+      failed.delete(id); // tried again
+      showReadiness();
       // Each book is folded as it comes, so the work is done in small pieces and the page stays smooth to scroll
       // while it loads (all at once, it held the page still for a moment, longer on a phone)
       const loading = Promise.all(Bible.books().map((book, b) => fewAtATime(() => Bible.chapters(id, book.id)).then(bookChapters => {
@@ -207,11 +224,12 @@ const BibleList = (() => {
           folded: books.flatMap(book => book.folded),
           at: books.flatMap(book => book.at),
         }));
-      loading.catch(() => index.delete(id)) // a failed download is tried again next time
+      loading.catch(() => { index.delete(id); failed.add(id); }) // a failed download is tried again next time
         .finally(() => {
           // A translation that's done stays counted until all are, so the percent never goes back down
           progress.over = true;
           if ([...loadingNow.values()].every(p => p.over)) loadingNow.clear();
+          showReadiness();
         });
       index.set(id, loading);
     }
