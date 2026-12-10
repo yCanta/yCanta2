@@ -374,6 +374,7 @@ function dbChanges() {
       console.log('deleted: ' + id);
       const isOpen = id !== window.deletingId && location.hash.replace('#', '').split('&').some(part => part.split('?')[0] === id);
       if (id.startsWith('s-')) {
+        forgetSongSearch(id);
         recentSongsSoon();
         window.songbook_list?.remove('song-id', id);
         window.songbook_edit_togglesongs_list?.remove('song-id', id);
@@ -1200,18 +1201,18 @@ function initializeSongbooksList(){
           { name: 'link', attr: 'href'},
           'name'
         ],
-        searchColumns: ['name', 'songbook-title'], // not its id, revision code or favorite flag (#170)
+        searchColumns: ['songbook-title'], // not its id, revision code or favorite flag (#170), nor its name as page code (#160)
         item: 'songbook-item-template'
       };
       var values = [{'songbook-id': 'sb-allSongs',
                      'songbook-rev': 'n/a',
-                     'songbook-title': 't:All Songs',
+                     'songbook-title': 't:all songs',
                      'user-fav': 'false',
                      'link': '#sb-allSongs',
                      'name': 'All Songs'},
                     {'songbook-id': 'sb-favoriteSongs',
                      'songbook-rev': 'n/a',
-                     'songbook-title': 't:Favorite Songs',
+                     'songbook-title': 't:favorite songs',
                      'user-fav': 'false',
                      'link': '#sb-favoriteSongs',
                      'name': 'Favorite Songs'}];
@@ -1243,7 +1244,7 @@ function initializeSongbooksList(){
         window.songbooks_list.clear(); // again: an overlapping rebuild may have filled it since
         window.songbooks_list.add(values);
       } else {
-        window.songbooks_list = new List(containerId, options, values);
+        window.songbooks_list = newSearchList(containerId, options, values);
         bindSearchToList(window.songbooks_list, '#' + containerId);
       }
       window.songbooks_list.sort('user-fav', {order: 'desc', sortFunction: sortFavSongbooks});

@@ -32,13 +32,16 @@ Amazing grace, how sweet the sound</pre>
       <b>c:</b> category, <b>cp:</b> copyright or <b>i:</b> introduction. These match the start, so <b>a:charles</b> finds
       Charles Wesley. <b>a:!a</b>, <b>k:!k</b> and <b>c:!c</b> find songs with no author, key or category.</p>
       <p>Clicking a song's author, key, category or scripture searches for it. For simpler filtering by category, key and
-      more, use Filter.</p>`],
+      more, use Filter.</p>
+      <p>In a songbook with sections, a section's heading stays above the songs found under it, for a search or a
+      filter.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
-      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>`],
+      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>
+      <p>The Songbooks list puts your favorite songbooks first, then the rest, each in A to Z order without minding capitals.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round

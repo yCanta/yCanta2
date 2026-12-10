@@ -61,7 +61,8 @@ Key global state (set in `db.js` unless noted): `window.db`, `window.remoteDb`,
 `window.export` (export config, set in lib.js), `window.analyticsURL`,
 `window.accountsURL` (Apps Script endpoints).
 
-`lib.js` is the grab-bag: search (accent-folding across Latin/Arabic/Devanagari),
+`lib.js` is the grab-bag: search (accent-folding across Latin/Arabic/Devanagari, and
+the quotes rule every search box uses, `runListSearch`, handed to List.js through its search hook),
 icons, toasts, chords, songbook list rendering, the song filter, export form, YouTube
 player dock, misc utilities. Find sections via its `// ---- … (#NN) ----` comment
 markers. `db.js` is the data layer; **`dbChanges()` is the hub** — it
