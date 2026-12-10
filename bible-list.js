@@ -23,6 +23,7 @@ const BibleList = (() => {
   let runs = 0; // each search's number: a slow one that finishes after a newer one leaves the list alone
   let tipsBefore = null; // the search box's own tips and placeholder, put back on leaving the Bible
   let picked = null; // a translation picked with a chapter's buttons, for the next chapters opened (null: the church's)
+  let opens = 0; // each opening's number: one still waiting for the book list gives up if the Bible is opened again
 
   const box = () => document.querySelector('#songbook_content .search');
   const tips = () => document.querySelector('#songbook_content .search-tips');
@@ -71,7 +72,13 @@ const BibleList = (() => {
   async function open() {
     // The book list first: until it's here there's nothing to list or search, and a search run before it came
     // would have kept an empty Bible. If it can't load (offline, never loaded), the open songbook stays as it was.
+    const mine = ++opens;
     await Bible.ready();
+    // Another songbook picked while the book list came (a slow first load): that one stays, the Bible doesn't
+    // take over its list. The link no longer starts with the Bible's, or the Bible was opened again since. (Not
+    // checked by a songbook reloading meanwhile: a sync on a first load can reload All Songs while the link
+    // still asks for the Bible.)
+    if (mine !== opens || !location.hash.startsWith('#' + ID)) return;
     window.songbook = { _id: ID, title: 'Bible', _rev: '', songrefs: [] };
     if (!window.songbook_list) buildSongbookList([]); // makes the list the first time
     window.songbook_list.searchOwn = search;

@@ -4,7 +4,8 @@ const CACHE_VERSION = 'v27';
 const CACHE = `cache-and-update-${CACHE_VERSION}`;
 // The Bible's book files (#157) are kept in a cache of their own, which a new release leaves alone: a church
 // that has used a book keeps it offline through updates. The text never changes; if bible/build.mjs ever
-// makes different files, change this name so devices fetch them again.
+// makes different book files, change this name so devices fetch them again. (The list of books is fetched
+// again with each release: precacheBibleList.)
 const BIBLE_CACHE = 'bible-v1';
 
 var prefetchedURLs = [
@@ -120,7 +121,7 @@ var viewerURLs = [
 self.addEventListener('install', function(evt) {
   console.log(`Service worker installing (version: ${CACHE_VERSION})`);
   self.skipWaiting(); // Immediately activate new SW
-  evt.waitUntil(precache().then(precacheViewer));
+  evt.waitUntil(precache().then(() => Promise.all([precacheViewer(), precacheBibleList()])));
 });
 
 self.addEventListener('fetch', function(evt) {
@@ -163,6 +164,22 @@ function precache() {
   return caches.open(CACHE).then(function(cache) {
     // Force a network reload to bypass browser cache for new file structures
     return cache.addAll(prefetchedURLs.map(url => new Request(url, {cache: 'reload'})));
+  });
+}
+
+// The Bible's list of books and of translations (#160), so the Bible in the Songbooks list opens offline on a
+// device that never read from it. Fetched fresh with each release, since a new build can change them (the
+// books' text files never do), and kept only if whole. One that fails is fetched the next time it's used online.
+function precacheBibleList() {
+  return caches.open(BIBLE_CACHE).then(function(cache) {
+    return Promise.all(['bible/books.json', 'bible/translations.json'].map(async function(url) {
+      try {
+        const response = await fetch(new Request(url, {cache: 'reload'}));
+        if (!response.ok) return;
+        JSON.parse(await response.clone().text());
+        await cache.put(url, response);
+      } catch (err) {} // offline, cut off, or a full disk: left for later
+    }));
   });
 }
 

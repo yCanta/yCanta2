@@ -45,6 +45,8 @@ side is `analytics.js`, which queues events in `localStorage` and posts to
 
 Built by `node bible/build.mjs`, which fetches public-domain translations (BSB, WEB,
 KJV) and writes one JSON per book: `bible/<ID>/<BOOK>.json` shaped
-`{id, c: [[verse, …], …]}`, plus `books.json` and `translations.json`. Served
+`{id, c: [[verse, …], …]}`, plus `books.json` and `translations.json`. A chapter's
+verse count in `books.json` is the most any translation has (the WEB's Romans 14 runs to
+26). Served
 statically and cached in `sw.js`'s `BIBLE_CACHE`. `bible.js` (module `Bible`) parses
 references like `Ps 95:1,2` using its `ALIASES` and renders passages in the presenter.

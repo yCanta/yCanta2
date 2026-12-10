@@ -46,8 +46,14 @@ for (const t of TRANSLATIONS) {
     const text = JSON.stringify({ id: book.id, c: chapters });
     bytes += text.length;
     await writeFile(join(HERE, t.id, `${book.id}.json`), text);
-    if (t === TRANSLATIONS[0]) {
-      books.push({ id: book.id, name: book.commonName, chapters: chapters.length, verses: chapters.map(c => c.length) });
+    // Each chapter's verse count is the most any translation has: the WEB ends Romans 14 with three verses
+    // the others put at the end of chapter 16, and a count from the BSB alone hid them (#160)
+    const counts = chapters.map(c => c.length);
+    const known = books.find(b => b.id === book.id);
+    if (!known) books.push({ id: book.id, name: book.commonName, chapters: counts.length, verses: counts });
+    else {
+      known.verses = Array.from({ length: Math.max(known.verses.length, counts.length) }, (_, i) => Math.max(known.verses[i] || 0, counts[i] || 0));
+      known.chapters = known.verses.length;
     }
   }
   translations.push({ id: t.id, name: t.name, credit: t.credit, source: info.licenseUrl });

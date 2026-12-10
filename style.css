@@ -1609,6 +1609,14 @@ li[data-song-id="reading"] > a {
 #songList:not(.edit) #songbook_header {
   z-index: 2; /* a section heading slides under the title and search box, not over them */
 }
+/* A row reached with the arrow keys scrolls into view below the title, search box and a stuck section heading,
+   not hidden under them */
+#songList:not(.edit) #songbook_content .list > li a {
+  scroll-margin-top: var(--section-top, 6rem);
+}
+#songList:not(.edit) #songbook_content .list:has(> li[data-song-id="section"]) > li a {
+  scroll-margin-top: calc(var(--section-top, 6rem) + 2.5rem); /* a section heading's height, with a little room */
+}
 /* The Bible in the songbook column (#160): each book's header with its chapters under it, one row each like a
    songbook's songs, or a search's verses. */
 #songbook_content.bible-list li[data-song-id="section"] {
