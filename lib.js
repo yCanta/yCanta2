@@ -3489,7 +3489,8 @@ async function editReading(row, isNew = false) {
       if (!text) return { hint: 'Type the verses for this reading, or words from one to find it.' };
       const found = Bible.parse(text);
       if (!found.error) return { value: found.label, hint: `Reading: ${found.label}` };
-      if (readingBook(text)) return { hint: 'Now the chapter and verses, like John 3:16.' };
+      // a book's name, or a word that starts one ("judge", "son"): it may be words to search, so say both ways on
+      if (readingBook(text)) return { hint: 'Now the chapter and verses, like John 3:16, or more words to find a verse.' };
       return readingWords(text) ? { hint: 'Pick a verse below, or type a reference like John 3:16.' } : { problem: found.error };
     },
     suggest: readingChoices,
