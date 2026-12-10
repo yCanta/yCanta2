@@ -3,11 +3,13 @@
 // Run with plain `node tests/search.mjs`. No framework, no npm packages, no browser, no CouchDB.
 // With SHOW=1 in front, it also prints how many songs each search finds.
 //
-// Search used to run inside list.min.js. lib.js now does it (searchPieces, searchTerms, searchFinds,
-// foldForSearch, rowSearchText, runListSearch), so a songbook's section headers can stay above the songs that match under
+// Search used to run inside list.min.js. lib.js now does it (searchPieces, searchTerms, searchFinds, rowFinds,
+// foldForSearch, runListSearch), so a songbook's section headers can stay above the songs that match under
 // them. What's checked:
 //   1. The same songs are found as before. The old search code is taken out of list.min.js and run on the
-//      same rows and the same searches, from "Public Domain.json" plus rows with accents, Arabic and Hindi.
+//      same songs and the same searches, from "Public Domain.json" plus songs with accents, Arabic and Hindi.
+//      Each side gets its rows as the app makes them for it: the old searched the name and a search text without
+//      accents; the new searches only the search text, folded (no accents, small letters) when the row is made.
 //   2. The rule as help.js tells it: no quotes is one phrase; quoted phrases and other words all must match,
 //      in any order.
 //   3. Headers: a section shows when a song under it shows, or when its own name is found with no filter on.
@@ -39,10 +41,10 @@ const libLine = start => {
 const ctx = { console, WeakMap, Map, Set };
 vm.createContext(ctx);
 vm.runInContext([
-  libLine('const ARABIC_MARKS'), libLine('const searchColumnKeys'),
-  ...['stripAccents', 'searchPieces', 'searchTerms', 'searchFinds', 'foldForSearch', 'rowSearchText', 'settleHeaders', 'runListSearch'].map(libFunction),
+  libLine('const ARABIC_MARKS'),
+  ...['stripAccents', 'foldForSearch', 'searchPieces', 'searchTerms', 'searchFinds', 'rowFinds', 'settleHeaders', 'runListSearch'].map(libFunction),
 ].join('\n'), ctx, { filename: 'lib-search-functions.js' });
-const { stripAccents, searchPieces, runListSearch } = ctx;
+const { stripAccents, foldForSearch, searchPieces, runListSearch } = ctx;
 
 // ---- The old search, out of list.min.js: its "./src/search.js" part, run on a stand-in for a List.js list
 const listSource = file('list.min.js');
@@ -73,25 +75,28 @@ const foundNames = (list, rows) => list.items.map((item, i) => (shown(list, item
 // ---- 1. The same songs as before
 const book = JSON.parse(file('Public Domain.json'));
 const lineText = line => String(line).replace(/<c>.*?<\/c>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-const rows = book.songs.filter(row => row.doc).map(row => ({
-  name: row.doc.title,
-  'song-search': stripAccents(['t:' + row.doc.title, 'a:' + (row.doc.authors || []).join(' a:'),
-    ...(row.doc.content || []).flatMap(chunk => (chunk[1] || []).map(lineText))].join('\n')),
-}));
-rows.push(
-  { name: 'Cristo Jesús', 'song-search': stripAccents('t:Cristo Jesús\nCuán grande es Él, ¡Señor!') },
-  { name: 'المحبة', 'song-search': stripAccents('t:المحبة\nمَحَبَّة الله') },
-  { name: 'ज़िन्दगी', 'song-search': stripAccents('t:ज़िन्दगी\nयीशु मसीह') },
-  { name: 'Romans', 'song-search': stripAccents('s:Romans 8:28-39\nit be, that all') },
-  { name: 'Number', 'song-search': 12345 }, // a bad record's text may be a number
-  { name: 'Nothing', 'song-search': null },
+// [name, search text], as mapSongRowToValue gets them (a song's text always starts with its title, "t:")
+const songs = book.songs.filter(row => row.doc).map(row => [row.doc.title,
+  ['t:' + row.doc.title, 'a:' + (row.doc.authors || []).join(' a:'),
+    ...(row.doc.content || []).flatMap(chunk => (chunk[1] || []).map(lineText))].join('\n')]);
+songs.push(
+  ['Cristo Jesús', 't:Cristo Jesús\nCuán grande es Él, ¡Señor!'],
+  ['المحبة', 't:المحبة\nمَحَبَّة الله'],
+  ['ज़िन्दगी', 't:ज़िन्दगी\nयीशु मसीह'],
+  ['Romans', 't:Romans\ns:Romans 8:28-39\nit be, that all'],
+  ['Number', 12345], // a bad record's text may be a number
 );
+const rows = songs.map(([name, text]) => ({ name, 'song-search': typeof text === 'string' ? stripAccents(text) : text })); // the old rows
+const newRows = songs.map(([name, text]) => ({ name, 'song-search': foldForSearch(text) })); // the new rows
+// A deleted song: the old rows had no search text and were found by the name shown; the new ones search that name
+rows.push({ name: 'Old Hymn (deleted)', 'song-search': '' });
+newRows.push({ name: 'Old Hymn (deleted)', 'song-search': foldForSearch('Old Hymn (deleted)') });
 const words = [...new Set(rows.flatMap(row => String(row['song-search'] ?? '').toLowerCase().split(/\s+/)))].filter(w => w.length > 2);
 const searches = [
   'amazing grace', '"amazing grace" chains', 'Grace', 'GRACE ', ' grace', 'jesus', 'Jésus', 'cuan grande',
   't:amazing', 't:a', 'a:charles', 'a:!a', 'lord', "lord's", 'Romans 8:28-39', 'it be, that', 'محبة', 'मसीह',
   'ज', '"holy holy" "lord god"', '"holy" lord god', 'a b', '"a b" c "d', '"', '""', '" "', 'zzzz', '123',
-  '"come thou" fount "every blessing"', 'o', 'the the', '"the" "the"', 'ah\tha',
+  '"come thou" fount "every blessing"', 'o', 'the the', '"the" "the"', 'ah\tha', 'deleted', 'old hymn',
   ...words.filter((_, i) => i % 37 === 0).slice(0, 60), // a spread of words from the songs
   ...words.filter((_, i) => i % 53 === 0).slice(0, 30).map((w, i) => `"${w}" ${words[(i * 7) % words.length]}`),
 ];
@@ -99,12 +104,12 @@ let same = 0;
 for (const text of searches) {
   const before = fakeList(rows, ['name', 'song-search']);
   before.search(text); // the old rule, as list.min.js ran it
-  const after = fakeList(rows, ['name', 'song-search']);
+  const after = fakeList(newRows, ['song-search']);
   runListSearch(after, text); // the new rule, through List.js's own hook
-  const a = foundNames(before, rows).join('|'), b = foundNames(after, rows).join('|');
-  ok(a === b, `"${text}" finds the same songs as before (before ${foundNames(before, rows).length}, now ${foundNames(after, rows).length})`);
+  const a = foundNames(before, rows).join('|'), b = foundNames(after, newRows).join('|');
+  ok(a === b, `"${text}" finds the same songs as before (before ${foundNames(before, rows).length}, now ${foundNames(after, newRows).length})`);
   if (a === b) same++;
-  if (process.env.SHOW) console.log(String(foundNames(after, rows).length).padStart(4), JSON.stringify(text));
+  if (process.env.SHOW) console.log(String(foundNames(after, newRows).length).padStart(4), JSON.stringify(text));
 }
 console.log(`${same} of ${searches.length} searches find the same songs as list.min.js did`);
 
@@ -123,17 +128,17 @@ ok(JSON.stringify(searchPieces('')) === '[]', 'no pieces for an empty box');
 // ---- 3. Section headers in a songbook
 const bookRows = [
   { 'song-id': 's-0', name: 'Before any section', 'song-search': 'grace first' },
-  { 'song-id': 'section', name: 'Opening', 'song-search': 'Opening' },
+  { 'song-id': 'section', name: 'Opening', 'song-search': 'opening' },
   { 'song-id': 's-1', name: 'Amazing Grace', 'song-search': 'amazing grace' },
   { 'song-id': 's-2', name: 'Be Thou My Vision', 'song-search': 'be thou my vision' },
-  { 'song-id': 'section', name: 'Response', 'song-search': 'Response' },
+  { 'song-id': 'section', name: 'Response', 'song-search': 'response' },
   { 'song-id': 's-3', name: 'Holy Holy Holy', 'song-search': 'holy holy holy' },
-  { 'song-id': 'reading', name: 'John 3:16', 'song-search': 'John 3:16' },
-  { 'song-id': 'section', name: 'Communion', 'song-search': 'Communion' },
+  { 'song-id': 'reading', name: 'John 3:16', 'song-search': 'john 3:16' },
+  { 'song-id': 'section', name: 'Communion', 'song-search': 'communion' },
   { 'song-id': 's-4', name: 'Grace Greater', 'song-search': 'grace greater than our sin' },
 ];
 const sectionList = () => {
-  const list = fakeList(bookRows, ['name', 'song-search']);
+  const list = fakeList(bookRows, ['song-search']); // (search text folded, as rows are made)
   list.searchHeader = item => item.values()['song-id'] === 'section';
   return list;
 };

@@ -1407,41 +1407,38 @@ function searchPieces(text) {
   return rest ? pieces.concat(rest.split(/\s+/)) : pieces;
 }
 
-// The pieces ready to compare: small letters and no accents, the way a record's own text is folded
-function searchTerms(text) {
-  return searchPieces(stripAccents(String(text ?? '').toLowerCase()));
+// Text ready for searching: accents off (stripAccents) and in small letters. A list's rows keep their search
+// text this way from when they're made (song-search, songbook-title, a category's search), so a search only
+// compares, and even the first one after a list loads does no other work (tests/search-speed.mjs). The Bible's
+// verses (#160) are to be kept the same way.
+function foldForSearch(text) {
+  return stripAccents(String(text ?? '')).toLowerCase();
 }
 
-// Is every piece somewhere in a record's folded text? (Plain loops: this runs once per row on every key.)
+// The pieces ready to compare, folded the same way
+function searchTerms(text) {
+  return searchPieces(foldForSearch(text));
+}
+
+// Is every piece somewhere in a (folded) text? Plain loops: this runs once per row on every key.
 function searchFinds(terms, text) {
   if (!terms.length) return false;
   for (let i = 0; i < terms.length; i++) if (!text.includes(terms[i])) return false;
   return true;
 }
 
-// A row's text for searching: in small letters. Its accents are already off: the text a list searches is made
-// with stripAccents when the row is (song-search, songbook-title, a category's search), as list.min.js expected.
-// Taking them off again here made the first search after a list loads several times slower (tests/search-speed.mjs).
-function foldForSearch(value) {
-  return value == null ? '' : String(value).toLowerCase();
-}
-
-// A list row's text to search: its search columns folded, with a NUL between them (nobody can type one, so a
-// piece is still only found inside one column). Kept on the row until its text changes, so typing doesn't fold
-// every song's words again on each key. `columnsKey` names the columns, so another set isn't mistaken for these.
-const searchColumnKeys = new Map(); // one string for each set of columns, so rows compare it in one step
-function rowSearchText(item, columns, columnsKey) {
-  const values = item.values();
-  const kept = item.searchKept;
-  if (kept && kept.columnsKey === columnsKey) {
-    let same = true;
-    for (let i = 0; i < columns.length; i++) if (values[columns[i]] !== kept.raw[i]) { same = false; break; }
-    if (same) return kept.text;
+// Is every piece in one of a list row's search columns (each folded when the row was made)?
+function rowFinds(terms, values, columns) {
+  if (!terms.length) return false;
+  for (let t = 0; t < terms.length; t++) {
+    let hit = false;
+    for (let c = 0; c < columns.length; c++) {
+      const text = values[columns[c]];
+      if (text != null && String(text).includes(terms[t])) { hit = true; break; }
+    }
+    if (!hit) return false;
   }
-  const raw = columns.map(column => values[column]);
-  const text = raw.map(foldForSearch).join('\0');
-  item.searchKept = { columnsKey, raw, text };
-  return text;
+  return true;
 }
 
 // Headers (a songbook's sections) stay above what matches under them: a header shows when any row under it
@@ -1465,23 +1462,22 @@ function settleHeaders(list, shows, own) {
   return kept;
 }
 
-// Search a list with our rule. A list can say which rows are headers (searchHeader) and which rows always
-// stay ("New Section" and "New Reading" in "Add songs": searchKeep).
+// Search a list with our rule. Its searchColumns must hold text made with foldForSearch. A list can say which
+// rows are headers (searchHeader) and which rows always stay ("New Section" and "New Reading" in "Add songs":
+// searchKeep).
 function runListSearch(list, text) {
   // An emptied box ends the search without asking us (List.js shows every row the filter keeps), so the headers
   // are settled for that first: one shows if the filter keeps a song under it.
-  if (list.searchHeader && list.filtered && !stripAccents(String(text ?? '').toLowerCase())) {
+  if (list.searchHeader && list.filtered && !foldForSearch(text)) {
     settleHeaders(list, item => item.filtered, () => false);
   }
   return list.search(text, (folded, columns) => {
     const terms = searchTerms(folded);
-    const joined = columns.join('\0');
-    const columnsKey = searchColumnKeys.get(joined) || (searchColumnKeys.set(joined, joined), joined);
     const ownFound = new Set();
     const { items, searchKeep: keep, searchHeader: isHeader } = list;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      item.found = (keep && keep(item)) || searchFinds(terms, rowSearchText(item, columns, columnsKey));
+      item.found = (keep && keep(item)) || rowFinds(terms, item.values(), columns);
       if (item.found && isHeader && isHeader(item)) ownFound.add(item);
     }
     if (list.searchHeader) {
@@ -2399,12 +2395,24 @@ function rowsFrom(records, toRow) {
   return rows;
 }
 
+// A song's search text for the song lists, folded (foldForSearch), kept per song until it changes: All Songs is
+// listed again on every synced change, and folding every song's words each time would slow that down.
+const songFoldedCache = new Map(); // song id -> { rev, text }
+function songSearchFolded(doc) {
+  const kept = doc._id && doc._rev ? songFoldedCache.get(doc._id) : null;
+  if (kept && kept.rev === doc._rev) return kept.text;
+  const text = foldForSearch(songSearchText(doc));
+  if (doc._id && doc._rev) songFoldedCache.set(doc._id, { rev: doc._rev, text });
+  return text;
+}
+
 function mapSongbookRowToValue(row) {
   return { 'songbook-id':           row.doc._id,
     'songbook-rev':                 row.doc._rev,
-    'songbook-title':        't:' + stripAccents(row.doc.title) + '\0'
-  + 'addedBy:' + stripAccents(userName(row.doc.addedBy)) + '\0'
-  + 'editedBy:' + stripAccents(userName(row.doc.editedBy)) + '\0',
+    // what the songbooks list searches, folded (its sort uses it too, so the sort doesn't mind capitals)
+    'songbook-title': foldForSearch('t:' + row.doc.title + '\0'
+  + 'addedBy:' + userName(row.doc.addedBy) + '\0'
+  + 'editedBy:' + userName(row.doc.editedBy) + '\0'),
     'link': '#'+row.doc._id,
     'name': escapeHtml(row.doc.title ?? '(no title)') // List.js shows it as page code: make it text
   };
@@ -2442,20 +2450,20 @@ function mapSongRowToValue(row) {
     catch {
       rev = row.doc._id;
     } 
-    search = "";
     status = status;
     title = row.deletedTitle ? `${row.deletedTitle} (deleted)` : "Deleted";
+    search = title; // found by its old title, or "deleted" (a list searches only song-search, not the name shown)
   }
   else {
     id = row.doc._id;
     rev = row.doc._rev;
     title = row.doc.title ?? '(no title)';
-    search = songSearchText(row.doc); // built from the song, not its saved "search" (#90)
+    search = songSearchFolded(row.doc); // built from the song, not its saved "search" (#90)
     status = status;
   }
   return { 'song-id':           id,
     'song-rev':                 rev,
-    'song-search':              stripAccents(search),
+    'song-search':              foldForSearch(search), // (a song's is folded already; folding again changes nothing)
     'song-status':              status,
     'song-deleted':             deleted,
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
@@ -2540,7 +2548,8 @@ function buildSongbookList(songs, target_class='songbook_content',
     ],
     // Search the title and the words only. Left out, List.js searched every value: the revision code (typing
     // a number found songs with it in theirs), the status letter, the filter's facts as "[object Object]" (#170)
-    searchColumns: ['name', 'song-search'],
+    // Not 'name' either: it's the title as page code ("&amp;"), and song-search has the title (#160)
+    searchColumns: ['song-search'],
     item: template
   };
 
@@ -3250,7 +3259,7 @@ async function editReading(row, isNew = false) {
     keep: label => {
       link.textContent = label;
       link.setAttribute('href', readingLink(label));
-      row.setAttribute('data-song-search', label);
+      row.setAttribute('data-song-search', foldForSearch(label));
     },
   });
 }
@@ -3905,12 +3914,12 @@ async function editSong() {
   // Load categories
   try {
     const categories = await db.get('categories');
-    // search: the name without accents (runListSearch folds both sides the same way anyway)
-    const options = { valueNames: ['name', { data: ['search'] }], item: 'category-template' };
+    // search: the name folded for searching (foldForSearch), the only thing searched
+    const options = { valueNames: ['name', { data: ['search'] }], searchColumns: ['search'], item: 'category-template' };
     const seen = new Set();
     const values = categories.categories
       .filter(cat => !seen.has(cat) && seen.add(cat))
-      .map(cat => ({ name: escapeHtml(cat), search: stripAccents(cat) })); // shown as page code by List.js: make it text
+      .map(cat => ({ name: escapeHtml(cat), search: foldForSearch(cat) })); // shown as page code by List.js: make it text
     // One list, emptied and refilled each time a song is edited (a new List each time added search
     // listeners that never went away, and kept categories since taken off the church's list)
     if (window.categories_list) {

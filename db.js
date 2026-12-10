@@ -1200,18 +1200,18 @@ function initializeSongbooksList(){
           { name: 'link', attr: 'href'},
           'name'
         ],
-        searchColumns: ['name', 'songbook-title'], // not its id, revision code or favorite flag (#170)
+        searchColumns: ['songbook-title'], // not its id, revision code or favorite flag (#170), nor its name as page code (#160)
         item: 'songbook-item-template'
       };
       var values = [{'songbook-id': 'sb-allSongs',
                      'songbook-rev': 'n/a',
-                     'songbook-title': 't:All Songs',
+                     'songbook-title': 't:all songs',
                      'user-fav': 'false',
                      'link': '#sb-allSongs',
                      'name': 'All Songs'},
                     {'songbook-id': 'sb-favoriteSongs',
                      'songbook-rev': 'n/a',
-                     'songbook-title': 't:Favorite Songs',
+                     'songbook-title': 't:favorite songs',
                      'user-fav': 'false',
                      'link': '#sb-favoriteSongs',
                      'name': 'Favorite Songs'}];
