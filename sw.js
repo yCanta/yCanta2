@@ -148,7 +148,7 @@ self.addEventListener('fetch', function(evt) {
         } catch (err) {
           return response; // not kept: the page sees it's broken, and it's fetched again next time
         }
-        await cache.put(evt.request, response.clone());
+        await cache.put(evt.request, response.clone()).catch(() => {}); // a full disk: shown now, just not kept
         return response;
       }))));
   }

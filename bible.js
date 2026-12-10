@@ -43,7 +43,7 @@ const Bible = (() => {
       try {
         return JSON.parse(await res.text());
       } catch (err) {
-        await forgetCopy(base + path);
+        await forgetCopy(base + path).catch(() => {}); // a cache that won't open (private windows) still gets the retry
         if (tries) throw new Error("Part of the Bible didn't download completely. Try again when the connection is better.");
       }
     }

@@ -1218,7 +1218,9 @@ function initializeSongbooksList(){
     include_docs: true,
     startkey: 'sb-',
     endkey: 'sb-\ufff0',
-  }).then(function(result){
+  }).then(async function(result){
+    // the church's setting for the Bible's row, read before the first build, so a hidden row never shows for a moment (#160)
+    if (window.bibleListShown === undefined) window.bibleListShown = await churchShowsBible();
     //first delete all songbooks in list
     if(window.songbooks_list != undefined){
       window.songbooks_list.clear();

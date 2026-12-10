@@ -1607,6 +1607,12 @@ li[data-song-id="reading"] > a {
   z-index: 1;
   margin-top: .5rem;
 }
+#songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
+  position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
+}
+.reading-translations {
+  margin-top: .75rem; /* the Bible's BSB, WEB, KJV buttons above a chapter (#160) */
+}
 #songbook_content.bible-list #songbook_header {
   z-index: 2; /* a book's header slides under the title and search box, not over them */
 }

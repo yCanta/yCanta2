@@ -933,15 +933,24 @@
       } else if (route.startsWith('r-')) { // a reading in the book (#157)
         const ref = decodeURIComponent(route.slice(2));
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
-        await showReading(ref);
-        if (/^v\d+$/.test(piece[1] || '')) showVerse(piece[1].slice(1)); // a verse the Bible's search found (#160)
+        // after the ?: a verse the Bible's search found (v18), a translation (KJV), or both (v18.KJV) (#160);
+        // going to its Export, and back, keeps the translation that was on screen
+        const [, verse, translation] = /^(?:v(\d+))?\.?([A-Z]{2,5})?$/.exec(piece[1] || '') || [];
+        const shown = (piece[1] == 'export' || context.oldHashOb[route] == 'export') && window.readingShown?.ref === ref
+          ? window.readingShown.translation : undefined;
+        await showReading(ref, translation || shown);
+        if (verse) showVerse(verse);
+        if (!piece[1] && shown && shown !== await churchBible()) {
+          // back from Export: the link says the translation again, so its buttons (and a reload) still work
+          history.replaceState(null, '', readingLink(ref) + '?' + shown);
+        }
         if (window.songbook?._id === BibleList.ID) BibleList.showOpen(); // its button in the Bible's list, in view
         if (piece[1] == 'export') { // the reading alone, as a one-song PDF of its verses
           document.getElementById('export').classList.add('active');
           if (piece[1] !== context.oldHashOb[route] || context.oldHashOb['login']) {
             document.getElementById('export').classList.remove('showStatus');
             const asked = location.hash;
-            const doc = await readingSongDoc(ref, await churchBible());
+            const doc = await readingSongDoc(ref, shown || await churchBible());
             if (location.hash !== asked) {
               // they went somewhere else while the verses loaded: leave that page be
             } else if (!doc) {

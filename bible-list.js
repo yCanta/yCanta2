@@ -63,6 +63,7 @@ const BibleList = (() => {
   }
 
   function chapters() {
+    if (!Bible.books().length) return []; // not loaded yet: nothing to keep
     return chapterRows ||= Bible.books().flatMap(book => [header(book),
       ...book.verses.map((_, i) => row('reading', readingHash(chapterRef(book, i + 1)), `<span class="bible-ch">Chapter ${i + 1}</span>`))]);
   }
@@ -85,6 +86,9 @@ const BibleList = (() => {
 
   // Open the Bible in the songbook column (loadSongbook comes here for #sb-bible)
   async function open() {
+    // The book list first: until it's here there's nothing to list or search, and a search run before it came
+    // would have kept an empty Bible. If it can't load (offline, never loaded), the open songbook stays as it was.
+    await Bible.ready();
     window.songbook = { _id: ID, title: 'Bible', _rev: '', songrefs: [] };
     if (!window.songbook_list) buildSongbookList([]); // makes the list the first time
     window.songbook_list.searchOwn = search;
@@ -94,7 +98,6 @@ const BibleList = (() => {
     if (tips()) tips().title = BIBLE_TIPS;
     setSongbookInfo(window.songbook);
     watchHeader();
-    await Bible.ready();
     if (box().value.trim()) search(box().value);
     else {
       show(chapters());
@@ -142,11 +145,29 @@ const BibleList = (() => {
     timer = setTimeout(() => find(text, mine), WAIT_MS);
   }
 
+  // The first search's download, counted for its "Getting the Bible ready" note: books fetched so far of each
+  // translation still loading. Kept here, not in one search, so the count goes on while more is typed.
+  const loadingNow = new Map(); // translation id -> { done, of }
+  const LOADING = 'Getting the Bible ready to search…';
+  function showProgress() {
+    let done = 0, of = 0;
+    loadingNow.forEach(p => { done += p.done; of += p.of; });
+    const el = listEl()?.querySelector('.bible-note.loading');
+    if (el && of) el.textContent = `${LOADING} ${Math.round(100 * done / of)}%`;
+  }
+
   // One translation's verses in plain lists, loaded and folded once. at[i] says where verse i is, as one number:
   // its book's place in the list, chapter and verse (book * 1000000 + chapter * 1000 + verse), which also sorts.
-  function load(id, onBook) {
+  function load(id) {
     if (!index.has(id)) {
-      const loading = Promise.all(Bible.books().map(book => Bible.chapters(id, book.id).then(c => { onBook(); return c; })))
+      if (!Bible.books().length) return Promise.reject(new Error('The Bible is still loading.')); // nothing to keep yet
+      const progress = { done: 0, of: Bible.books().length };
+      loadingNow.set(id, progress);
+      const loading = Promise.all(Bible.books().map(book => Bible.chapters(id, book.id).then(c => {
+        progress.done++;
+        showProgress();
+        return c;
+      })))
         .then(books => {
           const text = [], folded = [], at = [];
           books.forEach((bookChapters, b) => bookChapters.forEach((verses, c) => verses.forEach((words, v) => {
@@ -157,7 +178,8 @@ const BibleList = (() => {
           })));
           return { text, folded, at };
         });
-      loading.catch(() => index.delete(id)); // a failed download is tried again next time
+      loading.catch(() => index.delete(id)) // a failed download is tried again next time
+        .finally(() => loadingNow.delete(id));
       index.set(id, loading);
     }
     return index.get(id);
@@ -166,41 +188,42 @@ const BibleList = (() => {
   async function find(text, mine) {
     const terms = searchTerms(text);
     const church = await churchBible();
+    if (mine !== runs) return; // a newer search, or the Bible was left, while that was read
     const ids = [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)];
     // The first search loads the whole Bible: say how far along it is
-    let loaded = 0;
-    const needed = ids.filter(id => !index.has(id)).length * Bible.books().length;
-    if (needed) show([note('Getting the Bible ready to search…')]);
-    const onBook = () => {
-      loaded++;
-      const el = listEl()?.querySelector('.bible-note');
-      if (el && mine === runs) el.textContent = `Getting the Bible ready to search… ${Math.round(100 * loaded / needed)}%`;
-    };
-    let indexes;
-    try {
-      indexes = await Promise.all(ids.map(id => load(id, onBook)));
-    } catch (err) {
-      if (mine === runs) {
-        show([note(navigator.onLine ? `The Bible couldn't load for searching (${err.message || err}).`
-          : 'Searching the Bible needs it on this device first. Connect to the internet once to load it.')]);
-        setCount('');
-      }
+    const loading = ids.some(id => !index.has(id)) || loadingNow.size;
+    ids.forEach(id => load(id).catch(() => {})); // started (or already there) before the note counts them
+    if (loading) {
+      show([row('section', `#${ID}&section`, `<span class="bible-note loading">${LOADING}</span>`)]);
+      showProgress();
+    }
+    // Whatever translations load are searched: one that can't (offline, not on this device yet) doesn't stop
+    // the others, and a note says it was left out
+    const settled = await Promise.allSettled(ids.map(id => load(id)));
+    if (mine !== runs) return;
+    const loaded = settled.map((s, n) => (s.status === 'fulfilled' ? { ix: s.value, id: ids[n] } : null)).filter(Boolean);
+    const missing = ids.filter((id, n) => settled[n].status === 'rejected');
+    if (!loaded.length) {
+      const err = settled[0].reason;
+      show([note(navigator.onLine ? `The Bible couldn't load for searching (${err?.message || err}).`
+        : 'Searching the Bible needs it on this device first. Connect to the internet once to load it.')]);
+      setCount('');
       return;
     }
-    if (mine !== runs) return;
 
     // Each verse once: in the church's translation if it matches there, else the first other one that does
-    const found = new Map(); // verse's place -> { text, from }
-    indexes.forEach((ix, n) => {
+    const found = new Map(); // verse's place -> { text, from } (from: the translation, if not the church's)
+    loaded.forEach(({ ix, id }) => {
       const { folded } = ix;
       for (let i = 0; i < folded.length; i++) {
-        if (searchFinds(terms, folded[i]) && !found.has(ix.at[i])) found.set(ix.at[i], { text: ix.text[i], from: n ? ids[n] : '' });
+        if (searchFinds(terms, folded[i]) && !found.has(ix.at[i])) found.set(ix.at[i], { text: ix.text[i], from: id === church ? '' : id });
       }
     });
     const places = [...found.keys()].sort((a, b) => a - b);
 
     const books = Bible.books();
     const values = [];
+    if (missing.length) values.push(note(`Not searched: ${missing.join(', ')} (${navigator.onLine ? "it didn't load" : "not on this device yet"}).`));
     // A reference typed ("John 3:16") gets a row that goes straight to it, above any verses found
     const ref = Bible.startsWithBook(text) && Bible.parse(text);
     if (ref && !ref.error) values.push(row('reading', readingHash(ref.label), `${escapeHtml(ref.label)}`));
@@ -212,10 +235,11 @@ const BibleList = (() => {
       lastBook = b;
       const hit = found.get(place);
       const where = book.chapters === 1 ? `${v}` : `${c}:${v}`;
-      values.push(row('reading', `${readingHash(chapterRef(book, c))}?v${v}`,
+      // its chapter opens at this verse, in the translation it was found in (so its words are there to mark)
+      values.push(row('reading', `${readingHash(chapterRef(book, c))}?v${v}${hit.from ? '.' + hit.from : ''}`,
         `<span class="bible-hit"><b>${where}</b> ${escapeHtml(hit.text)}${hit.from ? ` <small>${escapeHtml(hit.from)}</small>` : ''}</span>`));
     });
-    if (!values.length) values.push(note('No verse has that. Check the spelling, or try fewer words.'));
+    if (!places.length && !(ref && !ref.error)) values.push(note('No verse has that. Check the spelling, or try fewer words.'));
     else if (places.length > MAX_SHOWN) values.push(note(`${places.length - MAX_SHOWN} more verses. Add a word to narrow it down.`));
     show(values);
     setCount(String(places.length));

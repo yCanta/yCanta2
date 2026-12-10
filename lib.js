@@ -3168,7 +3168,10 @@ function newBookRow(adderRow) {
 
 // A reading opens in the song column, as a song does (#157): its verses in the church's translation, under
 // its reference. Its link is #<book>&r-<reference>.
-async function showReading(ref) {
+// translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
+// in the KJV, #160). When it isn't the church's the heading says which, and in the Bible songbook a row of
+// buttons switches between them.
+async function showReading(ref, translation) {
   const content = document.querySelector('#song .content');
   // it exports on its own, as a song does (its verses as a one-reading PDF); nothing to edit or delete here
   document.querySelector('#song .float-menu').innerHTML = `
@@ -3178,32 +3181,63 @@ async function showReading(ref) {
     <section class="song-card reading-card">
       <div class="column_header">
         <div class="title">
-          <h3 class="song-title"><a class="title_link">${icon('book')} ${escapeHtml(ref)}</a></h3>
+          <h3 class="song-title"><a class="title_link">${icon('book')} <span class="reading-ref">${escapeHtml(ref)}</span></a></h3>
           <span class="buttonsRight"><span class="fsButton" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Full width" title="Full width" onclick="toggleFullscreen(this)"></span></span>
         </div>
       </div>
       <song><div class="reading-text">Loading…</div></song>
     </section>`;
   const box = content.querySelector('.reading-text');
+  window.readingShown = { ref }; // its Export makes the PDF in the translation on screen
   try {
-    const passage = await Bible.passage(ref, await churchBible());
+    const church = await churchBible();
+    const passage = await Bible.passage(ref, translation || church);
+    const t = passage.translation;
+    window.readingShown = { ref, translation: t.id };
+    if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
     const vs = passage.verses;
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
       const num = chapters && (i === 0 || v.chapter !== vs[i - 1].chapter) ? `${v.chapter}:${v.verse}` : v.verse;
       return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
-      + `<p class="reading-credit">${escapeHtml(passage.translation.credit)}</p>`;
+      + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
+    if (window.songbook?._id === 'sb-bible' && Bible.translations().length > 1) {
+      // the same chapter in the other translations (the shared .seg buttons); the church's adds nothing to the link
+      const seg = document.createElement('div');
+      seg.className = 'seg reading-translations';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Translation');
+      Bible.translations().forEach(other => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = other.id;
+        b.title = other.name;
+        b.setAttribute('aria-pressed', String(other.id === t.id));
+        b.onclick = () => { location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id); };
+        seg.append(b);
+      });
+      box.before(seg);
+    }
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
     box.textContent = navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.";
   }
 }
-// A verse found by the Bible's search (#160) opens its whole chapter, scrolled to that verse and lit for a moment
+// A verse found by the Bible's search (#160) opens its whole chapter, scrolled to that verse and lit for a moment.
+// Only the reading's own scroller moves: scrollIntoView also moved the page, which slid the columns on a phone.
 function showVerse(verse) {
   const p = document.querySelector(`#song .reading-text p[data-verse="${Number(verse)}"]`);
   if (!p) return;
-  p.scrollIntoView({ block: 'center' });
+  let scroller = p.parentElement;
+  while (scroller && scroller !== document.body
+    && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+    scroller = scroller.parentElement;
+  }
+  if (scroller && scroller !== document.body) {
+    const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    scroller.scrollTop = top - (scroller.clientHeight - p.offsetHeight) / 2;
+  }
   p.classList.add('verse-picked');
   setTimeout(() => p.classList.remove('verse-picked'), 2500);
 }
