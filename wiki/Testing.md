@@ -35,7 +35,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
 | `tests/chords.mjs` | Unit test, **no browser/CouchDB**: chords at the end of a line, through the PDF parser, `word_wrap`, the editor's save, and every song in `Public Domain.json` |
 | `tests/search.mjs` | Unit test, **no browser/CouchDB**: the search rule in `lib.js` finds the same songs as the old one in `list.min.js` (run side by side), and section headers stay above matches |
-| `tests/search-speed.mjs` | Timing, not pass/fail, **no browser/CouchDB**: the old and new search side by side on up to 93,000 Bible verses, warm and cold (a fresh process each), plus the plain-array search the Bible "songbook" (#160) is planned to use |
+| `tests/search-speed.mjs` | Timing, not pass/fail, **no browser/CouchDB**: the old and new search side by side on up to 93,000 Bible verses, warm and cold (a fresh process each), plus the plain-array search the Bible list (#160, `bible-list.js`) uses |
 | `tests/fab-fit.html` | Standalone visual harness for checking floating action button layout across screen widths |
 
 Backend-adjacent tests (need the same seeded CouchDB):

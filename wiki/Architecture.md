@@ -16,8 +16,8 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **`presentation.html` + `presentation.js`** — the projector/slide view, also usable
   standalone. Talks back to the parent via `window.parent.Live` and
   `window.presentationEnded` (defined in lib.js); announces readiness via
-  `window.presentationReady`. It also borrows the parent's `remoteDb`, `qrcode` and
-  `openHelp`.
+  `window.presentationReady`. It also borrows the parent's `remoteDb`, `qrcode`,
+  `openHelp` and `BibleList` (finding verses by their words after `v:`).
 - **`live.html` + `live.js`** — what a follower's phone opens. No account needed; reads
   the shared `ycanta_live` CouchDB database.
 
