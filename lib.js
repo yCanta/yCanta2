@@ -3193,14 +3193,22 @@ function newBookRow(adderRow) {
 // translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
 // in the KJV, #160). When it isn't the church's the heading says which, and in the Bible songbook a row of
 // buttons switches between them.
+// Switching a chapter to another translation (or to the next chapter) keeps the one on screen until the new
+// verses are ready, and only then swaps them in, so there's no flash of "Loading…" with the buttons gone. If
+// they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
+const READING_WAIT_MS = 300;
+let readingRuns = 0;
 async function showReading(ref, translation) {
   const content = document.querySelector('#song .content');
+  const mine = ++readingRuns;
   // it exports on its own, as a song does (its verses as a one-reading PDF); nothing to edit or delete here
   document.querySelector('#song .float-menu').innerHTML = `
     <a class="float-menu-item" href="${escapeHtml(readingLink(ref))}?export"><span class="float-menu-icon">${icon('export')}</span>Export</a>
     <span class="float-menu-item float-menu-toggle"><button type="button" class="float-menu-icon" aria-label="Actions" title="Actions: export">${icon('plus')}</button></span>`;
-  content.innerHTML = `
-    <section class="song-card reading-card">
+  const shown = content.querySelector('.reading-card'); // a reading already on screen, kept while this one loads
+  const card = document.createElement('div');
+  card.innerHTML = `
+    <section class="song-card reading-card" data-ref="${escapeHtml(ref)}">
       <div class="column_header">
         <div class="title">
           <h3 class="song-title"><a class="title_link">${icon('book')} <span class="reading-ref">${escapeHtml(ref)}</span></a></h3>
@@ -3209,13 +3217,28 @@ async function showReading(ref, translation) {
       </div>
       <song><div class="reading-text">Loading…</div></song>
     </section>`;
-  const box = content.querySelector('.reading-text');
+  const box = card.querySelector('.reading-text');
+  // Still this reading's turn: no other reading opened since, and no song took the column (this reading is
+  // still on the page, or before it's put in, the one it replaces is)
+  let placed = false;
+  const stillMine = () => mine === readingRuns && (placed ? box.isConnected : !shown || shown.isConnected);
+  const putIn = () => {
+    if (placed || !stillMine()) return;
+    content.replaceChildren(...card.childNodes);
+    placed = true;
+    // Another translation of the same verses keeps the place being read; other verses start at the top
+    const scroller = content.closest('.subcolumn');
+    if (shown && shown.dataset.ref !== ref && scroller) scroller.scrollTop = 0;
+  };
+  if (shown) setTimeout(putIn, READING_WAIT_MS);
+  else putIn();
   window.readingShown = { ref }; // its Export makes the PDF in the translation on screen
   try {
     const church = await churchBible();
     const passage = await Bible.passage(ref, translation || church);
     // another reading (or this one in another translation) opened while these verses loaded: leave it be
-    if (!box.isConnected) return;
+    if (!stillMine()) return;
+    putIn();
     const t = passage.translation;
     window.readingShown = { ref, translation: t.id };
     if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
@@ -3248,7 +3271,8 @@ async function showReading(ref, translation) {
     }
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
-    if (!box.isConnected) return;
+    if (!stillMine()) return;
+    putIn();
     box.textContent = navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.";
   }
 }
