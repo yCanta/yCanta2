@@ -42,6 +42,11 @@ Amazing grace, how sweet the sound</pre>
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
       pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>
       <p>The Songbooks list puts your favorite songbooks first, then the rest, each in A to Z order without minding capitals.</p>`],
+    ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks
+      through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
+      same rules as song search, and each verse shows under its book. Click a verse to read its chapter. Type a reference,
+      like John 3:16, to go straight to it. The first search loads the whole Bible onto this device, which takes a moment.
+      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round

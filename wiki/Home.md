@@ -20,10 +20,11 @@ and [Testing](Testing.md).
 | "Old versions / restoring a song" | `db.js` `showHistory`, `restoreSongRev`, `keepHistory` (`h-` docs) |
 | "Backups / Restore from a backup" | `db.js` `restoreFromBackup`, `backupDifferences`; nightly job `backups/Backup.gs` |
 | "Accounts, passwords, forgot-password" | `db.js` login section + `postToHelper` → `accounts-backend/Code.gs` (Apps Script) |
-| "Admin panel (people, roles, church language, Bible)" | `db.js` `loadAllUsers`, `addChurchPerson`, `changeUserPassword`; church language and the presentation Bible are the `settings` doc (`setChurchLang`, `setChurchBible`) |
+| "Admin panel (people, roles, church language, Bible)" | `db.js` `loadAllUsers`, `addChurchPerson`, `changeUserPassword`; church language, the presentation Bible and whether the Bible shows in Songbooks are the `settings` doc (`setChurchLang`, `setChurchBible`, `setChurchBibleList`) |
 | "The Help pages" | `help.js` — `HELP_SECTIONS` is the user-facing copy; update it for UX changes |
 | "Importing songs" | `import.js` (`importSongV1`, `importSongV2`) |
 | "Bible readings / passages" | `bible.js` module `Bible`; text files in `bible/<translation>/`, rebuilt with `node bible/build.mjs` |
+| "The Bible in the Songbooks list, its chapters and its search" | `bible-list.js` module `BibleList` (`open`, `search`); `loadSongbook` opens it for `sb-bible`; its row is `showBibleRow` in `db.js` |
 | "Analytics / stats" | `analytics.js` (client queue) → `analytics-backend/Analytics.gs` |
 | "Offline mode / install / updating the app" | `sw.js` (service worker; bump `CACHE_VERSION` per release). Offline state: `db.js` sets `html.offline`; the banner text and look are in `style.css` (`html.offline::after`) |
 | "Sync problems / conflicted copies" | `db.js` `setUpSyncHandler`, `reconnectSync`, `dbChanges()` |
@@ -33,7 +34,7 @@ and [Testing](Testing.md).
 
 - **chunk** — a verse/chorus/bridge block of a song's text. Parts are typed, reorderable.
 - **songbook** — an ordered list of songs, sections and Bible readings; the built-in
-  `sb-allSongs` and `sb-favoriteSongs` are special.
+  `sb-allSongs` and `sb-favoriteSongs` are special, and `sb-bible` is the Bible to read and search (#160).
 - **version group** — records linking the same song in other languages/lengths (`v-` docs).
 - **church database** — one CouchDB database per church (`window.dbName`), e.g. `canaan`.
 - **the helper** — the Apps Script accounts web app (`accounts-backend/`).

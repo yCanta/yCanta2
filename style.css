@@ -1599,6 +1599,46 @@ li[data-song-id="reading"] > a::before {
 li[data-song-id="reading"] > a {
   font-style: italic;
 }
+/* The Bible in the songbook column (#160): each book's header, its chapters as small numbered buttons in rows
+   under it, and a search's verses each on their own line. The header of the book scrolling by stays at the top. */
+#songbook_content.bible-list .list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+#songbook_content.bible-list li {
+  flex: 1 1 100%;
+}
+#songbook_content.bible-list li[data-song-id="section"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: .5rem;
+}
+#songbook_content.bible-list li:has(.bible-ch) {
+  flex: 0 0 2.75rem;
+}
+#songbook_content.bible-list li:has(.bible-ch) > a {
+  text-align: center;
+  font-style: normal;
+}
+#songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
+  display: none; /* no book icon on each chapter and verse: the header says which book */
+}
+#songbook_content.bible-list li:has(.bible-hit) > a {
+  font-style: normal;
+}
+.bible-hit small, .bible-note {
+  color: var(--light-text-color);
+  font-weight: normal;
+}
+#songbook_content.bible-list :is(.song-filter, .filter-chips) {
+  display: none; /* the song filter is for songs */
+}
+.reading-text p.verse-picked {
+  background-color: var(--highlight-color);
+  transition: background-color .5s;
+}
 /* A reading open in the song column: its verses, and the translation they're from (#157) */
 .reading-text {
   padding: .25rem 0 1rem;

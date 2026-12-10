@@ -1,0 +1,195 @@
+// The Bible in the Songbooks list (#160): a book you can read, not one you edit. It opens in the songbook column
+// like any songbook, with a header for each book of the Bible and its chapters as small numbered buttons under
+// it. A chapter opens in the song column, as a reading in a songbook does (showReading).
+//
+// Its search box looks through every word of the Bible, in all three translations, so a half-remembered phrase
+// finds the passage. The rules are the song search's: no quotes means the whole text is one phrase; quoted
+// pieces and the other words must each match, in any order (searchTerms, searchFinds). Each verse found shows
+// under its book's header, so a header never goes missing above what matched.
+//
+// Searching needs the whole Bible on the device: the first search loads every book of the three translations
+// (about 4 MB each; sw.js keeps them offline after that) and folds their text once, the way song lists fold a
+// song's words (foldForSearch). After that a search is a quick look through plain lists.
+//
+// An admin can hide the Bible's row in the Songbooks list (the Admin panel). Readings in songbooks and
+// presentations use the Bible either way.
+const BibleList = (() => {
+  const ID = 'sb-bible';
+  const MAX_SHOWN = 200; // verses shown for one search; a common word finds thousands
+  const WAIT_MS = 250; // a pause in typing before searching, so a phone isn't searching on every letter
+  const index = new Map(); // translation id -> the promise of { text, folded, at } (each a list, one spot per verse)
+  let chapterRows = null; // the list's rows with no search: the books' headers and their chapters
+  let timer = null;
+  let runs = 0; // each search's number: a slow one that finishes after a newer one leaves the list alone
+  let tipsBefore = null; // the search box's own tips and placeholder, put back on leaving the Bible
+
+  const box = () => document.querySelector('#songbook_content .search');
+  const tips = () => document.querySelector('#songbook_content .search-tips');
+  const listEl = () => document.querySelector('#songbook_content .list');
+  const BIBLE_TIPS = 'Search looks through every word of the Bible, in all three translations. Capital letters and accents don\'t matter.\n\n'
+    + 'No quotes: what you type is found as one phrase, like in the beginning.\n\n'
+    + 'With quotes, every quoted phrase and every other word must match, in any order. "living water" well finds verses with both.\n\n'
+    + 'Type a reference, like John 3:16, to go straight to it.';
+
+  // A row for the songbook list, in the shape buildSongbookList gives its rows
+  const row = (id, link, name) => ({ 'song-id': id, 'song-rev': '', 'song-search': '', 'song-status': '', 'song-deleted': false, link, name, facts: null });
+  const header = book => row('section', `#${ID}&section`, escapeHtml(book.name));
+  const note = text => row('section', `#${ID}&section`, `<span class="bible-note">${escapeHtml(text)}</span>`);
+  const readingHash = ref => `#${ID}&r-${encodeURIComponent(ref)}`;
+
+  // A chapter as a reading's reference: "Psalm 23", "John 3". A book with one chapter is all its verses, since
+  // "Jude 1" means its first verse.
+  function chapterRef(book, chapter) {
+    if (book.chapters === 1) return `${book.name} 1-${book.verses[0]}`;
+    return `${book.name === 'Psalms' ? 'Psalm' : book.name} ${chapter}`;
+  }
+
+  function chapters() {
+    return chapterRows ||= Bible.books().flatMap(book => [header(book),
+      ...book.verses.map((_, i) => row('reading', readingHash(chapterRef(book, i + 1)), `<span class="bible-ch">${i + 1}</span>`))]);
+  }
+
+  // Put these rows in the list. Another songbook's search or filter doesn't apply here, so both are let go.
+  function show(values) {
+    const list = window.songbook_list;
+    list.clear();
+    if (list.filtered) list.filter();
+    if (list.searched) list.search();
+    list.add(values);
+    if (window.song) updateAllLinks(); // light the open chapter
+  }
+
+  function setCount(text) {
+    const count = document.querySelector('#songbook_content .search + span');
+    if (count) count.dataset.numberVisible = text;
+  }
+
+  // Open the Bible in the songbook column (loadSongbook comes here for #sb-bible)
+  async function open() {
+    window.songbook = { _id: ID, title: 'Bible', _rev: '', songrefs: [] };
+    if (!window.songbook_list) buildSongbookList([]); // makes the list the first time
+    window.songbook_list.searchOwn = search;
+    document.getElementById('songbook_content').classList.add('bible-list');
+    if (!tipsBefore) tipsBefore = { placeholder: box().placeholder, title: tips()?.title };
+    box().placeholder = 'Search the Bible';
+    if (tips()) tips().title = BIBLE_TIPS;
+    setSongbookInfo(window.songbook);
+    await Bible.ready();
+    if (box().value.trim()) search(box().value);
+    else { show(chapters()); setCount(''); }
+  }
+
+  // Another songbook is opening: its list searches its own way again (buildSongbookList comes here)
+  function leave() {
+    if (window.songbook_list) window.songbook_list.searchOwn = null;
+    document.getElementById('songbook_content')?.classList.remove('bible-list');
+    if (tipsBefore) {
+      box().placeholder = tipsBefore.placeholder;
+      if (tips()) tips().title = tipsBefore.title;
+      tipsBefore = null;
+    }
+    clearTimeout(timer);
+    runs++;
+  }
+
+  // The search box changed (newSearchList's listener calls this instead of the list's own search)
+  function search(text) {
+    clearTimeout(timer);
+    const mine = ++runs;
+    if (!searchTerms(text).length) {
+      show(chapters());
+      setCount('');
+      highlightText();
+      return;
+    }
+    timer = setTimeout(() => find(text, mine), WAIT_MS);
+  }
+
+  // One translation's verses in plain lists, loaded and folded once. at[i] says where verse i is, as one number:
+  // its book's place in the list, chapter and verse (book * 1000000 + chapter * 1000 + verse), which also sorts.
+  function load(id, onBook) {
+    if (!index.has(id)) {
+      const loading = Promise.all(Bible.books().map(book => Bible.chapters(id, book.id).then(c => { onBook(); return c; })))
+        .then(books => {
+          const text = [], folded = [], at = [];
+          books.forEach((bookChapters, b) => bookChapters.forEach((verses, c) => verses.forEach((words, v) => {
+            if (!words) return;
+            text.push(words);
+            folded.push(foldForSearch(words));
+            at.push(b * 1000000 + (c + 1) * 1000 + v + 1);
+          })));
+          return { text, folded, at };
+        });
+      loading.catch(() => index.delete(id)); // a failed download is tried again next time
+      index.set(id, loading);
+    }
+    return index.get(id);
+  }
+
+  async function find(text, mine) {
+    const terms = searchTerms(text);
+    const church = await churchBible();
+    const ids = [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)];
+    // The first search loads the whole Bible: say how far along it is
+    let loaded = 0;
+    const needed = ids.filter(id => !index.has(id)).length * Bible.books().length;
+    if (needed) show([note('Getting the Bible ready to search…')]);
+    const onBook = () => {
+      loaded++;
+      const el = listEl()?.querySelector('.bible-note');
+      if (el && mine === runs) el.textContent = `Getting the Bible ready to search… ${Math.round(100 * loaded / needed)}%`;
+    };
+    let indexes;
+    try {
+      indexes = await Promise.all(ids.map(id => load(id, onBook)));
+    } catch (err) {
+      if (mine === runs) {
+        show([note(navigator.onLine ? `The Bible couldn't load for searching (${err.message || err}).`
+          : 'Searching the Bible needs it on this device first. Connect to the internet once to load it.')]);
+        setCount('');
+      }
+      return;
+    }
+    if (mine !== runs) return;
+
+    // Each verse once: in the church's translation if it matches there, else the first other one that does
+    const found = new Map(); // verse's place -> { text, from }
+    indexes.forEach((ix, n) => {
+      const { folded } = ix;
+      for (let i = 0; i < folded.length; i++) {
+        if (searchFinds(terms, folded[i]) && !found.has(ix.at[i])) found.set(ix.at[i], { text: ix.text[i], from: n ? ids[n] : '' });
+      }
+    });
+    const places = [...found.keys()].sort((a, b) => a - b);
+
+    const books = Bible.books();
+    const values = [];
+    // A reference typed ("John 3:16") gets a row that goes straight to it, above any verses found
+    const ref = Bible.startsWithBook(text) && Bible.parse(text);
+    if (ref && !ref.error) values.push(row('reading', readingHash(ref.label), `${escapeHtml(ref.label)}`));
+    let lastBook = -1;
+    places.slice(0, MAX_SHOWN).forEach(place => {
+      const b = Math.floor(place / 1000000), c = Math.floor(place / 1000) % 1000, v = place % 1000;
+      const book = books[b];
+      if (b !== lastBook) values.push(header(book));
+      lastBook = b;
+      const hit = found.get(place);
+      const where = book.chapters === 1 ? `${v}` : `${c}:${v}`;
+      values.push(row('reading', `${readingHash(chapterRef(book, c))}?v${v}`,
+        `<span class="bible-hit"><b>${where}</b> ${escapeHtml(hit.text)}${hit.from ? ` <small>${escapeHtml(hit.from)}</small>` : ''}</span>`));
+    });
+    if (!values.length) values.push(note('No verse has that. Check the spelling, or try fewer words.'));
+    else if (places.length > MAX_SHOWN) values.push(note(`${places.length - MAX_SHOWN} more verses. Add a word to narrow it down.`));
+    show(values);
+    setCount(String(places.length));
+    // The words found, marked in the verses (as the open song's are)
+    new Mark(listEl()).mark(searchPieces(text), {
+      exclude: ['b', 'small'],
+      ignorePunctuation: ":;.,-–—‒_(){}[]!'\"+=".split(''),
+      separateWordSearch: false,
+    });
+    highlightText(); // and in the open chapter
+  }
+
+  return { ID, open, leave, search };
+})();

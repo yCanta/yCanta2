@@ -100,6 +100,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | Importing songs from files | `import.js` |
 | Telemetry | `analytics.js` → Apps Script (`analytics-backend/`) |
 | Bible reading/parsing | `bible.js` (module `Bible`); data built by `node bible/build.mjs` |
+| The Bible in the Songbooks list (chapters, full-text search) | `bible-list.js` (module `BibleList`) |
 | Chord transposing | `myTransposer.js` (module `Transposer`) |
 | Drag & drop, floating dialogs | `sortable.js` (helper over `Sortable.min.js`) |
 | Server-side save rules (run by CouchDB itself) | `database/validate.js`, `database/live-validate.js` |

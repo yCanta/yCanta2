@@ -267,8 +267,45 @@ async function churchBible() {
   }
 }
 
+// The Bible's row in the Songbooks list (#160): shown until a church admin hides it, in the same "settings" doc.
+// Hiding it only takes the row away: readings in songbooks and presentations still use the Bible.
+const BIBLE_SONGBOOK_ROW = { 'songbook-id': 'sb-bible', 'songbook-rev': 'n/a', 'songbook-title': 't:bible',
+  'user-fav': 'false', 'link': '#sb-bible', 'name': 'Bible' };
+async function churchShowsBible() {
+  try {
+    return (await db.get('settings')).bibleList !== false;
+  } catch (err) {
+    return true;
+  }
+}
+// Add or take away the row to match the setting (kept in window.bibleListShown, so a rebuilt list starts right)
+async function showBibleRow() {
+  window.bibleListShown = await churchShowsBible();
+  const list = window.songbooks_list;
+  if (!list) return;
+  const there = list.get('songbook-id', 'sb-bible').length > 0;
+  if (window.bibleListShown && !there) {
+    list.add(BIBLE_SONGBOOK_ROW);
+    list.sort('user-fav', { order: 'desc', sortFunction: sortFavSongbooks });
+  } else if (!window.bibleListShown && there) {
+    list.remove('songbook-id', 'sb-bible');
+  }
+  const box = document.getElementById('church_bible_list');
+  if (box) box.checked = window.bibleListShown;
+}
+async function setChurchBibleList(box) {
+  try {
+    await db.upsert('settings', doc => ({ ...doc, bibleList: box.checked }));
+    notyf.success(box.checked ? 'The Bible shows in the Songbooks list.' : 'The Bible is hidden from the Songbooks list.', 'var(--song-color)');
+  } catch (err) {
+    reportDbError(err, 'change whether the Bible shows');
+  }
+  showBibleRow();
+}
+
 // The Admin panel's Bible menu: the translations there are, the church's picked
 async function loadChurchBible() {
+  showBibleRow(); // and its "Show the Bible in Songbooks" box
   const select = document.getElementById('church_bible');
   try {
     await Bible.ready();
@@ -363,6 +400,7 @@ function dbChanges() {
       return;
     }
     updatePresentation(change);
+    if (change.id === 'settings') showBibleRow(); // an admin showed or hid the Bible's row (#160)
     // A song or songbook was deleted or restored: keep an open Trash current (#138)
     if (/^(s|sb)-/.test(change.id) && document.querySelector('#trash:not(.closed)')) {
       loadTrash();
@@ -1216,6 +1254,7 @@ function initializeSongbooksList(){
                      'user-fav': 'false',
                      'link': '#sb-favoriteSongs',
                      'name': 'Favorite Songs'}];
+      if (window.bibleListShown !== false) values.push(BIBLE_SONGBOOK_ROW); // unless an admin hid it (#160)
       songbooks.forEach(function(row) { try { // one bad songbook record is left out, not the whole list
         if(window.songbooks_list != undefined){
           var songbookIdInList = window.songbooks_list.get('songbook-id',row.doc._id);
@@ -1249,6 +1288,7 @@ function initializeSongbooksList(){
       }
       window.songbooks_list.sort('user-fav', {order: 'desc', sortFunction: sortFavSongbooks});
       document.querySelector('#' + containerId + ' .search')?.dispatchEvent(new KeyboardEvent('keyup')); // the search box's words, on the new list
+      showBibleRow(); // the church's setting, in case it changed since it was last read
       return
     }
     buildSongbooksList(result.rows);
@@ -3152,6 +3192,12 @@ async function loadSongbook(songbook_id, forceReload=false) {
     // Handle special songbooks (All Songs/Favorites)
     if (!songbook_id || songbook_id === 'sb-allSongs' || songbook_id === 'sb-favoriteSongs') {
       return await handleSpecialSongbooks(songbook_id);
+    }
+
+    // The Bible, to read and search (#160)
+    if (songbook_id === BibleList.ID) {
+      await BibleList.open();
+      return 'loaded the Bible';
     }
 
     // Handle new songbook case

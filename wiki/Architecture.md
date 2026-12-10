@@ -6,7 +6,7 @@ Three HTML entry points, all served as static files straight from the repo root:
 
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
   export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
-  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` →
+  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` →
   `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
@@ -26,7 +26,8 @@ Three HTML entry points, all served as static files straight from the repo root:
   segments (`_parseHashSection`):
   - `#<songbookId>&<songId>` — view a song inside a songbook (e.g. `#sb-allSongs&s-123`)
   - `#<songbookId>&r-<encodedRef>` — view a Bible reading inside a songbook (issue #157,
-    e.g. `#sb-allSongs&r-Ps%2095%3A1`)
+    e.g. `#sb-allSongs&r-Ps%2095%3A1`). In the Bible list (`#sb-bible`, issue #160), a verse its search
+    found opens its chapter with `?v<verse>` (`#sb-bible&r-John%203?v16`), scrolled to that verse (`showVerse`)
   - `?edit`, `?export`, `?present`, `?present+new` — mode suffix on a song, reading, or
     songbook segment (e.g. `#sb-allSongs&s-123?edit`, `#sb-123?export`)
   - `#songbooks`, `#login`, `#` (empty hash = header/settings cards)
@@ -47,7 +48,8 @@ Three HTML entry points, all served as static files straight from the repo root:
 No build step, no imports/exports: each file is a set of top-level functions sharing
 the global scope. A few pieces are IIFEs that leave one name in that scope: `Live`
 (`live.js`, also assigned to `window.Live` so a presentation frame can reach the
-parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `Transposer`
+parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `BibleList`
+(`bible-list.js`, the Bible in the Songbooks list, also a top-level `const`), `Transposer`
 (`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over

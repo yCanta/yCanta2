@@ -177,6 +177,10 @@
                 <label for="church_bible"><b>Bible for presentations</b></label>
                 <div><select id="church_bible" onchange="setChurchBible(this)"></select></div>
               </div>
+              <!-- The Bible as a book in the Songbooks list, to read and search (#160) -->
+              <div class="content">
+                <label class="switch"><input type="checkbox" id="church_bible_list" checked onchange="setChurchBibleList(this)"><span class="switch-track" aria-hidden="true"></span><b>Bible in the Songbooks list</b></label>
+              </div>
               <!-- The language a song is in when none is picked on it (#90) -->
               <div class="content">
                 <label for="church_lang"><b>Usual language of songs</b></label>
@@ -725,6 +729,7 @@
     <script src="lib.js"></script>
     <script src="help.js"></script>
     <script src="bible.js"></script>
+    <script src="bible-list.js"></script>
     <script src="myTransposer.js"></script>
     <script src="toTextarea.js"></script>
     <script src="list.min.js"></script>
@@ -929,6 +934,7 @@
         const ref = decodeURIComponent(route.slice(2));
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
         await showReading(ref);
+        if (/^v\d+$/.test(piece[1] || '')) showVerse(piece[1].slice(1)); // a verse the Bible's search found (#160)
         if (piece[1] == 'export') { // the reading alone, as a one-song PDF of its verses
           document.getElementById('export').classList.add('active');
           if (piece[1] !== context.oldHashOb[route] || context.oldHashOb['login']) {

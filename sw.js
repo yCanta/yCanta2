@@ -35,6 +35,7 @@ var prefetchedURLs = [
   'live.html',
   'qrcode.min.js',
   'bible.js',
+  'bible-list.js',
   'sortable.js',
   'Sortable.min.js',
   'notyf.min.css',

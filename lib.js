@@ -1271,6 +1271,12 @@ function sortFavSongbooks(a,b){
   else if(b._values['songbook-id'] == 'sb-favoriteSongs'){
     return -1;
   }
+  else if(a._values['songbook-id'] == 'sb-bible'){ // the Bible comes next, before the church's own books (#160)
+    return 1;
+  }
+  else if(b._values['songbook-id'] == 'sb-bible'){
+    return -1;
+  }
   else if(a._values['user-fav'] == b._values['user-fav']){
     if(a._values['songbook-title'] > b._values['songbook-title']) {
       return -1;
@@ -1506,6 +1512,7 @@ function newSearchList(container, options, values) {
     let last = null;
     const run = () => {
       last = box.value;
+      if (list.searchOwn) return list.searchOwn(box.value); // a list that searches its own way: the Bible (#160)
       if (box.value === '' && !list.searched) return; // nothing to undo
       runListSearch(list, box.value);
     };
@@ -2086,7 +2093,7 @@ async function renameCategoryOnSongs(renames) {
 
 // Mirrors database/validate.js: editors and church admins change anything; everyone else what they added
 function canEdit(doc) {
-  if (!doc || doc._id == 'sb-allSongs' || doc._id == 'sb-favoriteSongs') return false; // not real docs
+  if (!doc || ['sb-allSongs', 'sb-favoriteSongs', 'sb-bible'].includes(doc._id)) return false; // not real docs
   if (window.church?.editor) return true;
   return !!doc.addedBy && !!window.user?._id && doc.addedBy.trim() === window.user._id.trim();
 }
@@ -2504,7 +2511,8 @@ function setSongbookInfo(songbook) {
   document.querySelectorAll('.disabled-hidden').forEach(el => el.classList.remove('disabled-hidden'));
   
   // Update title
-  const isSpecial = ['sb-allSongs', 'sb-favoriteSongs'].includes(songbook._id);
+  const isSpecial = ['sb-allSongs', 'sb-favoriteSongs', 'sb-bible'].includes(songbook._id);
+  const isBible = songbook._id === 'sb-bible'; // read, not presented, exported or edited (#160)
   titleEl.innerHTML = isSpecial ? `<i>${escapeHtml(songbook.title)}</i>` : escapeHtml(songbook.title); // text, not page code
   titleEl.dataset.rev = songbook._rev;
   titleEl.dataset.songbookId = songbook._id;
@@ -2526,7 +2534,7 @@ function setSongbookInfo(songbook) {
   const menuKey = `${songbook._id}|${editable}`;
   if (floatMenu.dataset.builtFor !== menuKey) {
     floatMenu.dataset.builtFor = menuKey;
-    floatMenu.innerHTML = `
+    floatMenu.innerHTML = isBible ? '' : `
       ${songbook._id === 'sb-allSongs' ? '<a data-song-edit="new" class="float-menu-item"><span class="float-menu-icon">' + icon('plus') + '</span>Add Song</a>' : ''}
       ${editable ? `<button data-home onclick="deleteSongbook('${songbook._id}')" class="float-menu-item delete"><span class="float-menu-icon">${icon('trash')}</span>Delete</button>` : ''}
       <button data-songbook-present class="float-menu-item" id="present"><span class="float-menu-icon">${icon('present')}</span>Present</button>
@@ -2576,6 +2584,7 @@ function buildSongbookList(songs, target_class='songbook_content',
   // opened since the page loaded. (Clearing right before refilling also keeps reloads that overlap, from
   // several sync changes at once, from listing every song several times.)
   if (!edit) {
+    BibleList.leave(); // a songbook's own search again, if the Bible was open (#160)
     if (window.songbook_list) {
       window.songbook_list.clear();
       window.songbook_list.add(values);
@@ -3182,12 +3191,21 @@ async function showReading(ref) {
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
       const num = chapters && (i === 0 || v.chapter !== vs[i - 1].chapter) ? `${v.chapter}:${v.verse}` : v.verse;
-      return `<p><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
+      return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
       + `<p class="reading-credit">${escapeHtml(passage.translation.credit)}</p>`;
+    highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
     box.textContent = navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.";
   }
+}
+// A verse found by the Bible's search (#160) opens its whole chapter, scrolled to that verse and lit for a moment
+function showVerse(verse) {
+  const p = document.querySelector(`#song .reading-text p[data-verse="${Number(verse)}"]`);
+  if (!p) return;
+  p.scrollIntoView({ block: 'center' });
+  p.classList.add('verse-picked');
+  setTimeout(() => p.classList.remove('verse-picked'), 2500);
 }
 function readingLink(ref) {
   return '#' + window.songbook._id + '&r-' + encodeURIComponent(ref);

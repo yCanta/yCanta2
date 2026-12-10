@@ -217,5 +217,7 @@ const Bible = (() => {
     setBase(url) { base = url; },
     ready, parse, passage, prefetch, startsWithBook,
     translations: () => translations || [],
+    books: () => books || [], // after ready(): each book's id, name, chapters and verse counts
+    chapters: bookText, // ('BSB', 'JHN') -> the promise of its chapters, each a list of verse texts (the Bible list's search, #160)
   };
 })();
