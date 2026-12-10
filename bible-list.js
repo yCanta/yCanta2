@@ -24,14 +24,21 @@ const BibleList = (() => {
   let tipsBefore = null; // the search box's own tips and placeholder, put back on leaving the Bible
   let headerWatch = null;
 
-  // A book's header sticks just under the songbook's title and search box, which stick at the top too. Their
-  // height changes with the screen's width, so it's measured, and again whenever it changes.
-  function watchHeader() {
-    const content = document.getElementById('songbook_content');
+  // A book's header sticks just under the songbook's title and search box, which stick at the top too. It sticks
+  // at the search box's bottom edge, not the title area's: that area fades to see-through below the box, and
+  // verses showed through the gap. The height changes with the screen's width, so it's measured, and again
+  // whenever it changes.
+  function measureHeader() {
     const header = document.getElementById('songbook_header');
-    const set = () => content.style.setProperty('--bible-header-top', header.offsetHeight + 'px');
-    set();
-    if (!headerWatch && window.ResizeObserver) (headerWatch = new ResizeObserver(set)).observe(header);
+    const below = header.querySelector('.search-row')?.getBoundingClientRect().bottom - header.getBoundingClientRect().top;
+    document.getElementById('songbook_content').style.setProperty('--bible-header-top', Math.round(below || header.offsetHeight) + 'px');
+  }
+  function watchHeader() {
+    measureHeader();
+    if (headerWatch || !window.ResizeObserver) return;
+    const header = document.getElementById('songbook_header');
+    headerWatch = new ResizeObserver(measureHeader);
+    [header, header.querySelector('.title')].forEach(el => el && headerWatch.observe(el)); // the title row can grow on its own
   }
 
   const box = () => document.querySelector('#songbook_content .search');
@@ -67,6 +74,7 @@ const BibleList = (() => {
     if (list.filtered) list.filter();
     if (list.searched) list.search();
     list.add(values);
+    measureHeader(); // the title area is laid out by now
     if (window.song) updateAllLinks(); // light the open chapter
   }
 
