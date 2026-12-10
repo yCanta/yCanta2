@@ -137,11 +137,18 @@ self.addEventListener('fetch', function(evt) {
     return;
   }
 
-  // A Bible file: from its own cache if it's there, else fetched once and kept (never checked again)
+  // A Bible file: from its own cache if it's there, else fetched once and kept (never checked again). Kept only
+  // if it's whole: one cut off on the way (it happened through githack, #160) would stay broken for good.
   if (/\/bible\/[^?]*\.json$/.test(url.pathname)) {
     return evt.respondWith(caches.open(BIBLE_CACHE).then(cache => cache.match(evt.request, {ignoreSearch: true}).then(kept =>
-      kept || fetch(evt.request).then(response => {
-        if (response.ok) cache.put(evt.request, response.clone());
+      kept || fetch(evt.request).then(async response => {
+        if (!response.ok) return response;
+        try {
+          JSON.parse(await response.clone().text());
+        } catch (err) {
+          return response; // not kept: the page sees it's broken, and it's fetched again next time
+        }
+        await cache.put(evt.request, response.clone());
         return response;
       }))));
   }

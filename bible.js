@@ -34,10 +34,24 @@ const Bible = (() => {
   let aliasMap = null;
   const squash = text => text.toLowerCase().replace(/[.\s]/g, '');
 
+  // A file that came cut off (it happened through githack, #160) is thrown out and fetched once more: a broken
+  // copy kept for offline use, or in the browser's own cache, would otherwise fail the same way every time.
   async function getJson(path) {
-    const res = await fetch(base + path);
-    if (!res.ok) throw new Error(`Couldn't load the Bible (${res.status}).`);
-    return res.json();
+    for (let tries = 0; ; tries++) {
+      const res = await fetch(base + path, tries ? { cache: 'reload' } : undefined);
+      if (!res.ok) throw new Error(`Couldn't load the Bible (${res.status}).`);
+      try {
+        return JSON.parse(await res.text());
+      } catch (err) {
+        await forgetCopy(base + path);
+        if (tries) throw new Error("Part of the Bible didn't download completely. Try again when the connection is better.");
+      }
+    }
+  }
+  async function forgetCopy(path) {
+    if (!self.caches) return;
+    const url = new URL(path, location.href).href;
+    for (const name of await caches.keys()) await (await caches.open(name)).delete(url, { ignoreSearch: true });
   }
 
   // The book list and translations, once
