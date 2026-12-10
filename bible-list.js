@@ -157,7 +157,7 @@ const BibleList = (() => {
     return of ? Math.round(100 * done / of) : null;
   }
   function showProgress() {
-    const el = listEl()?.querySelector('.bible-note.loading');
+    const el = listEl()?.querySelector('.bible-note.bible-loading');
     const percent = progress();
     if (el && percent !== null) el.textContent = `${LOADING} ${percent}%`;
     showReadiness();
@@ -276,11 +276,12 @@ const BibleList = (() => {
     const church = await churchBible();
     if (mine !== runs) return; // a newer search, or the Bible was left, while that was read
     const ids = inOrder(church);
-    // The first search loads the whole Bible: say how far along it is
+    // The first search loads the whole Bible: say how far along it is. (Its class isn't plain "loading": the app
+    // has an older style by that name that hides whatever has it, which left this note an empty bar.)
     const loading = ids.some(id => !index.has(id)) || loadingNow.size;
     ids.forEach(id => load(id).catch(() => {})); // started (or already there) before the note counts them
     if (loading) {
-      show([row('section', `#${ID}&section`, `<span class="bible-note loading">${LOADING}</span>`)]);
+      show([row('section', `#${ID}&section`, `<span class="bible-note bible-loading">${LOADING}</span>`)]);
       showProgress();
     }
     // Whatever translations load are searched: one that can't (offline, not on this device yet) doesn't stop
