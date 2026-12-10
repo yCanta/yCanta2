@@ -7,9 +7,10 @@
 // pieces and the other words must each match, in any order (searchTerms, searchFinds). Each verse found shows
 // under its book's header, so a header never goes missing above what matched.
 //
-// Searching needs the whole Bible on the device: the first search loads every book of the three translations
-// (about 4 MB each; sw.js keeps them offline after that) and folds their text once, the way song lists fold a
-// song's words (foldForSearch). After that a search is a quick look through plain lists.
+// Searching needs the whole Bible on the device: opening the Bible starts loading every book of the three
+// translations (about 4 MB each; sw.js keeps them offline after that) and folds their text once, the way song
+// lists fold a song's words (foldForSearch), so it's usually ready before a search is typed. After that a search
+// is a quick look through plain lists.
 //
 // An admin can hide the Bible's row in the Songbooks list (the Admin panel). Readings in songbooks and
 // presentations use the Bible either way.
@@ -92,6 +93,9 @@ const BibleList = (() => {
       show(chapters());
       setCount('');
     }
+    // Get the text ready to search now, while the list is looked at, so a search is usually quick by the time
+    // one is typed. One that can't load (offline) is tried again at the search.
+    Bible.translations().forEach(t => load(t.id).catch(() => {}));
   }
 
   // The open chapter's button (or verse) in view, when it's out of sight: opened from a link, or coming back
@@ -153,21 +157,25 @@ const BibleList = (() => {
       if (!Bible.books().length) return Promise.reject(new Error('The Bible is still loading.')); // nothing to keep yet
       const progress = { done: 0, of: Bible.books().length };
       loadingNow.set(id, progress);
-      const loading = Promise.all(Bible.books().map(book => Bible.chapters(id, book.id).then(c => {
+      // Each book is folded as it comes, so the work is done in small pieces and the page stays smooth to scroll
+      // while it loads (all at once, it held the page still for a moment, longer on a phone)
+      const loading = Promise.all(Bible.books().map((book, b) => Bible.chapters(id, book.id).then(bookChapters => {
+        const text = [], folded = [], at = [];
+        bookChapters.forEach((verses, c) => verses.forEach((words, v) => {
+          if (!words) return;
+          text.push(words);
+          folded.push(foldForSearch(words));
+          at.push(b * 1000000 + (c + 1) * 1000 + v + 1);
+        }));
         progress.done++;
         showProgress();
-        return c;
+        return { text, folded, at };
       })))
-        .then(books => {
-          const text = [], folded = [], at = [];
-          books.forEach((bookChapters, b) => bookChapters.forEach((verses, c) => verses.forEach((words, v) => {
-            if (!words) return;
-            text.push(words);
-            folded.push(foldForSearch(words));
-            at.push(b * 1000000 + (c + 1) * 1000 + v + 1);
-          })));
-          return { text, folded, at };
-        });
+        .then(books => ({ // the books in order, one list each
+          text: books.flatMap(book => book.text),
+          folded: books.flatMap(book => book.folded),
+          at: books.flatMap(book => book.at),
+        }));
       loading.catch(() => index.delete(id)) // a failed download is tried again next time
         .finally(() => loadingNow.delete(id));
       index.set(id, loading);
