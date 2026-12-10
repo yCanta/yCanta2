@@ -52,7 +52,8 @@ No build step, no imports/exports: each file is a set of top-level functions sha
 the global scope. A few pieces are IIFEs that leave one name in that scope: `Live`
 (`live.js`, also assigned to `window.Live` so a presentation frame can reach the
 parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `BibleList`
-(`bible-list.js`, the Bible in the Songbooks list, also a top-level `const`), `Transposer`
+(`bible-list.js`, the Bible in the Songbooks list, also assigned to `window.BibleList` so
+the presentation frame can find verses by their words), `Transposer`
 (`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over

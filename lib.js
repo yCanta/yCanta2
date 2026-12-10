@@ -3350,8 +3350,11 @@ function editSection(row) {
   });
 }
 // Words typed in a reading's box, to find a verse by (#160), not a reference being typed: no numbers (those
-// make a reference: "John 3"), and a few letters at least
-const readingWords = text => !/\d/.test(text) && text.replace(/[^\p{L}]/gu, '').length >= 3;
+// make a reference: "John 3"), a few letters at least, and not just a book's name ("John ", "Psalm"), which is
+// the start of a reference. Otherwise a list of verses with "john" in them would pop up under the box, push
+// the rows below it down, then vanish once the chapter is typed.
+const readingBook = text => !/\d/.test(text) && Bible.startsWithBook(text);
+const readingWords = text => !/\d/.test(text) && text.replace(/[^\p{L}]/gu, '').length >= 3 && !readingBook(text);
 
 // The verses a reading's words find, listed under its box to pick from, looked up the way the Bible's list
 // searches (BibleList.verses). Picking one puts its reference in the box ("Psalm 23:2"), where it can be
@@ -3368,7 +3371,7 @@ function readingChoices(input, use) {
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-controls', el.id);
   input.setAttribute('aria-expanded', 'false');
-  let timer = null, runs = 0, active = -1;
+  let timer = null, runs = 0, active = -1, preparing = false;
   const choices = () => [...el.querySelectorAll('[data-ref]')];
   const setActive = n => {
     const all = choices();
@@ -3421,6 +3424,9 @@ function readingChoices(input, use) {
       clearTimeout(timer);
       const mine = ++runs;
       if (!readingWords(text)) return show('');
+      // Only now, once words are typed, does the whole Bible start loading (about 12 MB the first time on a
+      // device). Someone typing "Psalm 23" never needs it, so just opening the box doesn't download it.
+      if (!preparing) { preparing = true; BibleList.prepare(); }
       timer = setTimeout(() => find(text, mine), 250); // a pause in typing first, as in the Bible's list
     },
     keydown(e) {
@@ -3452,7 +3458,6 @@ async function editReading(row, isNew = false) {
     if (isNew) row.remove();
     return;
   }
-  BibleList.prepare(); // the words, ready to search by the time some are typed
   editRowInline(row, {
     isNew,
     placeholder: 'Like Psalm 95:1-7, or words from a verse',
@@ -3460,6 +3465,7 @@ async function editReading(row, isNew = false) {
       if (!text) return { hint: 'Type the verses for this reading, or words from one to find it.' };
       const found = Bible.parse(text);
       if (!found.error) return { value: found.label, hint: `Reading: ${found.label}` };
+      if (readingBook(text)) return { hint: 'Now the chapter and verses, like John 3:16.' };
       return readingWords(text) ? { hint: 'Pick a verse below, or type a reference like John 3:16.' } : { problem: found.error };
     },
     suggest: readingChoices,
