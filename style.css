@@ -1972,7 +1972,8 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   display: block;
 }
 #songbookList a[href="#sb-allSongs"],
-#songbookList a[href="#sb-favoriteSongs"] {
+#songbookList a[href="#sb-favoriteSongs"],
+#songbookList a[href="#sb-bible"] { /* the app's own books, set apart from the church's songbooks under them */
   font-style: italic;
   font-weight: bold;
 }
