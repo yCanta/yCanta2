@@ -32,7 +32,9 @@ Amazing grace, how sweet the sound</pre>
       <b>c:</b> category, <b>cp:</b> copyright or <b>i:</b> introduction. These match the start, so <b>a:charles</b> finds
       Charles Wesley. <b>a:!a</b>, <b>k:!k</b> and <b>c:!c</b> find songs with no author, key or category.</p>
       <p>Clicking a song's author, key, category or scripture searches for it. For simpler filtering by category, key and
-      more, use Filter.</p>`],
+      more, use Filter.</p>
+      <p>In a songbook with sections, a section's heading stays above the songs found under it, for a search or a
+      filter.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
   ]},

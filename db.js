@@ -1243,7 +1243,7 @@ function initializeSongbooksList(){
         window.songbooks_list.clear(); // again: an overlapping rebuild may have filled it since
         window.songbooks_list.add(values);
       } else {
-        window.songbooks_list = new List(containerId, options, values);
+        window.songbooks_list = newSearchList(containerId, options, values);
         bindSearchToList(window.songbooks_list, '#' + containerId);
       }
       window.songbooks_list.sort('user-fav', {order: 'desc', sortFunction: sortFavSongbooks});

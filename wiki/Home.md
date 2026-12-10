@@ -9,7 +9,7 @@ and [Testing](Testing.md).
 
 | If asked about… | It lives in… |
 |---|---|
-| "The songs list / search / filter" | `lib.js`: `songSearchText`, `stripAccents` (accent-insensitive search across scripts), song filter `songFilterPasses`; List.js renders the list |
+| "The songs list / search / filter" | `lib.js`: `songSearchText`, `stripAccents` (accent-insensitive search across scripts); the search rule itself is `searchPieces`/`searchTerms`/`searchFinds`, run for every list's box by `newSearchList`/`runListSearch` (section headers kept by `settleHeaders`); song filter `songFilterPasses`; List.js only draws the list |
 | "Editing a song (parts, chords, languages)" | `lib.js` `editSong`, `toTextarea.js` (chunk editing rules), `myTransposer.js` (key wheel) |
 | "Songbooks: ordering, sections, readings, song status" | `lib.js` songbook-edit section (`bind_songbook_edit`, `makeSongbookSortable`) |
 | "Comments on songs" | `db.js` `addComment`, `loadSongbookComments` (`c_` docs; rules in `database/validate.js`) |

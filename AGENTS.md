@@ -55,7 +55,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
   `CACHE_VERSION` in `sw.js`, then ask.
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
   push. While working, check changes by hand in the browser. The two quick tests that need
-  no server (`tests/space-order.mjs`, `tests/chords.mjs`) are fine whenever you change the
+  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`) are fine whenever you change the
   code they cover.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
   when the commit reaches `master`, before anyone has it). Close an issue once the change
