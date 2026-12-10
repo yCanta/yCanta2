@@ -1599,22 +1599,26 @@ li[data-song-id="reading"] > a::before {
 li[data-song-id="reading"] > a {
   font-style: italic;
 }
-/* The Bible in the songbook column (#160): each book's header with its chapters under it, one row each like a
-   songbook's songs, or a search's verses. The header of the book scrolling by stays at the top. */
-#songbook_content.bible-list li[data-song-id="section"] {
+/* A songbook's section heading stays at the top while its songs scroll by, as the Bible's book headers do (#160).
+   Not while the book is being edited, where rows are dragged. */
+#songList:not(.edit) #songbook_content li[data-song-id="section"] {
   position: sticky;
-  top: var(--bible-header-top, 6rem); /* just under the title and search box, which stick too (BibleList measures them) */
+  top: var(--section-top, 6rem); /* just under the title and search box, which stick too (measureSongbookHeader) */
   z-index: 1;
+}
+#songList:not(.edit) #songbook_header {
+  z-index: 2; /* a section heading slides under the title and search box, not over them */
+}
+/* The Bible in the songbook column (#160): each book's header with its chapters under it, one row each like a
+   songbook's songs, or a search's verses. */
+#songbook_content.bible-list li[data-song-id="section"] {
   margin-top: .5rem;
 }
-#songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
+#songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
   position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
 }
 .reading-translations {
   margin-top: .75rem; /* the Bible's BSB, WEB, KJV buttons above a chapter (#160) */
-}
-#songbook_content.bible-list #songbook_header {
-  z-index: 2; /* a book's header slides under the title and search box, not over them */
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */

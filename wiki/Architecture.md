@@ -29,7 +29,8 @@ Three HTML entry points, all served as static files straight from the repo root:
     e.g. `#sb-allSongs&r-Ps%2095%3A1`). In the Bible list (`#sb-bible`, issue #160), a verse its search
     found opens its chapter with `?v<verse>` (`#sb-bible&r-John%203?v16`), scrolled to that verse (`showVerse`).
     A translation other than the church's rides along as `?KJV` or `?v16.KJV`; `showReading(ref, translation)`
-    reads it, and the reading's Export keeps it (`window.readingShown`)
+    reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's buttons
+    stays for the next chapters (`BibleList.pick`/`picked`)
   - `?edit`, `?export`, `?present`, `?present+new` — mode suffix on a song, reading, or
     songbook segment (e.g. `#sb-allSongs&s-123?edit`, `#sb-123?export`)
   - `#songbooks`, `#login`, `#` (empty hash = header/settings cards)

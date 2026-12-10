@@ -1341,8 +1341,8 @@ function updateAllLinks(whatChanged = 'all') {
 
   // Update highlights: the open song, or the open reading instead (#157), and the open songbook
   if (location.hash.includes('&r-')) {
-    const open = decodeURIComponent(location.hash);
-    highlight('song', 'reading', el => decodeURIComponent(el.querySelector('a')?.getAttribute('href') || '') === open);
+    const isOpen = openReadingMatch((window.songbook_list?.items || []).map(item => item.values().link));
+    highlight('song', 'reading', el => isOpen(el.querySelector('a')?.getAttribute('href')));
   } else {
     highlight('song', song_id);
   }
@@ -2552,6 +2552,27 @@ function setSongbookInfo(songbook) {
   if (window.songbook && window.song) updateAllLinks();
 }
 
+// A songbook's section headings, and the Bible's book headers (#160), stick just under the songbook's title and
+// search box, which stick at the top too. They stick at the search box's bottom edge, not the title area's: that
+// area fades to see-through below the box, and songs showed through the gap. The height changes with the
+// screen's width and the title's length, so it's measured (--section-top in style.css), and again whenever it
+// changes.
+let songbookHeaderWatch = null;
+function measureSongbookHeader() {
+  const header = document.getElementById('songbook_header');
+  if (!header) return;
+  const below = header.querySelector('.search-row')?.getBoundingClientRect().bottom - header.getBoundingClientRect().top;
+  const top = Math.round(below || header.offsetHeight);
+  if (top > 0) document.getElementById('songbook_content').style.setProperty('--section-top', top + 'px'); // 0: hidden just now
+}
+function watchSongbookHeader() {
+  measureSongbookHeader();
+  if (songbookHeaderWatch || !window.ResizeObserver) return;
+  const header = document.getElementById('songbook_header');
+  songbookHeaderWatch = new ResizeObserver(measureSongbookHeader);
+  [header, header.querySelector('.title')].forEach(el => el && songbookHeaderWatch.observe(el)); // the title row can grow on its own
+}
+
 function buildSongbookList(songs, target_class='songbook_content', 
                           template='song-item-template', edit=false) {
   const options = {    
@@ -2585,6 +2606,7 @@ function buildSongbookList(songs, target_class='songbook_content',
   // several sync changes at once, from listing every song several times.)
   if (!edit) {
     BibleList.leave(); // a songbook's own search again, if the Bible was open (#160)
+    watchSongbookHeader();
     if (window.songbook_list) {
       window.songbook_list.clear();
       window.songbook_list.add(values);
@@ -3192,6 +3214,8 @@ async function showReading(ref, translation) {
   try {
     const church = await churchBible();
     const passage = await Bible.passage(ref, translation || church);
+    // another reading (or this one in another translation) opened while these verses loaded: leave it be
+    if (!box.isConnected) return;
     const t = passage.translation;
     window.readingShown = { ref, translation: t.id };
     if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
@@ -3214,13 +3238,17 @@ async function showReading(ref, translation) {
         b.textContent = other.id;
         b.title = other.name;
         b.setAttribute('aria-pressed', String(other.id === t.id));
-        b.onclick = () => { location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id); };
+        b.onclick = () => {
+          BibleList.pick(other.id === church ? null : other.id); // and the next chapter opens in it too
+          location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id);
+        };
         seg.append(b);
       });
       box.before(seg);
     }
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
+    if (!box.isConnected) return;
     box.textContent = navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.";
   }
 }
@@ -3243,6 +3271,16 @@ function showVerse(verse) {
 }
 function readingLink(ref) {
   return '#' + window.songbook._id + '&r-' + encodeURIComponent(ref);
+}
+// Which rows' links are the open reading's, to light them: the page's own link, or when no row has exactly
+// that, the same reading with something else after its ?, like a translation picked or a verse found (#160).
+// links: the list's row links. Gives a test for one link.
+function openReadingMatch(links) {
+  const open = decodeURIComponent(location.hash);
+  const bare = link => link.replace(/\?[^&]*$/, '');
+  const plain = link => decodeURIComponent(link || '');
+  const exact = links.some(link => plain(link) === open);
+  return link => (exact ? plain(link) === open : bare(plain(link)) === bare(open));
 }
 
 // A row's name typed in a box in the row, in the songbook editor: a section's title (the pencil), or a

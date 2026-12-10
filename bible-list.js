@@ -22,24 +22,7 @@ const BibleList = (() => {
   let timer = null;
   let runs = 0; // each search's number: a slow one that finishes after a newer one leaves the list alone
   let tipsBefore = null; // the search box's own tips and placeholder, put back on leaving the Bible
-  let headerWatch = null;
-
-  // A book's header sticks just under the songbook's title and search box, which stick at the top too. It sticks
-  // at the search box's bottom edge, not the title area's: that area fades to see-through below the box, and
-  // verses showed through the gap. The height changes with the screen's width, so it's measured, and again
-  // whenever it changes.
-  function measureHeader() {
-    const header = document.getElementById('songbook_header');
-    const below = header.querySelector('.search-row')?.getBoundingClientRect().bottom - header.getBoundingClientRect().top;
-    document.getElementById('songbook_content').style.setProperty('--bible-header-top', Math.round(below || header.offsetHeight) + 'px');
-  }
-  function watchHeader() {
-    measureHeader();
-    if (headerWatch || !window.ResizeObserver) return;
-    const header = document.getElementById('songbook_header');
-    headerWatch = new ResizeObserver(measureHeader);
-    [header, header.querySelector('.title')].forEach(el => el && headerWatch.observe(el)); // the title row can grow on its own
-  }
+  let picked = null; // a translation picked with a chapter's buttons, for the next chapters opened (null: the church's)
 
   const box = () => document.querySelector('#songbook_content .search');
   const tips = () => document.querySelector('#songbook_content .search-tips');
@@ -75,7 +58,7 @@ const BibleList = (() => {
     if (list.filtered) list.filter();
     if (list.searched) list.search();
     list.add(values);
-    measureHeader(); // the title area is laid out by now
+    measureSongbookHeader(); // the title area is laid out by now: where the book headers stick
     if (window.song) updateAllLinks(); // light the open chapter
   }
 
@@ -97,7 +80,6 @@ const BibleList = (() => {
     box().placeholder = 'Search the Bible';
     if (tips()) tips().title = BIBLE_TIPS;
     setSongbookInfo(window.songbook);
-    watchHeader();
     if (box().value.trim()) search(box().value);
     else {
       show(chapters());
@@ -110,8 +92,9 @@ const BibleList = (() => {
   // it changes the columns' widths. Only the list scrolls: scrollIntoView moved the whole page too.
   function showOpen() {
     // found by its link, as updateAllLinks lights it (which happens after this, at the end of the route)
-    const here = decodeURIComponent(location.hash);
-    const open = window.songbook_list?.items.find(item => decodeURIComponent(item.values().link) === here)?.elm;
+    const items = window.songbook_list?.items || [];
+    const isOpen = openReadingMatch(items.map(item => item.values().link));
+    const open = items.find(item => isOpen(item.values().link))?.elm;
     const scroller = open?.closest('.subcolumn');
     if (!open || !scroller) return;
     const top = open.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -252,5 +235,5 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search, showOpen };
+  return { ID, open, leave, search, showOpen, pick(id) { picked = id; }, get picked() { return picked; } };
 })();

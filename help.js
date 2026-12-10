@@ -34,7 +34,7 @@ Amazing grace, how sweet the sound</pre>
       <p>Clicking a song's author, key, category or scripture searches for it. For simpler filtering by category, key and
       more, use Filter.</p>
       <p>In a songbook with sections, a section's heading stays above the songs found under it, for a search or a
-      filter.</p>`],
+      filter, and stays at the top while you scroll through its songs.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
   ]},
@@ -46,7 +46,8 @@ Amazing grace, how sweet the sound</pre>
     ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks
       through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
       same rules as song search, and each verse shows under its book. Click a verse to read its chapter, in the translation
-      it was found in. The BSB, WEB and KJV buttons above a chapter switch between them, and Export prints the one on screen.
+      it was found in. The BSB, WEB and KJV buttons above a chapter switch between them, the next chapters
+      you open stay in the one you picked, and Export prints the one on screen.
       Type a reference, like John 3:16, to go straight to it. The first search loads the whole Bible onto this device, which
       takes a moment.
       A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],

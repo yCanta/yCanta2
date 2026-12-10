@@ -934,15 +934,21 @@
         const ref = decodeURIComponent(route.slice(2));
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
         // after the ?: a verse the Bible's search found (v18), a translation (KJV), or both (v18.KJV) (#160);
-        // going to its Export, and back, keeps the translation that was on screen
+        // going to its Export, and back, keeps the translation that was on screen; in the Bible, one picked with
+        // its buttons stays for the next chapter opened
+        const linkNow = location.hash;
         const [, verse, translation] = /^(?:v(\d+))?\.?([A-Z]{2,5})?$/.exec(piece[1] || '') || [];
         const shown = (piece[1] == 'export' || context.oldHashOb[route] == 'export') && window.readingShown?.ref === ref
           ? window.readingShown.translation : undefined;
-        await showReading(ref, translation || shown);
-        if (verse) showVerse(verse);
-        if (!piece[1] && shown && shown !== await churchBible()) {
-          // back from Export: the link says the translation again, so its buttons (and a reload) still work
-          history.replaceState(null, '', readingLink(ref) + '?' + shown);
+        const picked = !piece[1] && window.songbook?._id === BibleList.ID ? BibleList.picked : undefined;
+        const wanted = translation || shown || picked;
+        await showReading(ref, wanted);
+        if (verse && location.hash === linkNow) showVerse(verse);
+        if (!piece[1] && wanted && location.hash === linkNow) {
+          // the link says the translation too, so its buttons (and a reload) still work. Only if they haven't
+          // gone somewhere else meanwhile: that page's link stays.
+          const church = await churchBible();
+          if (wanted !== church && location.hash === linkNow) history.replaceState(null, '', readingLink(ref) + '?' + wanted);
         }
         if (window.songbook?._id === BibleList.ID) BibleList.showOpen(); // its button in the Bible's list, in view
         if (piece[1] == 'export') { // the reading alone, as a one-song PDF of its verses
@@ -1280,6 +1286,11 @@ async function _handleSongRoute(piece, context) { // bodyClassList removed
 async function _handleSongbookRoute(piece, oldHashOb) { // bodyClassList removed
   // === MODE HANDLING: Always execute regardless of content cache ===
   const mode = piece[1];
+  if (piece[0] === BibleList.ID && mode) {
+    // the Bible is read, not edited, exported or presented (#160): a typed link with one of those opens it plainly
+    location.replace('#' + piece[0]);
+    return true;
+  }
 
   // === CONTENT LOADING: Use caching guard to prevent redundant DB calls ===
   if (!window.songbook || window.songbook._id !== piece[0]) {
