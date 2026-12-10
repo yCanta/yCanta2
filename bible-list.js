@@ -93,10 +93,16 @@ const BibleList = (() => {
       show(chapters());
       setCount('');
     }
-    // Get the text ready to search now, while the list is looked at, so a search is usually quick by the time
-    // one is typed. The church's translation first. One that can't load (offline) is tried again at the search.
-    churchBible().then(church => [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)]
-      .forEach(id => load(id).catch(() => {}))).catch(() => {});
+    prepare();
+  }
+
+  // The translations to search, the church's first
+  const inOrder = church => [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)];
+
+  // Get the text ready to search now, while the list is looked at (or a reading's box is open), so a search is
+  // usually quick by the time one is typed. One that can't load (offline) is tried again at the search.
+  function prepare() {
+    Bible.ready().then(churchBible).then(church => inOrder(church).forEach(id => load(id).catch(() => {}))).catch(() => {});
   }
 
   // The open chapter's button (or verse) in view, when it's out of sight: opened from a link, or coming back
@@ -203,11 +209,46 @@ const BibleList = (() => {
     return index.get(id);
   }
 
+  // Each verse found once: in the church's translation if it matches there, else the first other one that
+  // does. found: verse's place -> { text, from } (from: the translation, if not the church's); places: in
+  // Bible order.
+  function matches(terms, loaded, church) {
+    const found = new Map();
+    loaded.forEach(({ ix, id }) => {
+      const { folded } = ix;
+      for (let i = 0; i < folded.length; i++) {
+        if (searchFinds(terms, folded[i]) && !found.has(ix.at[i])) found.set(ix.at[i], { text: ix.text[i], from: id === church ? '' : id });
+      }
+    });
+    return { found, places: [...found.keys()].sort((a, b) => a - b) };
+  }
+
+  // The verses some words find, for a reading's box in the songbook editor (editReading): the first few, each
+  // with its reference ("Psalm 23:2"), and how many there are in all. The same search as the Bible's list.
+  async function verses(text, limit) {
+    const terms = searchTerms(text);
+    if (!terms.length) return { list: [], total: 0, missing: [] };
+    await Bible.ready();
+    const church = await churchBible();
+    const ids = inOrder(church);
+    const settled = await Promise.allSettled(ids.map(id => load(id)));
+    const loaded = settled.map((s, n) => (s.status === 'fulfilled' ? { ix: s.value, id: ids[n] } : null)).filter(Boolean);
+    if (!loaded.length) throw settled[0].reason;
+    const { found, places } = matches(terms, loaded, church);
+    const books = Bible.books();
+    const list = places.slice(0, limit).map(place => {
+      const book = books[Math.floor(place / 1000000)];
+      const ref = Bible.parse(`${book.name} ${Math.floor(place / 1000) % 1000}:${place % 1000}`);
+      return { ref: ref.label, ...found.get(place) };
+    });
+    return { list, total: places.length, missing: ids.filter((id, n) => settled[n].status === 'rejected') };
+  }
+
   async function find(text, mine) {
     const terms = searchTerms(text);
     const church = await churchBible();
     if (mine !== runs) return; // a newer search, or the Bible was left, while that was read
-    const ids = [church, ...Bible.translations().map(t => t.id).filter(id => id !== church)];
+    const ids = inOrder(church);
     // The first search loads the whole Bible: say how far along it is
     const loading = ids.some(id => !index.has(id)) || loadingNow.size;
     ids.forEach(id => load(id).catch(() => {})); // started (or already there) before the note counts them
@@ -229,15 +270,7 @@ const BibleList = (() => {
       return;
     }
 
-    // Each verse once: in the church's translation if it matches there, else the first other one that does
-    const found = new Map(); // verse's place -> { text, from } (from: the translation, if not the church's)
-    loaded.forEach(({ ix, id }) => {
-      const { folded } = ix;
-      for (let i = 0; i < folded.length; i++) {
-        if (searchFinds(terms, folded[i]) && !found.has(ix.at[i])) found.set(ix.at[i], { text: ix.text[i], from: id === church ? '' : id });
-      }
-    });
-    const places = [...found.keys()].sort((a, b) => a - b);
+    const { found, places } = matches(terms, loaded, church);
 
     const books = Bible.books();
     const values = [];
@@ -270,5 +303,5 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search, showOpen, pick(id) { picked = id; }, get picked() { return picked; } };
+  return { ID, open, leave, search, showOpen, prepare, verses, pick(id) { picked = id; }, get picked() { return picked; } };
 })();

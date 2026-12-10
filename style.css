@@ -1929,6 +1929,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   box-shadow: none !important; /* the box shows the focus (above), so not the line under the typing too (*:focus) */
 }
 .lang-row .lang-suggest,
+.reading-suggest,
 .version-menu { /* the menu of a song's versions (db.js toggleVersionMenu) drops down the same way */
   position: absolute;
   top: calc(100% + .3rem);
@@ -1946,9 +1947,22 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   display: flex;
   flex-direction: column;
 }
-.lang-row .lang-suggest[hidden] {
+.lang-row .lang-suggest[hidden],
+.reading-suggest[hidden] {
   display: none;
 }
+/* The verses a reading's words find (readingChoices), in the row under its box rather than over the rows below */
+.reading-suggest {
+  position: static;
+  flex-basis: 100%;
+  width: auto;
+  max-width: none;
+  margin-bottom: .4rem;
+}
+.lang-suggest.reading-suggest button {
+  font-weight: normal; /* the reference is bold, the verse's words aren't */
+}
+.reading-suggest .row-hint,
 .lang-row .lang-suggest .row-hint {
   margin: .3rem .6rem;
 }

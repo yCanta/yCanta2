@@ -40,7 +40,8 @@ Amazing grace, how sweet the sound</pre>
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
-      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>
+      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage. Type its reference, like Psalm 95:1-7,
+      or words you remember from a verse and pick it from the verses found (then you can make it longer, like Psalm 23:1-6).</p>
       <p>The Songbooks list starts with All Songs, Favorite Songs and the Bible. Then come your favorite songbooks, then the
       rest, each in A to Z order without minding capitals.</p>`],
     ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks

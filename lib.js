@@ -3288,7 +3288,9 @@ function openReadingMatch(links) {
 // { value, hint } can be kept, { problem } can't, { hint } alone is nothing yet. Enter (or clicking away)
 // keeps a good one with keep(value); Esc, or clicking away from a bad or empty one, leaves the row as it was,
 // or takes a new one back out.
-function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
+// suggest (optional) adds choices under the box: suggest(input, use) gives { el, update(text), keydown(e) },
+// where use(text) puts a choice in the box. keydown returns true when it used the key.
+function editRowInline(row, { isNew = false, placeholder = '', check, keep, suggest }) {
   const link = row.querySelector('a');
   const open = row.querySelector('.row-input');
   if (open) return open.focus();
@@ -3307,13 +3309,21 @@ function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
     hint.classList.toggle('problem', !!result.problem);
     hint.textContent = result.problem || result.hint || '';
     hint.style.display = hint.textContent ? '' : 'none';
+    choices?.update(input.value.trim());
   };
+  const choices = suggest?.(input, text => {
+    input.value = text;
+    update();
+    input.focus();
+  });
+  if (choices) row.append(choices.el);
   let done = false;
   const finish = keepIt => {
     if (done) return;
     done = true;
     input.remove();
     hint.remove();
+    choices?.el.remove();
     link.style.display = '';
     if (keepIt) keep(result.value);
     else if (isNew) scaleRemove(row);
@@ -3321,6 +3331,7 @@ function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
   input.addEventListener('input', update);
   input.addEventListener('keydown', e => {
     e.stopPropagation(); // the list's own keys stay out of the typing
+    if (choices?.keydown(e)) return;
     if (e.key === 'Enter') { e.preventDefault(); if (result.value) finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); finish(false); }
   });
@@ -3338,6 +3349,91 @@ function editSection(row) {
     keep: name => { link.textContent = name; },
   });
 }
+// Words typed in a reading's box, to find a verse by (#160), not a reference being typed: no numbers (those
+// make a reference: "John 3"), and a few letters at least
+const readingWords = text => !/\d/.test(text) && text.replace(/[^\p{L}]/gu, '').length >= 3;
+
+// The verses a reading's words find, listed under its box to pick from, looked up the way the Bible's list
+// searches (BibleList.verses). Picking one puts its reference in the box ("Psalm 23:2"), where it can be
+// made longer ("Psalm 23:1-6") before it's kept. ↑ and ↓ move through them, and Enter picks one (the first,
+// if the arrows haven't moved).
+const READING_CHOICES = 8;
+function readingChoices(input, use) {
+  const el = document.createElement('div');
+  el.className = 'lang-suggest reading-suggest';
+  el.id = `reading_suggest_${Date.now()}`;
+  el.setAttribute('role', 'listbox');
+  el.setAttribute('aria-label', 'Verses found');
+  el.hidden = true;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-controls', el.id);
+  input.setAttribute('aria-expanded', 'false');
+  let timer = null, runs = 0, active = -1;
+  const choices = () => [...el.querySelectorAll('[data-ref]')];
+  const setActive = n => {
+    const all = choices();
+    active = n >= 0 && n < all.length ? n : -1;
+    all.forEach((choice, i) => choice.classList.toggle('active', i === active));
+    if (active >= 0) { input.setAttribute('aria-activedescendant', all[active].id); all[active].scrollIntoView({ block: 'nearest' }); }
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const show = html => {
+    el.innerHTML = html;
+    el.hidden = !html;
+    input.setAttribute('aria-expanded', String(!el.hidden));
+    setActive(-1);
+  };
+  const shorten = text => (text.length > 90 ? text.slice(0, 90).replace(/\s+\S*$/, '') + '…' : text);
+  async function find(text, mine) {
+    show('<span class="row-hint">Looking through the Bible…</span>');
+    let result;
+    try {
+      result = await BibleList.verses(text, READING_CHOICES);
+    } catch (err) {
+      if (mine === runs) show(`<span class="row-hint">${navigator.onLine ? "The Bible couldn't load for searching."
+        : 'Finding verses by their words needs the Bible on this device first. Connect to the internet once to load it.'}</span>`);
+      return;
+    }
+    if (mine !== runs) return; // more was typed meanwhile
+    const { list, total } = result;
+    show(list.map((verse, i) => `<button type="button" role="option" tabindex="-1" id="${el.id}_${i}" data-ref="${escapeHtml(verse.ref)}">`
+        + `<span><b>${escapeHtml(verse.ref)}</b>${verse.from ? ` <small>${escapeHtml(verse.from)}</small>` : ''} `
+        + `<span class="reading-suggest-words">${escapeHtml(shorten(verse.text))}</span></span></button>`).join('')
+      + (!total ? '<span class="row-hint">No verse has that. Check the spelling, or try fewer words.</span>'
+        : total > list.length ? `<span class="row-hint">${total - list.length} more verses. Add a word to narrow it down.</span>` : ''));
+  }
+  el.addEventListener('mousedown', e => e.preventDefault()); // the box keeps the focus (and stays open)
+  el.addEventListener('click', e => {
+    const choice = e.target.closest('[data-ref]');
+    if (choice) use(choice.dataset.ref);
+  });
+  return {
+    el,
+    update(text) {
+      clearTimeout(timer);
+      const mine = ++runs;
+      if (!readingWords(text)) return show('');
+      timer = setTimeout(() => find(text, mine), 250); // a pause in typing first, as in the Bible's list
+    },
+    keydown(e) {
+      const count = choices().length;
+      if (!count || el.hidden) return false;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const down = e.key === 'ArrowDown';
+        setActive(active < 0 ? (down ? 0 : count - 1) : (active + (down ? 1 : -1) + count) % count); // round and round
+        return true;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        use(choices()[Math.max(active, 0)].dataset.ref);
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
 // A reading's verses: "ps 95:1-7" is kept as "Psalm 95:1–7"
 async function editReading(row, isNew = false) {
   const link = row.querySelector('a');
@@ -3348,14 +3444,17 @@ async function editReading(row, isNew = false) {
     if (isNew) row.remove();
     return;
   }
+  BibleList.prepare(); // the words, ready to search by the time some are typed
   editRowInline(row, {
     isNew,
-    placeholder: 'Like Psalm 95:1-7 or John 3:16-21',
+    placeholder: 'Like Psalm 95:1-7, or words from a verse',
     check: text => {
-      if (!text) return { hint: 'Type the verses for this reading.' };
+      if (!text) return { hint: 'Type the verses for this reading, or words from one to find it.' };
       const found = Bible.parse(text);
-      return found.error ? { problem: found.error } : { value: found.label, hint: `Reading: ${found.label}` };
+      if (!found.error) return { value: found.label, hint: `Reading: ${found.label}` };
+      return readingWords(text) ? { hint: 'Pick a verse below, or type a reference like John 3:16.' } : { problem: found.error };
     },
+    suggest: readingChoices,
     keep: label => {
       link.textContent = label;
       link.setAttribute('href', readingLink(label));
