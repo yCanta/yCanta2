@@ -1,7 +1,8 @@
 /*jshint esversion: 6 */
 // pdfkit 0.21 (see README.md). Its browser build already holds the PDF's own fonts (Times, Helvetica, Courier),
-// so they need no setup here. It runs in the same browsers the rest of the app needs (Safari 15.4 and up).
-importScripts('pdfkit.standalone.js', 'blob-stream.js');
+// so they need no setup here. pdfkit says it needs Safari 16 or newer; it loads on Safari 15.4 and up. On an older
+// device this file stops here, and the export page says the PDF couldn't be made (pdfFormatter.onerror in lib.js).
+importScripts('pdfkit.standalone.js');
 
 function expand_chord(line){
   let old_line = line.split(/(<c>.*?<\/c>)/)
@@ -36,12 +37,20 @@ function expand_chord(line){
 var doc;
 var inch = 72;
 
-onmessage = async function(e) {
+// Each export waits for the one before it. Loading the Hindi and Arabic fonts takes a moment, and a second export
+// asked for meanwhile (a quick change of settings) could otherwise finish first, then be replaced by the older one.
+let last_export = Promise.resolve();
+onmessage = function(e) {
   console.log('Message received from main script');
-  // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
-  const missing = await load_script_fonts(e.data[0]);
-  postMessage(['script-fonts', missing]);
-  format(e.data[0],read_config(e.data[1], e.data[0]));
+  last_export = last_export.then(async function() {
+    // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
+    const missing = await load_script_fonts(e.data[0]);
+    postMessage(['script-fonts', missing]);
+    format(e.data[0],read_config(e.data[1], e.data[0]));
+  }).catch(function(err) {
+    // an export that fails doesn't stop the next one; the export page hears of it through the worker's error
+    setTimeout(function() { throw err; });
+  });
 }
 
 function* range(start, end) {
@@ -801,20 +810,24 @@ function script_layout(doc, text, font, size, rtl_line=false) {
   const rtl = reads_rtl(text) || (rtl_line && !/\p{L}/u.test(text));
   const line_dir = rtl ? 'R' : 'L';
 
-  // a number goes the way of the letters before it
+  // a number goes the way of the letters before it, or of English letters right after it ("2x" in "(2x)" stays
+  // together, as a browser shows it)
   let last_letters = line_dir;
-  for (const p of pieces) {
-    if (p.kind == 'R' || p.kind == 'L') { p.dir = p.kind; last_letters = p.kind; }
-    else if (p.kind == 'number') p.dir = last_letters;
-  }
-  // a space or a mark goes the way of the pieces on both sides, when they agree
   pieces.forEach((p, i) => {
-    if (p.kind != 'mark') return;
-    const before = pieces.slice(0, i).reverse().find(o => o.kind != 'mark');
-    const after = pieces.slice(i + 1).find(o => o.kind != 'mark');
-    const b = before ? before.dir : line_dir, a = after ? after.dir : line_dir;
-    p.dir = (a == b) ? a : line_dir;
+    if (p.kind == 'R' || p.kind == 'L') { p.dir = p.kind; last_letters = p.kind; }
+    else if (p.kind == 'number') p.dir = (pieces[i + 1] && pieces[i + 1].kind == 'L') ? 'L' : last_letters;
   });
+  // a space or a mark goes the way of the pieces on both sides, when they agree. (Two passes, one each way, so a
+  // long line doesn't look back along itself for every space.)
+  const way_before = [];
+  let way = line_dir;
+  pieces.forEach((p, i) => { way_before[i] = way; if (p.kind != 'mark') way = p.dir; });
+  way = line_dir;
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const p = pieces[i];
+    if (p.kind == 'mark') p.dir = (way == way_before[i]) ? way : line_dir;
+    else way = p.dir;
+  }
 
   // measure each piece; in a right-to-left group, a bracket faces the other way
   for (const p of pieces) {
@@ -854,8 +867,9 @@ function script_char_x(doc, layout, index) {
 // Draws a line with Hindi or Arabic letters at x (its left end), or, given right_edge, ending there when it reads
 // right to left. Every piece sits on the same baseline the export's font would.
 // rtl: true puts it on the right whatever it says (a line under an Arabic song's title).
-function draw_script_text(doc, font, size, text, x, y, right_edge=null, rtl=null) {
-  const layout = script_layout(doc, text, font, size);
+// rtl_line: a line with no letters in an Arabic part, such as "(2)": it reads right to left, as its chords do.
+function draw_script_text(doc, font, size, text, x, y, right_edge=null, rtl=null, rtl_line=false) {
+  const layout = script_layout(doc, text, font, size, rtl_line);
   if ((rtl ?? layout.rtl) && right_edge != null) x = right_edge - layout.width;
   doc.font(font).fontSize(size);
   const baseline = y + doc._font.ascender / 1000 * size;
@@ -961,16 +975,10 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
 function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=null, page_mapping=null, line=null, right_edge=null, rtl_part=false) {
   //assert null not in (doc, cfg, font_size, y_offset, x_offset, page_mapping, line)
 
-  // Chords past the end of the words (#161), or on a line with no words at all ("Am  G   E" for an intro). The words
-  // are filled out with spaces to reach them, and a space is much narrower than a chord, so chords set over those
-  // spaces ran into each other ("GD"). Past the end of the words, each chord keeps at least as much room after the
-  // chord before it as the chord line had between them: the spaces typed there (at least one), at the chord's size.
-  // Chords over the words stay over their letters.
-  const words_end = line.text.trimEnd().length;
   // The chords print at the export's chord size. A long line the export shrinks to fit shrinks its chords as much.
   const chord_size = font_size * (cfg.SONGCHORD_SIZE / cfg.SONGLINE_SIZE);
-  let before = null; // the chord printed before this one: where it ends on the chord line, and its sides on the page
-  const room_after = (char_offset) => doc.widthOfString(' '.repeat(Math.max(1, char_offset - before.end)));
+  const offsets = Object.keys(line.chords).map(Number).sort((a, b) => a - b);
+  const chords = []; // each chord: where it starts on the chord line, its width, and where it goes over the words
 
   // A line with Hindi or Arabic letters (#161): each chord over the letter it starts at, as print_line lays the line
   // out. In a word that reads right to left that's the word's right side, so the chord ends there. A line of only
@@ -978,45 +986,56 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
   if(has_script_letters(line.text) || (rtl_part && !/\p{L}/u.test(line.text))) {
     const layout = script_layout(doc, line.text, cfg.FONT_FACE, font_size, rtl_part);
     const line_x = layout.rtl ? (right_edge ?? page_mapping.endx) - layout.width : page_mapping.startx + x_offset;
-    for(const char_offset of Object.keys(line.chords).map(Number).sort((a, b) => a - b)) {
+    for(const char_offset of offsets) {
       const at = script_char_x(doc, layout, char_offset);
       const chord = line.chords[char_offset];
       const width = doc.font(cfg.FONT_FACE).fontSize(chord_size).widthOfString(chord);
-      let x = line_x + (at.rtl ? at.x - width : at.x);
-      if(before && char_offset >= words_end && before.rtl == at.rtl) {
-        if(at.rtl) x = Math.min(x, before.left - room_after(char_offset) - width); // to the left, in Arabic
-        else x = Math.max(x, before.right + room_after(char_offset));
-      }
-      doc.text(chord, x, page_mapping.starty + y_offset, { lineBreak: false });
-      before = { end: char_offset + chord.length, left: x, right: x + width, rtl: at.rtl };
+      chords.push({ chord, char_offset, width, rtl: at.rtl, x: line_x + (at.rtl ? at.x - width : at.x) });
     }
-    return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
+  }
+  else {
+    for(const char_offset of offsets) {
+      const words_x = myStringWidth(line.text.slice(0, char_offset), cfg.FONT_FACE, font_size, doc);
+      const chord = line.chords[char_offset];
+      // (measuring the words leaves the font at their size: the chord is measured at its own)
+      const width = doc.font(cfg.FONT_FACE).fontSize(chord_size).widthOfString(chord);
+      chords.push({ chord, char_offset, width, rtl: false, x: page_mapping.startx + x_offset + words_x });
+    }
   }
 
-  // loop through chords
-  let char_offsets = Object.keys(line.chords).map(Number).sort((a, b) => a - b);
-  for(let char_offset of char_offsets) {
-    let chord_offset = myStringWidth(line.text.slice(0, char_offset), cfg.FONT_FACE, font_size, doc);
-    // Measuring the words leaves the font at the words' size, and the chord printed at that size too, whatever chord
-    // size the export asked for. Back to the chord size before printing it.
-    doc.font(cfg.FONT_FACE).fontSize(chord_size);
-    const chord = line.chords[char_offset];
-    let x = page_mapping.startx + x_offset + chord_offset;
-    if(before && char_offset >= words_end) x = Math.max(x, before.right + room_after(char_offset));
-    doc.text(chord, x, page_mapping.starty + y_offset, { lineBreak: false });
-    before = { end: char_offset + chord.length, right: x + doc.widthOfString(chord) };
-  }
-  y_offset += cfg.SONGCHORD_SIZE;
+  // Chords past the end of the words (#161), or on a line with no words at all ("Am  G   E" for an intro). The words
+  // are filled out with spaces to reach them, and a space is much narrower than a chord, so chords set over those
+  // spaces ran into each other ("GD"). Past the end of the words, each chord keeps at least as much room after the
+  // chord before it as the chord line had between them: the spaces typed there (at least one), at the chord's size.
+  // Chords over the words stay over their letters. If that room would push a chord past the column's edge (a long
+  // intro line), the line's chords keep the places they had before instead, close together but all on the page.
+  doc.font(cfg.FONT_FACE).fontSize(chord_size);
+  const words_end = line.text.trimEnd().length;
+  const column_right = right_edge ?? page_mapping.endx, column_left = page_mapping.startx;
+  const spaced = chords.map(c => c.x);
+  let fits = true;
+  chords.forEach((c, i) => {
+    const before = chords[i - 1];
+    if(!before || c.char_offset < words_end || before.rtl != c.rtl) return;
+    const room = doc.widthOfString(' '.repeat(Math.max(1, c.char_offset - (before.char_offset + before.chord.length))));
+    if(c.rtl) spaced[i] = Math.min(c.x, spaced[i - 1] - room - c.width); // to the left, in Arabic
+    else spaced[i] = Math.max(c.x, spaced[i - 1] + before.width + room);
+    if(spaced[i] != c.x && (spaced[i] < column_left || spaced[i] + c.width > column_right)) fits = false;
+  });
 
-  return y_offset + cfg.SONGCHORD_SPACE;
+  chords.forEach((c, i) => {
+    doc.text(c.chord, fits ? spaced[i] : c.x, page_mapping.starty + y_offset, { lineBreak: false });
+  });
+  return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
 }
 
 
 // right_edge: where a line in Arabic ends (it lines up on the right, as Arabic does), for a song's lines and titles.
 // rtl: true puts the line there whatever it says, for the lines of an Arabic song's heading (its author and key, its
 // copyright), which can be in English. An index entry has neither: it keeps its place on the left, with its words in
-// right-to-left order.
-function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset=0, line_space=null, page_mapping=null, line=null, right_edge=null, rtl=null) {
+// right-to-left order. rtl_line: a line with no letters in an Arabic part, such as "(2)", which reads right to left
+// like the part, so it lines up with its chords.
+function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset=0, line_space=null, page_mapping=null, line=null, right_edge=null, rtl=null, rtl_line=false) {
   //assert null not in (pdf, font_face, font_size, y_offset, line_space, page_mapping, line)
 
 //DBG  // rect around text
@@ -1036,8 +1055,8 @@ function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset
 //DBG  pdf.setStrokeColor('black')
 //DBG  pdf.setFillColor('black')
 
-  if(has_script_letters(line)) { // Hindi or Arabic letters (#161)
-    draw_script_text(doc, font_face, font_size, line, page_mapping.startx+x_offset, page_mapping.starty + y_offset, right_edge, rtl);
+  if(has_script_letters(line) || rtl_line) { // Hindi or Arabic letters (#161)
+    draw_script_text(doc, font_face, font_size, line, page_mapping.startx+x_offset, page_mapping.starty + y_offset, right_edge, rtl || rtl_line || null, rtl_line);
   }
   else {
     doc.font(font_face).fontSize(font_size);
@@ -1785,7 +1804,7 @@ function format_page(doc, cfg, page_mapping) {
           if(cfg.DISPLAY_CHORDS && item.has_chords()) {
             y = print_chords(doc, cfg, font_size, y, label_length, page_mapping, line, right_edge, rtl_part);
           }
-          y = print_line(doc, cfg.FONT_FACE, font_size, y, label_length, cfg.SONGLINE_SPACE, page_mapping, line.text, right_edge);
+          y = print_line(doc, cfg.FONT_FACE, font_size, y, label_length, cfg.SONGLINE_SPACE, page_mapping, line.text, right_edge, null, rtl_part && !/\p{L}/u.test(line.text));
           //DBG:doc.setStrokeColor('green')
           //DBG:doc.rect(page_mapping.startx+label_length, page_mapping.starty-(sav_y),
           //DBG:    doc.stringWidth(line.text, cfg.FONT_FACE, font_size), -line.height)
@@ -1919,7 +1938,16 @@ function format(songbook, cfg) {
   let options = {size: [cfg.PAPER_WIDTH, cfg.PAPER_HEIGHT], autoFirstPage: false};
   doc = new PDFDocument(options);
   register_script_fonts(doc);
-  var stream = doc.pipe(blobStream());
+  // The PDF comes out in pieces as it's made; they're gathered here into one file for the export page. (This used
+  // to go through blob-stream.js, which refuses the plain pieces pdfkit 0.21 makes, so the PDF never finished.)
+  const pdf_pieces = [];
+  doc.on('data', piece => pdf_pieces.push(piece));
+  doc.on('end', function() {
+    console.log(new Date() - old_time);
+    console.log('Finished making pdf, posting to main thread');
+    const pdf = new Blob(pdf_pieces, {type: 'application/pdf'});
+    postMessage(['pdf', URL.createObjectURL(pdf), pages_ordered.length]); // and its page count, for the export's info line
+  });
 
   // set the PDF title
   //pdf.setTitle(songbook.title);
@@ -1945,12 +1973,7 @@ function format(songbook, cfg) {
   }
 
   // end and return the pdf blob;
-  doc.end();
-  stream.on('finish', function() {
-    console.log(new Date() - old_time);
-    console.log('Finished making pdf, posting to main thread');
-    postMessage(['pdf', stream.toBlobURL('application/pdf'), pages_ordered.length]); // and its page count, for the export's info line
-  });
+  doc.end(); // the 'end' above sends the PDF once its last piece is out
 }
 
 function read_config(config_array, export_object = {}) {

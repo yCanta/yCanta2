@@ -4578,6 +4578,8 @@ async function prepExport() {
   const progressText = document.getElementById('pdf_progress_text');
   progressBar.style.width = '0%';
   progressText.textContent = '0%';
+  // A book opened for export doesn't keep the last book's font warning (#161)
+  window.exportFontsMissing = null;
   // No PDF yet: the big Download button waits, and the Preview's is empty
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
@@ -4625,6 +4627,12 @@ async function prepExport() {
         window.exportFontsMissing = e.data[1];
         exportScriptNote();
       }
+    };
+    // The PDF maker couldn't start, or stopped on an error. On an old device it can't load at all (its PDF library
+    // needs Safari 15.4 or newer): say so, instead of leaving the export waiting with no PDF.
+    pdfFormatter.onerror = function(e) {
+      console.warn('The PDF maker stopped:', e.message);
+      notyf.error("The PDF couldn't be made. If this keeps happening, update this device's browser, or try another device.");
     };
   }
 
@@ -4821,7 +4829,10 @@ function exportScriptNote() {
   const ob = window.exportObject;
   if (!note || !ob) return;
   const docs = Array.isArray(ob.songs) ? ob.songs.map(song => song.doc).filter(Boolean) : [ob];
-  const found = window.exportFontsMissing?.length ? docs.filter(doc => scriptLangs(doc).length) : [];
+  // only the songs whose letters lost their font: Arabic songs when the Arabic font is missing, Hindi for Hindi
+  const missing = window.exportFontsMissing || [];
+  const lost = [missing.some(name => /Arabic/.test(name)) && 'ar', missing.some(name => /Devanagari/.test(name)) && 'hi'];
+  const found = docs.filter(doc => scriptLangs(doc).some(lang => lost.includes(lang)));
   note.hidden = !found.length;
   if (!found.length) return;
   const names = found.slice(0, 3).map(doc => `"${doc.title}"`).join(', ') + (found.length > 3 ? ` and ${found.length - 3} more` : '');

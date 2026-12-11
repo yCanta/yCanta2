@@ -16,7 +16,7 @@ show X") into files and function names. Then:
 ## Ground rules
 
 - **Do not edit vendored libraries.** Anything ending in `.min.js`, plus
-  `pdfkit.standalone.js`, `blob-stream.js`, `pdfjs-2.8.335-dist/`, `fonts/`, is third-party
+  `pdfkit.standalone.js`, `pdfjs-2.8.335-dist/`, `fonts/`, is third-party
   (see README.md's Libraries list). Don't grep those, or `Public Domain.json`
   (one giant line): they drown the search.
 - **No bundler**: everything is flat, top-level `function`/`const` in global scope.

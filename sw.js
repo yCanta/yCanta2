@@ -15,7 +15,6 @@ var prefetchedURLs = [
   'pouchdb.upsert.min.js',
   'analytics.js',
   'pdfkit.standalone.js',
-  'blob-stream.js',
   'db.js',
   'lib.js',
   'help.js',
