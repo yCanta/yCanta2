@@ -965,6 +965,8 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
   // chord before it as the chord line had between them: the spaces typed there (at least one), at the chord's size.
   // Chords over the words stay over their letters.
   const words_end = line.text.trimEnd().length;
+  // The chords print at the export's chord size. A long line the export shrinks to fit shrinks its chords as much.
+  const chord_size = font_size * (cfg.SONGCHORD_SIZE / cfg.SONGLINE_SIZE);
   let before = null; // the chord printed before this one: where it ends on the chord line, and its sides on the page
   const room_after = (char_offset) => doc.widthOfString(' '.repeat(Math.max(1, char_offset - before.end)));
 
@@ -977,7 +979,7 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
     for(const char_offset of Object.keys(line.chords).map(Number).sort((a, b) => a - b)) {
       const at = script_char_x(doc, layout, char_offset);
       const chord = line.chords[char_offset];
-      const width = doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE).widthOfString(chord);
+      const width = doc.font(cfg.FONT_FACE).fontSize(chord_size).widthOfString(chord);
       let x = line_x + (at.rtl ? at.x - width : at.x);
       if(before && char_offset >= words_end && before.rtl == at.rtl) {
         if(at.rtl) x = Math.min(x, before.left - room_after(char_offset) - width); // to the left, in Arabic
@@ -989,13 +991,13 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
     return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
   }
 
-  doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE);
-
   // loop through chords
   let char_offsets = Object.keys(line.chords).map(Number).sort((a, b) => a - b);
   for(let char_offset of char_offsets) {
-    // measuring the words leaves the font at the words' size, and the chord prints at that size
     let chord_offset = myStringWidth(line.text.slice(0, char_offset), cfg.FONT_FACE, font_size, doc);
+    // Measuring the words leaves the font at the words' size, and the chord printed at that size too, whatever chord
+    // size the export asked for. Back to the chord size before printing it.
+    doc.font(cfg.FONT_FACE).fontSize(chord_size);
     const chord = line.chords[char_offset];
     let x = page_mapping.startx + x_offset + chord_offset;
     if(before && char_offset >= words_end) x = Math.max(x, before.right + room_after(char_offset));
