@@ -11,7 +11,7 @@ User management is functional and it syncs all instances when connected to a cou
 
 # Libraries
 * List.js v2.3.0 (http://listjs.com) by Jonny Strömberg (http://javve.com) slightly modified.
-* PDFKit (https://github.com/foliojs/pdfkit/releases/tag/v0.10.0)
+* PDFKit v0.21.0 (https://github.com/foliojs/pdfkit/releases/tag/v0.21.0), the browser build `js/pdfkit.standalone.js` from the npm package
 * Noto Naskh Arabic and Noto Sans Devanagari fonts, for Hindi and Arabic in PDFs (https://notofonts.github.io), SIL Open Font License (fonts/OFL.txt)
 * Blob-stream (https://github.com/devongovett/blob-stream/releases/tag/v0.1.3)
 * Notyf (https://github.com/caroso1222/notyf/releases/tag/3.0.0)
