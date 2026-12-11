@@ -6,7 +6,7 @@ Three HTML entry points, all served as static files straight from the repo root:
 
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
   export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
-  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` →
+  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` →
   `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
@@ -16,7 +16,8 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **`presentation.html` + `presentation.js`** — the projector/slide view, also usable
   standalone. Talks back to the parent via `window.parent.Live` and
   `window.presentationEnded` (defined in lib.js); announces readiness via
-  `window.presentationReady`.
+  `window.presentationReady`. It also borrows the parent's `remoteDb`, `qrcode`,
+  `openHelp` and `BibleList` (finding verses by their words after `v:`).
 - **`live.html` + `live.js`** — what a follower's phone opens. No account needed; reads
   the shared `ycanta_live` CouchDB database.
 
@@ -26,7 +27,11 @@ Three HTML entry points, all served as static files straight from the repo root:
   segments (`_parseHashSection`):
   - `#<songbookId>&<songId>` — view a song inside a songbook (e.g. `#sb-allSongs&s-123`)
   - `#<songbookId>&r-<encodedRef>` — view a Bible reading inside a songbook (issue #157,
-    e.g. `#sb-allSongs&r-Ps%2095%3A1`)
+    e.g. `#sb-allSongs&r-Ps%2095%3A1`). In the Bible list (`#sb-bible`, issue #160), a verse its search
+    found opens its chapter with `?v<verse>` (`#sb-bible&r-John%203?v16`), scrolled to that verse (`showVerse`).
+    A translation other than the church's rides along as `?KJV` or `?v16.KJV`; `showReading(ref, translation)`
+    reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's buttons
+    stays for the next chapters (`BibleList.pick`/`picked`)
   - `?edit`, `?export`, `?present`, `?present+new` — mode suffix on a song, reading, or
     songbook segment (e.g. `#sb-allSongs&s-123?edit`, `#sb-123?export`)
   - `#songbooks`, `#login`, `#` (empty hash = header/settings cards)
@@ -36,7 +41,8 @@ Three HTML entry points, all served as static files straight from the repo root:
   the column containers (`#songList`, `#song`, `#export`) to control which columns are
   expanded or collapsed. Dark mode toggles `html.dark`; accent colors use CSS custom
   properties (`--song-color`, `--songbookList-color`, `--songList-color`,
-  `--export-color`, …). There is no `--songbook-color`.
+  `--export-color`, …). There is no `--songbook-color`. Shared colors for grey text,
+  reds, the dark layer behind windows, and lines are listed in AGENTS.md's design rules.
 - **Icons (`icons.svg`)**: UI icons are `<symbol>` defs in `icons.svg`. Use the helper
   `icon(name)` in `lib.js`, which inlines the drawing once `icons.svg` has loaded. Don't
   write `<use href="icons.svg#…"/>` by hand: that's the slow path, and `icon()` only falls
@@ -47,7 +53,9 @@ Three HTML entry points, all served as static files straight from the repo root:
 No build step, no imports/exports: each file is a set of top-level functions sharing
 the global scope. A few pieces are IIFEs that leave one name in that scope: `Live`
 (`live.js`, also assigned to `window.Live` so a presentation frame can reach the
-parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `Transposer`
+parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `BibleList`
+(`bible-list.js`, the Bible in the Songbooks list, also assigned to `window.BibleList` so
+the presentation frame can find verses by their words), `Transposer`
 (`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over
@@ -61,7 +69,8 @@ Key global state (set in `db.js` unless noted): `window.db`, `window.remoteDb`,
 `window.export` (export config, set in lib.js), `window.analyticsURL`,
 `window.accountsURL` (Apps Script endpoints).
 
-`lib.js` is the grab-bag: search (accent-folding across Latin/Arabic/Devanagari),
+`lib.js` is the grab-bag: search (accent-folding across Latin/Arabic/Devanagari, and
+the quotes rule every search box uses, `runListSearch`, handed to List.js through its search hook),
 icons, toasts, chords, songbook list rendering, the song filter, export form, YouTube
 player dock, misc utilities. Find sections via its `// ---- … (#NN) ----` comment
 markers. `db.js` is the data layer; **`dbChanges()` is the hub** — it
@@ -76,7 +85,8 @@ receives every document change (local or synced) and dispatches by id prefix (se
    the strip; edits queue locally and sync later.
 2. Every change (local save, or arriving from the server) fires `dbChanges()`, which
    updates the UI piece by piece — this is how a song edited on one device appears on
-   another mid-session.
+   another mid-session. Synced songs often come in a burst (coming back online), so the
+   slow redraws (All Songs, Recent) wait until the burst is over and run once (`allSongsSoon`, `recentSongsSoon`).
 3. Before saving a song or songbook, `keepHistory()`/`saveWithHistory()` store the
    replaced version as an upload-only `h-` doc (see [Data model](Data-model.md)).
 4. `canEdit()` in `lib.js` answers "may this person edit this song or songbook?" (an
@@ -85,5 +95,7 @@ receives every document change (local or synced) and dispatches by id prefix (se
 5. `sw.js` serves app files from `CACHE` first and refreshes them in the background
    (stale-while-revalidate). Install precaches `prefetchedURLs` (required app-shell
    files) and then best-effort precaches `viewerURLs` (the ~3 MB PDF.js export preview
-   viewer); Bible JSON files cache on demand in `BIBLE_CACHE`. Add any new app-shell
+   viewer); Bible JSON files cache on demand in `BIBLE_CACHE`, except `bible/books.json`
+   and `bible/translations.json`, which install fetches fresh (`precacheBibleList`) so the
+   Bible opens offline on a new device. Add any new app-shell
    static file to `prefetchedURLs` (or `viewerURLs` if it belongs to the PDF viewer).

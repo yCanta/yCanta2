@@ -32,13 +32,27 @@ Amazing grace, how sweet the sound</pre>
       <b>c:</b> category, <b>cp:</b> copyright or <b>i:</b> introduction. These match the start, so <b>a:charles</b> finds
       Charles Wesley. <b>a:!a</b>, <b>k:!k</b> and <b>c:!c</b> find songs with no author, key or category.</p>
       <p>Clicking a song's author, key, category or scripture searches for it. For simpler filtering by category, key and
-      more, use Filter.</p>`],
+      more, use Filter.</p>
+      <p>In a songbook with sections, a section's heading stays above the songs found under it, for a search or a
+      filter, and stays at the top while you scroll through its songs.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
-      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage.</p>`],
+      pick songs. "New Section" adds a heading, and "New Reading" a Bible passage. Type its reference, like Psalm 95:1-7,
+      or words you remember from a verse and pick it from the verses found (then you can make it longer, like Psalm 23:1-6).</p>
+      <p>The Songbooks list starts with All Songs, Favorite Songs and the Bible. Then come your favorite songbooks, then the
+      rest, each in A to Z order without minding capitals.</p>`],
+    ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks
+      through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
+      same rules as song search, and each verse shows under its book. Click a verse to read its chapter, in the translation
+      it was found in. The BSB, WEB and KJV buttons above a chapter switch between them, the next chapters
+      you open stay in the one you picked, and Export prints the one on screen.
+      Type a reference, like John 3:16, to go straight to it. Opening the Bible gets it ready to search; the very first
+      time on a device it loads the whole Bible, so a search right away may take a moment. The search box shows how far
+      along that is, and says if part of it didn't load (a search tries it again).
+      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
@@ -65,6 +79,10 @@ Amazing grace, how sweet the sound</pre>
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
+    ['Bible verses', `<p>Press <b>s</b> and type a reference, like John 3:16-18, then Enter to show it. To find a verse by
+      its words, start with <b>v:</b>, like <b>v: still waters</b>: the verses that have them are listed, using the same
+      rules as song search. Pick one with its number or Enter, and its reference goes in the box. You can make it longer,
+      like Psalm 23:1-6, then Enter shows it. The first time on a device the whole Bible loads, which takes a moment.</p>`],
     ['CCLI', `<p>When a presentation ends, a note lists what was on screen long enough to count for your CCLI report. Open it
       to copy the list.</p>`],
   ]},

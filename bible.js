@@ -34,10 +34,57 @@ const Bible = (() => {
   let aliasMap = null;
   const squash = text => text.toLowerCase().replace(/[.\s]/g, '');
 
+  // A file that came cut off (it happened through githack, #160) is thrown out and fetched once more: a broken
+  // copy kept for offline use, or in the browser's own cache, would otherwise fail the same way every time.
   async function getJson(path) {
-    const res = await fetch(base + path);
-    if (!res.ok) throw new Error(`Couldn't load the Bible (${res.status}).`);
-    return res.json();
+    for (let tries = 0; ; tries++) {
+      const { res, text } = await download(base + path, tries ? { cache: 'reload' } : undefined);
+      if (!res.ok) throw new Error(`Couldn't load the Bible (${res.status}).`);
+      try {
+        return JSON.parse(text);
+      } catch (err) {
+        await forgetCopy(base + path).catch(() => {}); // a cache that won't open (private windows) still gets the retry
+        if (tries) throw new Error("Part of the Bible didn't download completely. Try again when the connection is better.");
+      }
+    }
+  }
+  // A file's text, given up on if nothing more of it comes for a while. A connection can hang without failing
+  // (weak Wi-Fi or signal), and a download that waits forever kept the Bible's search on "Getting the Bible
+  // ready" until the page was reloaded. Giving up makes it an ordinary failure, tried again next time. A slow
+  // download that keeps coming is never stopped: the wait starts over with each piece that arrives.
+  const STALL_MS = 20000;
+  async function download(url, options) {
+    const stop = new AbortController();
+    let timer;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), STALL_MS);
+    };
+    wait();
+    try {
+      const res = await fetch(url, { ...options, signal: stop.signal });
+      if (!res.ok || !res.body?.getReader) return { res, text: res.ok ? await res.text() : '' };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        wait();
+      }
+      return { res, text: text + decoder.decode() };
+    } catch (err) {
+      if (stop.signal.aborted) throw new Error('Part of the Bible stopped downloading. Try again when the connection is better.');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function forgetCopy(path) {
+    if (!self.caches) return;
+    const url = new URL(path, location.href).href;
+    for (const name of await caches.keys()) await (await caches.open(name)).delete(url, { ignoreSearch: true });
   }
 
   // The book list and translations, once
@@ -217,5 +264,7 @@ const Bible = (() => {
     setBase(url) { base = url; },
     ready, parse, passage, prefetch, startsWithBook,
     translations: () => translations || [],
+    books: () => books || [], // after ready(): each book's id, name, chapters and verse counts
+    chapters: bookText, // ('BSB', 'JHN') -> the promise of its chapters, each a list of verse texts (the Bible list's search, #160)
   };
 })();

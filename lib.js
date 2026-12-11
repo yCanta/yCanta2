@@ -28,11 +28,22 @@ function stripAccents(text) {
 // Hindi and Arabic word, and fixing the saved one would have meant saving every song again. Letters, marks
 // and numbers of every alphabet stay. Kept per song until the song changes, since All Songs is listed again
 // on every synced change.
+// (The song lists keep only the folded copy, in songSearchFolded, so this cache holds just the songs shown.)
 const songSearchCache = new Map(); // song id -> { rev, text }
 function songSearchText(doc) {
   if (!doc) return '';
   const kept = doc._id && doc._rev ? songSearchCache.get(doc._id) : null;
   if (kept && kept.rev === doc._rev) return kept.text;
+  const result = buildSongSearchText(doc);
+  if (doc._id && doc._rev) songSearchCache.set(doc._id, { rev: doc._rev, text: result });
+  return result;
+}
+// A deleted song's kept search text is let go, so the caches don't grow with songs that are gone
+function forgetSongSearch(id) {
+  songSearchCache.delete(id);
+  songFoldedCache.delete(id);
+}
+function buildSongSearchText(doc) {
   const song = songShape(doc);
   const spaces = value => String(value).replace(/\s{2,}/g, ' ');
   const list = (items, letter) => spaces(items.join(',') !== '' ? items.join(` ${letter}:`) : `!${letter}`);
@@ -50,14 +61,12 @@ function songSearchText(doc) {
     if (words) lines.add(words);
   }));
   const fields = [
-    `t:${song.title}`, `a:${list(song.authors, 'a')}`, `s:${list(song.scripture_ref, 's')}`,
+    `t:${doc.title == null ? '(no title)' : song.title}`,`a:${list(song.authors, 'a')}`, `s:${list(song.scripture_ref, 's')}`,
     `i:${text(song.introduction, 'i')}`, `k:${text(song.key, 'k')}`, `c:${list(song.categories, 'c')}`,
     `cp:${text(song.copyright, 'cp')}`, `yt:${number(doc.yt, 'yt')}`, `cclis:${number(doc.cclis, 'cclis')}`,
     `chords:${text(doc.chords, 'chords')}`, `addedBy:${person(doc.addedBy, 'addedBy')}`, `editedBy:${person(doc.editedBy, 'editedBy')}`,
   ];
-  const result = fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
-  if (doc._id && doc._rev) songSearchCache.set(doc._id, { rev: doc._rev, text: result });
-  return result;
+  return fields.map(field => field + '\0').join('') + [...lines].map(line => line + '\n').join('') + '\0';
 }
 
 // ---- A song's languages (#90): an optional `langs` list of two-letter codes on the song ("es", or
@@ -1265,6 +1274,12 @@ function sortFavSongbooks(a,b){
   else if(b._values['songbook-id'] == 'sb-favoriteSongs'){
     return -1;
   }
+  else if(a._values['songbook-id'] == 'sb-bible'){ // the Bible comes next, before the church's own books (#160)
+    return 1;
+  }
+  else if(b._values['songbook-id'] == 'sb-bible'){
+    return -1;
+  }
   else if(a._values['user-fav'] == b._values['user-fav']){
     if(a._values['songbook-title'] > b._values['songbook-title']) {
       return -1;
@@ -1329,8 +1344,8 @@ function updateAllLinks(whatChanged = 'all') {
 
   // Update highlights: the open song, or the open reading instead (#157), and the open songbook
   if (location.hash.includes('&r-')) {
-    const open = decodeURIComponent(location.hash);
-    highlight('song', 'reading', el => decodeURIComponent(el.querySelector('a')?.getAttribute('href') || '') === open);
+    const isOpen = openReadingMatch((window.songbook_list?.items || []).map(item => item.values().link));
+    highlight('song', 'reading', el => isOpen(el.querySelector('a')?.getAttribute('href')));
   } else {
     highlight('song', song_id);
   }
@@ -1388,9 +1403,133 @@ function toggleFullscreen(el) {
     document.querySelector('main').classList.add('fullscreen');
   }
 }
+// ---- Search: one rule for every list's search box and the open song's marks (#160) ----
+// No quotes: what's typed is found as one phrase ("amazing grace"). With quotes: each quoted phrase and each
+// other word must be found, in any order ("amazing grace" chains). There is no OR. Capital letters and accents
+// don't matter. help.js ("Finding a song") tells people this. The rule used to live inside list.min.js, where
+// it couldn't be read or shared. Here the open song's marks use it too, and a songbook's section headers can
+// stay above the songs that match under them. List.js still draws the list: it hands its search to ours.
+
+// The pieces of what was typed, as typed. Nothing typed: none.
+function searchPieces(text) {
+  text = String(text ?? '');
+  if (!text) return [];
+  let rest = text.includes('"') ? text : `"${text}"`; // no quotes: all of it is one phrase, spaces and all
+  const pieces = [];
+  let quoted;
+  while ((quoted = rest.match(/"([^"]+)"/))) {
+    pieces.push(quoted[1]);
+    rest = rest.slice(0, quoted.index) + rest.slice(quoted.index + quoted[0].length);
+  }
+  rest = rest.trim();
+  return rest ? pieces.concat(rest.split(/\s+/)) : pieces;
+}
+
+// Text ready for searching: accents off (stripAccents) and in small letters. A list's rows keep their search
+// text this way from when they're made (song-search, songbook-title, a category's search), so a search only
+// compares, and even the first one after a list loads does no other work (tests/search-speed.mjs). The Bible's
+// verses (#160) are to be kept the same way.
+function foldForSearch(text) {
+  return stripAccents(String(text ?? '')).toLowerCase();
+}
+
+// The pieces ready to compare, folded the same way
+function searchTerms(text) {
+  return searchPieces(foldForSearch(text));
+}
+
+// Is every piece somewhere in a (folded) text? Plain loops: this runs once per row on every key.
+function searchFinds(terms, text) {
+  if (!terms.length) return false;
+  for (let i = 0; i < terms.length; i++) if (!text.includes(terms[i])) return false;
+  return true;
+}
+
+// Is every piece in one of a list row's search columns (each folded when the row was made)?
+function rowFinds(terms, values, columns) {
+  if (!terms.length) return false;
+  for (let t = 0; t < terms.length; t++) {
+    let hit = false;
+    for (let c = 0; c < columns.length; c++) {
+      const text = values[columns[c]];
+      if (text != null && String(text).includes(terms[t])) { hit = true; break; }
+    }
+    if (!hit) return false;
+  }
+  return true;
+}
+
+// Headers (a songbook's sections) stay above what matches under them: a header shows when any row under it
+// shows (`shows`), or when its own name was found and no filter is on (`own`). Sets each header's found and
+// filtered the same way, so List.js shows it or not whether a search, a filter or both are on, and gives
+// back header -> shown, for a filter to use.
+function settleHeaders(list, shows, own) {
+  const kept = new Map();
+  let header = null, any = false;
+  const close = () => {
+    if (!header) return;
+    const show = any || own(header);
+    header.found = header.filtered = show;
+    kept.set(header, show);
+  };
+  for (const item of list.items) {
+    if (list.searchHeader(item)) { close(); header = item; any = false; }
+    else if (header && !any && shows(item)) any = true;
+  }
+  close();
+  return kept;
+}
+
+// Search a list with our rule. Its searchColumns must hold text made with foldForSearch. A list can say which
+// rows are headers (searchHeader) and which rows always stay ("New Section" and "New Reading" in "Add songs":
+// searchKeep).
+function runListSearch(list, text) {
+  // An emptied box ends the search without asking us (List.js shows every row the filter keeps), so the headers
+  // are settled for that first: one shows if the filter keeps a song under it.
+  if (list.searchHeader && list.filtered && !foldForSearch(text)) {
+    settleHeaders(list, item => item.filtered, () => false);
+  }
+  return list.search(text, (folded, columns) => {
+    const terms = searchTerms(folded);
+    const ownFound = new Set();
+    const { items, searchKeep: keep, searchHeader: isHeader } = list;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      item.found = (keep && keep(item)) || rowFinds(terms, item.values(), columns);
+      if (item.found && isHeader && isHeader(item)) ownFound.add(item);
+    }
+    if (list.searchHeader) {
+      settleHeaders(list, item => item.found && (!list.filtered || item.filtered), header => !list.filtered && ownFound.has(header));
+      list.headerOwnFound = ownFound; // for the filter: turning it off can show a header found by its own name
+    }
+  });
+}
+
+// Make a List.js list whose search box uses our rule. List.js binds its own search to the box when the list is
+// made; naming a class no box has keeps it from binding, and the box is bound here instead. The search runs as
+// the words change (keyup and input, so pasting and phone keyboards count), and again whenever other code sends
+// the box a keyup to search the list's new rows. A key that changes nothing (an arrow, Shift) doesn't search.
+function newSearchList(container, options, values) {
+  const list = new List(container, { ...options, searchClass: 'search-is-bound-by-lib' }, values);
+  list.listContainer.querySelectorAll('input.search').forEach(box => {
+    let last = null;
+    const run = () => {
+      last = box.value;
+      if (list.searchOwn) return list.searchOwn(box.value); // a list that searches its own way: the Bible (#160)
+      if (box.value === '' && !list.searched) return; // nothing to undo
+      runListSearch(list, box.value);
+    };
+    box.addEventListener('input', () => { if (box.value !== last) run(); });
+    box.addEventListener('keyup', e => { if (!e.isTrusted || box.value !== last) run(); });
+  });
+  return list;
+}
+
 function highlightText(){
-  let text = document.querySelector('#songList .search').value
-  text = (text.indexOf(`"`)<0 ? `"${text}"` : text).match(/(?:"[^"]*"|\S+)/g).map(word => word.replace(/^"|"$/g, '').replace(/^.*?:/g,''));
+  // the search's own pieces, as typed (mark.js finds them without minding capitals or accents), with any
+  // "t:", "a:" and the like taken off the front. Only those: "romans 8:28" keeps its whole reference.
+  const text = searchPieces(document.querySelector('#songList .search').value)
+    .map(word => word.replace(/^(t|a|s|i|k|c|cp|yt|cclis|chords|addedby|editedby):/i, ''));
   if(!document.getElementById('song').classList.contains('edit')){
     instance.unmark().mark(text, {
       "exclude": [
@@ -1957,7 +2096,7 @@ async function renameCategoryOnSongs(renames) {
 
 // Mirrors database/validate.js: editors and church admins change anything; everyone else what they added
 function canEdit(doc) {
-  if (!doc || doc._id == 'sb-allSongs' || doc._id == 'sb-favoriteSongs') return false; // not real docs
+  if (!doc || ['sb-allSongs', 'sb-favoriteSongs', 'sb-bible'].includes(doc._id)) return false; // not real docs
   if (window.church?.editor) return true;
   return !!doc.addedBy && !!window.user?._id && doc.addedBy.trim() === window.user._id.trim();
 }
@@ -2276,12 +2415,24 @@ function rowsFrom(records, toRow) {
   return rows;
 }
 
+// A song's search text for the song lists, folded (foldForSearch), kept per song until it changes: All Songs is
+// listed again on every synced change, and folding every song's words each time would slow that down.
+const songFoldedCache = new Map(); // song id -> { rev, text }
+function songSearchFolded(doc) {
+  const kept = doc._id && doc._rev ? songFoldedCache.get(doc._id) : null;
+  if (kept && kept.rev === doc._rev) return kept.text;
+  const text = foldForSearch(buildSongSearchText(doc)); // not through songSearchText: one copy per song, not two
+  if (doc._id && doc._rev) songFoldedCache.set(doc._id, { rev: doc._rev, text });
+  return text;
+}
+
 function mapSongbookRowToValue(row) {
   return { 'songbook-id':           row.doc._id,
     'songbook-rev':                 row.doc._rev,
-    'songbook-title':        't:' + stripAccents(row.doc.title) + '\0'
-  + 'addedBy:' + stripAccents(userName(row.doc.addedBy)) + '\0'
-  + 'editedBy:' + stripAccents(userName(row.doc.editedBy)) + '\0',
+    // what the songbooks list searches, folded (its sort uses it too, so the sort doesn't mind capitals)
+    'songbook-title': foldForSearch('t:' + (row.doc.title ?? '(no title)') + '\0'
+  + 'addedBy:' + userName(row.doc.addedBy) + '\0'
+  + 'editedBy:' + userName(row.doc.editedBy) + '\0'),
     'link': '#'+row.doc._id,
     'name': escapeHtml(row.doc.title ?? '(no title)') // List.js shows it as page code: make it text
   };
@@ -2302,13 +2453,13 @@ function mapSongRowToValue(row) {
 
   if(row.id=="section"){
     id = row.id;
-    search = row.title;
+    search = foldForSearch(row.title);
     title = row.title;
   }
   else if(row.id=="reading"){ // a Bible reading (#157): its reference, or "New Reading" in "Add songs"
     id = row.id;
     title = row.ref ?? row.title ?? '';
-    search = row.search ?? title;
+    search = foldForSearch(row.search ?? title);
   }
   else if(deleted){
     deleted = true;
@@ -2319,20 +2470,20 @@ function mapSongRowToValue(row) {
     catch {
       rev = row.doc._id;
     } 
-    search = "";
     status = status;
     title = row.deletedTitle ? `${row.deletedTitle} (deleted)` : "Deleted";
+    search = foldForSearch(title); // found by its old title, or "deleted" (a list searches only song-search, not the name shown)
   }
   else {
     id = row.doc._id;
     rev = row.doc._rev;
     title = row.doc.title ?? '(no title)';
-    search = songSearchText(row.doc); // built from the song, not its saved "search" (#90)
+    search = songSearchFolded(row.doc); // built from the song, not its saved "search" (#90)
     status = status;
   }
   return { 'song-id':           id,
     'song-rev':                 rev,
-    'song-search':              stripAccents(search),
+    'song-search':              search, // folded already, by each kind of row above (a song's comes from its cache)
     'song-status':              status,
     'song-deleted':             deleted,
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
@@ -2363,7 +2514,8 @@ function setSongbookInfo(songbook) {
   document.querySelectorAll('.disabled-hidden').forEach(el => el.classList.remove('disabled-hidden'));
   
   // Update title
-  const isSpecial = ['sb-allSongs', 'sb-favoriteSongs'].includes(songbook._id);
+  const isSpecial = ['sb-allSongs', 'sb-favoriteSongs', 'sb-bible'].includes(songbook._id);
+  const isBible = songbook._id === 'sb-bible'; // read, not presented, exported or edited (#160)
   titleEl.innerHTML = isSpecial ? `<i>${escapeHtml(songbook.title)}</i>` : escapeHtml(songbook.title); // text, not page code
   titleEl.dataset.rev = songbook._rev;
   titleEl.dataset.songbookId = songbook._id;
@@ -2385,7 +2537,7 @@ function setSongbookInfo(songbook) {
   const menuKey = `${songbook._id}|${editable}`;
   if (floatMenu.dataset.builtFor !== menuKey) {
     floatMenu.dataset.builtFor = menuKey;
-    floatMenu.innerHTML = `
+    floatMenu.innerHTML = isBible ? '' : `
       ${songbook._id === 'sb-allSongs' ? '<a data-song-edit="new" class="float-menu-item"><span class="float-menu-icon">' + icon('plus') + '</span>Add Song</a>' : ''}
       ${editable ? `<button data-home onclick="deleteSongbook('${songbook._id}')" class="float-menu-item delete"><span class="float-menu-icon">${icon('trash')}</span>Delete</button>` : ''}
       <button data-songbook-present class="float-menu-item" id="present"><span class="float-menu-icon">${icon('present')}</span>Present</button>
@@ -2403,6 +2555,27 @@ function setSongbookInfo(songbook) {
   if (window.songbook && window.song) updateAllLinks();
 }
 
+// A songbook's section headings, and the Bible's book headers (#160), stick just under the songbook's title and
+// search box, which stick at the top too. They stick at the search box's bottom edge, not the title area's: that
+// area fades to see-through below the box, and songs showed through the gap. The height changes with the
+// screen's width and the title's length, so it's measured (--section-top in style.css), and again whenever it
+// changes.
+let songbookHeaderWatch = null;
+function measureSongbookHeader() {
+  const header = document.getElementById('songbook_header');
+  if (!header) return;
+  const below = header.querySelector('.search-row')?.getBoundingClientRect().bottom - header.getBoundingClientRect().top;
+  const top = Math.round(below || header.offsetHeight);
+  if (top > 0) document.getElementById('songbook_content').style.setProperty('--section-top', top + 'px'); // 0: hidden just now
+}
+function watchSongbookHeader() {
+  measureSongbookHeader();
+  if (songbookHeaderWatch || !window.ResizeObserver) return;
+  const header = document.getElementById('songbook_header');
+  songbookHeaderWatch = new ResizeObserver(measureSongbookHeader);
+  [header, header.querySelector('.title')].forEach(el => el && songbookHeaderWatch.observe(el)); // the title row can grow on its own
+}
+
 function buildSongbookList(songs, target_class='songbook_content', 
                           template='song-item-template', edit=false) {
   const options = {    
@@ -2417,7 +2590,8 @@ function buildSongbookList(songs, target_class='songbook_content',
     ],
     // Search the title and the words only. Left out, List.js searched every value: the revision code (typing
     // a number found songs with it in theirs), the status letter, the filter's facts as "[object Object]" (#170)
-    searchColumns: ['name', 'song-search'],
+    // Not 'name' either: it's the title as page code ("&amp;"), and song-search has the title (#160)
+    searchColumns: ['song-search'],
     item: template
   };
 
@@ -2434,11 +2608,15 @@ function buildSongbookList(songs, target_class='songbook_content',
   // opened since the page loaded. (Clearing right before refilling also keeps reloads that overlap, from
   // several sync changes at once, from listing every song several times.)
   if (!edit) {
+    BibleList.leave(); // a songbook's own search again, if the Bible was open (#160)
+    watchSongbookHeader();
     if (window.songbook_list) {
       window.songbook_list.clear();
       window.songbook_list.add(values);
     } else {
-      window.songbook_list = new List(target_class, options, values);
+      window.songbook_list = newSearchList(target_class, options, values);
+      // A book's sections are headers: one stays above the songs that match under it (#160)
+      window.songbook_list.searchHeader = item => item.values()['song-id'] === 'section';
       bindSearchToList(window.songbook_list, '#songbook_content');
       window.songbook_list.on('searchComplete', () => renderSongFilter('book'));
     }
@@ -2453,16 +2631,9 @@ function buildSongbookList(songs, target_class='songbook_content',
       window.songbook_edit_togglesongs_list.clear();
       window.songbook_edit_togglesongs_list.add(values);
     } else {
-      window.songbook_edit_togglesongs_list = new List(target_class, options, values);
-      // Keep "New Section" in the add-song list during a search (issue #82). List.js runs handlers last-added
-      // first, so adding this before bindSearchToList leaves the section out of the count.
-      window.songbook_edit_togglesongs_list.on('searchComplete', list => {
-        const extras = ['section', 'reading'].map(id => list.get('song-id', id)[0]).filter(item => item && !item.found);
-        if (extras.length) {
-          extras.forEach(item => { item.found = true; });
-          list.update();
-        }
-      });
+      window.songbook_edit_togglesongs_list = newSearchList(target_class, options, values);
+      // "New Section" and "New Reading" stay in the add-song list during a search (issue #82)
+      window.songbook_edit_togglesongs_list.searchKeep = item => isBookExtra(item.values()['song-id']);
       bindSearchToList(window.songbook_edit_togglesongs_list, '#songListEdit');
       window.songbook_edit_togglesongs_list.on('searchComplete', () => renderSongFilter('adder'));
     }
@@ -2533,13 +2704,20 @@ function applySongFilter(name) {
   const list = songFilterList(name);
   const f = songFilterState(name);
   if (list) {
+    const passes = item => {
+      const v = item.values();
+      if (isBookExtra(v['song-id'])) return name === 'adder'; // "New Section" and "New Reading" stay; a book's readings hide
+      return songFilterPasses(f, v.facts);
+    };
+    // A book's section stays above the songs the filter keeps under it (#160). Worked out before filtering:
+    // List.js clears every row's filter mark before it asks about each row.
+    // With no filter on, a section the search found by its own name shows too, as with the search alone.
+    const headersOf = (shows, own) => (list.searchHeader ? settleHeaders(list, shows, own) : new Map());
     if (songFilterCount(f)) {
-      list.filter(item => {
-        const v = item.values();
-        if (isBookExtra(v['song-id'])) return name === 'adder'; // "New Section" and "New Reading" stay; a book's sections and readings hide
-        return songFilterPasses(f, v.facts);
-      });
+      const headers = headersOf(item => passes(item) && (!list.searched || item.found), () => false);
+      list.filter(item => (headers.has(item) ? headers.get(item) : passes(item)));
     } else if (list.filtered) { // (with no filter on before or now, this would only draw the whole list again, #170)
+      headersOf(item => !list.searched || item.found, header => list.searched && !!list.headerOwnFound?.has(header));
       list.filter();
     }
     if (songFilterSorts(name)) {
@@ -3015,38 +3193,121 @@ function newBookRow(adderRow) {
 
 // A reading opens in the song column, as a song does (#157): its verses in the church's translation, under
 // its reference. Its link is #<book>&r-<reference>.
-async function showReading(ref) {
+// translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
+// in the KJV, #160). When it isn't the church's the heading says which, and in the Bible songbook a row of
+// buttons switches between them.
+// Switching a chapter to another translation (or to the next chapter) keeps the one on screen until the new
+// verses are ready, and only then swaps them in, so there's no flash of "Loading…" with the buttons gone. If
+// they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
+const READING_WAIT_MS = 300;
+let readingRuns = 0;
+async function showReading(ref, translation) {
   const content = document.querySelector('#song .content');
+  const mine = ++readingRuns;
   // it exports on its own, as a song does (its verses as a one-reading PDF); nothing to edit or delete here
   document.querySelector('#song .float-menu').innerHTML = `
     <a class="float-menu-item" href="${escapeHtml(readingLink(ref))}?export"><span class="float-menu-icon">${icon('export')}</span>Export</a>
     <span class="float-menu-item float-menu-toggle"><button type="button" class="float-menu-icon" aria-label="Actions" title="Actions: export">${icon('plus')}</button></span>`;
-  content.innerHTML = `
-    <section class="song-card reading-card">
+  const shown = content.querySelector('.reading-card'); // a reading already on screen, kept while this one loads
+  const card = document.createElement('div');
+  card.innerHTML = `
+    <section class="song-card reading-card" data-ref="${escapeHtml(ref)}">
       <div class="column_header">
         <div class="title">
-          <h3 class="song-title"><a class="title_link">${icon('book')} ${escapeHtml(ref)}</a></h3>
+          <h3 class="song-title"><a class="title_link">${icon('book')} <span class="reading-ref">${escapeHtml(ref)}</span></a></h3>
           <span class="buttonsRight"><span class="fsButton" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Full width" title="Full width" onclick="toggleFullscreen(this)"></span></span>
         </div>
       </div>
       <song><div class="reading-text">Loading…</div></song>
     </section>`;
-  const box = content.querySelector('.reading-text');
+  const box = card.querySelector('.reading-text');
+  // Still this reading's turn: no other reading opened since, and no song took the column (this reading is
+  // still on the page, or before it's put in, the one it replaces is)
+  let placed = false;
+  const stillMine = () => mine === readingRuns && (placed ? box.isConnected : !shown || shown.isConnected);
+  const putIn = () => {
+    if (placed || !stillMine()) return;
+    content.replaceChildren(...card.childNodes);
+    placed = true;
+    // Another translation of the same verses keeps the place being read; other verses start at the top
+    const scroller = content.closest('.subcolumn');
+    if (shown && shown.dataset.ref !== ref && scroller) scroller.scrollTop = 0;
+  };
+  if (shown) setTimeout(putIn, READING_WAIT_MS);
+  else putIn();
+  window.readingShown = { ref }; // its Export makes the PDF in the translation on screen
   try {
-    const passage = await Bible.passage(ref, await churchBible());
+    const church = await churchBible();
+    const passage = await Bible.passage(ref, translation || church);
+    // another reading (or this one in another translation) opened while these verses loaded: leave it be
+    if (!stillMine()) return;
+    putIn();
+    const t = passage.translation;
+    window.readingShown = { ref, translation: t.id };
+    if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
     const vs = passage.verses;
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
       const num = chapters && (i === 0 || v.chapter !== vs[i - 1].chapter) ? `${v.chapter}:${v.verse}` : v.verse;
-      return `<p><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
+      return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
-      + `<p class="reading-credit">${escapeHtml(passage.translation.credit)}</p>`;
+      + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
+    if (window.songbook?._id === 'sb-bible' && Bible.translations().length > 1) {
+      // the same chapter in the other translations (the shared .seg buttons); the church's adds nothing to the link
+      const seg = document.createElement('div');
+      seg.className = 'seg reading-translations';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'Translation');
+      Bible.translations().forEach(other => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = other.id;
+        b.title = other.name;
+        b.setAttribute('aria-pressed', String(other.id === t.id));
+        b.onclick = () => {
+          BibleList.pick(other.id === church ? null : other.id); // and the next chapter opens in it too
+          location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id);
+        };
+        seg.append(b);
+      });
+      box.before(seg);
+    }
+    highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
+    if (!stillMine()) return;
+    putIn();
     box.textContent = navigator.onLine ? (err.message || String(err)) : "These verses aren't saved on this device yet. Connect to the internet to load them.";
   }
 }
+// A verse found by the Bible's search (#160) opens its whole chapter, scrolled to that verse and lit for a moment.
+// Only the reading's own scroller moves: scrollIntoView also moved the page, which slid the columns on a phone.
+function showVerse(verse) {
+  const p = document.querySelector(`#song .reading-text p[data-verse="${Number(verse)}"]`);
+  if (!p) return;
+  let scroller = p.parentElement;
+  while (scroller && scroller !== document.body
+    && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+    scroller = scroller.parentElement;
+  }
+  if (scroller && scroller !== document.body) {
+    const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    scroller.scrollTop = top - (scroller.clientHeight - p.offsetHeight) / 2;
+  }
+  p.classList.add('verse-picked');
+  setTimeout(() => p.classList.remove('verse-picked'), 2500);
+}
 function readingLink(ref) {
   return '#' + window.songbook._id + '&r-' + encodeURIComponent(ref);
+}
+// Which rows' links are the open reading's, to light them: the page's own link, or when no row has exactly
+// that, the same reading with something else after its ?, like a translation picked or a verse found (#160).
+// links: the list's row links. Gives a test for one link.
+function openReadingMatch(links) {
+  const open = decodeURIComponent(location.hash);
+  const bare = link => link.replace(/\?[^&]*$/, '');
+  const plain = link => decodeURIComponent(link || '');
+  const exact = links.some(link => plain(link) === open);
+  return link => (exact ? plain(link) === open : bare(plain(link)) === bare(open));
 }
 
 // A row's name typed in a box in the row, in the songbook editor: a section's title (the pencil), or a
@@ -3054,7 +3315,9 @@ function readingLink(ref) {
 // { value, hint } can be kept, { problem } can't, { hint } alone is nothing yet. Enter (or clicking away)
 // keeps a good one with keep(value); Esc, or clicking away from a bad or empty one, leaves the row as it was,
 // or takes a new one back out.
-function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
+// suggest (optional) adds choices under the box: suggest(input, use) gives { el, update(text), keydown(e) },
+// where use(text) puts a choice in the box. keydown returns true when it used the key.
+function editRowInline(row, { isNew = false, placeholder = '', check, keep, suggest }) {
   const link = row.querySelector('a');
   const open = row.querySelector('.row-input');
   if (open) return open.focus();
@@ -3073,13 +3336,21 @@ function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
     hint.classList.toggle('problem', !!result.problem);
     hint.textContent = result.problem || result.hint || '';
     hint.style.display = hint.textContent ? '' : 'none';
+    choices?.update(input.value.trim());
   };
+  const choices = suggest?.(input, text => {
+    input.value = text;
+    update();
+    input.focus();
+  });
+  if (choices) row.append(choices.el);
   let done = false;
   const finish = keepIt => {
     if (done) return;
     done = true;
     input.remove();
     hint.remove();
+    choices?.el.remove();
     link.style.display = '';
     if (keepIt) keep(result.value);
     else if (isNew) scaleRemove(row);
@@ -3087,6 +3358,7 @@ function editRowInline(row, { isNew = false, placeholder = '', check, keep }) {
   input.addEventListener('input', update);
   input.addEventListener('keydown', e => {
     e.stopPropagation(); // the list's own keys stay out of the typing
+    if (choices?.keydown(e)) return;
     if (e.key === 'Enter') { e.preventDefault(); if (result.value) finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); finish(false); }
   });
@@ -3104,6 +3376,105 @@ function editSection(row) {
     keep: name => { link.textContent = name; },
   });
 }
+// Words typed in a reading's box, to find a verse by (#160), not a reference being typed: no numbers (those
+// make a reference: "John 3"), a few letters at least, and not just a book's name ("John ", "Psalm"), which is
+// the start of a reference. Otherwise a list of verses with "john" in them would pop up under the box, push
+// the rows below it down, then vanish once the chapter is typed.
+const readingBook = text => !/\d/.test(text) && Bible.startsWithBook(text);
+const readingWords = text => !/\d/.test(text) && text.replace(/[^\p{L}]/gu, '').length >= 3 && !readingBook(text);
+
+// The verses a reading's words find, listed under its box to pick from, looked up the way the Bible's list
+// searches (BibleList.verses). Picking one puts its reference in the box ("Psalm 23:2"), where it can be
+// made longer ("Psalm 23:1-6") before it's kept. ↑ and ↓ move through them, and Enter picks one (the first,
+// if the arrows haven't moved).
+const READING_CHOICES = 8;
+function readingChoices(input, use) {
+  const el = document.createElement('div');
+  el.className = 'lang-suggest reading-suggest';
+  el.id = `reading_suggest_${Date.now()}`;
+  el.setAttribute('role', 'listbox');
+  el.setAttribute('aria-label', 'Verses found');
+  el.hidden = true;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-controls', el.id);
+  input.setAttribute('aria-expanded', 'false');
+  let timer = null, runs = 0, active = -1, preparing = false;
+  const choices = () => [...el.querySelectorAll('[data-ref]')];
+  const setActive = n => {
+    const all = choices();
+    active = n >= 0 && n < all.length ? n : -1;
+    all.forEach((choice, i) => choice.classList.toggle('active', i === active));
+    if (active >= 0) { input.setAttribute('aria-activedescendant', all[active].id); all[active].scrollIntoView({ block: 'nearest' }); }
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const show = html => {
+    el.innerHTML = html;
+    el.hidden = !html;
+    input.setAttribute('aria-expanded', String(!el.hidden));
+    setActive(-1);
+  };
+  const shorten = text => (text.length > 90 ? text.slice(0, 90).replace(/\s+\S*$/, '') + '…' : text);
+  async function find(text, mine) {
+    // The first time on a device the whole Bible downloads (about 12 MB): how far along, so it never looks stuck
+    const waiting = () => {
+      const percent = BibleList.progress();
+      return `<span class="row-hint">${percent === null ? 'Looking through the Bible…' : `Getting the Bible ready to search… ${percent}%`}</span>`;
+    };
+    show(waiting());
+    const ticker = setInterval(() => { if (mine === runs) el.innerHTML = waiting(); }, 300);
+    let result;
+    try {
+      result = await BibleList.verses(text, READING_CHOICES);
+    } catch (err) {
+      clearInterval(ticker);
+      if (mine === runs) show(`<span class="row-hint">${navigator.onLine ? "The Bible couldn't load for searching."
+        : 'Finding verses by their words needs the Bible on this device first. Connect to the internet once to load it.'}</span>`);
+      return;
+    }
+    clearInterval(ticker);
+    if (mine !== runs) return; // more was typed meanwhile
+    const { list, total } = result;
+    show(list.map((verse, i) => `<button type="button" role="option" tabindex="-1" id="${el.id}_${i}" data-ref="${escapeHtml(verse.ref)}">`
+        + `<span><b>${escapeHtml(verse.ref)}</b>${verse.from ? ` <small>${escapeHtml(verse.from)}</small>` : ''} `
+        + `<span class="reading-suggest-words">${escapeHtml(shorten(verse.text))}</span></span></button>`).join('')
+      + (!total ? '<span class="row-hint">No verse has that. Check the spelling, or try fewer words.</span>'
+        : total > list.length ? `<span class="row-hint">${total - list.length} more verses. Add a word to narrow it down.</span>` : ''));
+  }
+  el.addEventListener('mousedown', e => e.preventDefault()); // the box keeps the focus (and stays open)
+  el.addEventListener('click', e => {
+    const choice = e.target.closest('[data-ref]');
+    if (choice) use(choice.dataset.ref);
+  });
+  return {
+    el,
+    update(text) {
+      clearTimeout(timer);
+      const mine = ++runs;
+      if (!readingWords(text)) return show('');
+      // Only now, once words are typed, does the whole Bible start loading (about 12 MB the first time on a
+      // device). Someone typing "Psalm 23" never needs it, so just opening the box doesn't download it.
+      if (!preparing) { preparing = true; BibleList.prepare(); }
+      timer = setTimeout(() => find(text, mine), 250); // a pause in typing first, as in the Bible's list
+    },
+    keydown(e) {
+      const count = choices().length;
+      if (!count || el.hidden) return false;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const down = e.key === 'ArrowDown';
+        setActive(active < 0 ? (down ? 0 : count - 1) : (active + (down ? 1 : -1) + count) % count); // round and round
+        return true;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        use(choices()[Math.max(active, 0)].dataset.ref);
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
 // A reading's verses: "ps 95:1-7" is kept as "Psalm 95:1–7"
 async function editReading(row, isNew = false) {
   const link = row.querySelector('a');
@@ -3116,16 +3487,20 @@ async function editReading(row, isNew = false) {
   }
   editRowInline(row, {
     isNew,
-    placeholder: 'Like Psalm 95:1-7 or John 3:16-21',
+    placeholder: 'Like Psalm 95:1-7, or words from a verse',
     check: text => {
-      if (!text) return { hint: 'Type the verses for this reading.' };
+      if (!text) return { hint: 'Type the verses for this reading, or words from one to find it.' };
       const found = Bible.parse(text);
-      return found.error ? { problem: found.error } : { value: found.label, hint: `Reading: ${found.label}` };
+      if (!found.error) return { value: found.label, hint: `Reading: ${found.label}` };
+      // a book's name, or a word that starts one ("judge", "son"): it may be words to search, so say both ways on
+      if (readingBook(text)) return { hint: 'Now the chapter and verses, like John 3:16, or more words to find a verse.' };
+      return readingWords(text) ? { hint: 'Pick a verse below, or type a reference like John 3:16.' } : { problem: found.error };
     },
+    suggest: readingChoices,
     keep: label => {
       link.textContent = label;
       link.setAttribute('href', readingLink(label));
-      row.setAttribute('data-song-search', label);
+      row.setAttribute('data-song-search', foldForSearch(label));
     },
   });
 }
@@ -3780,19 +4155,19 @@ async function editSong() {
   // Load categories
   try {
     const categories = await db.get('categories');
-    // search: the name without accents, which is what list.min.js compares the query with
-    const options = { valueNames: ['name', { data: ['search'] }], item: 'category-template' };
+    // search: the name folded for searching (foldForSearch), the only thing searched
+    const options = { valueNames: ['name', { data: ['search'] }], searchColumns: ['search'], item: 'category-template' };
     const seen = new Set();
     const values = categories.categories
       .filter(cat => !seen.has(cat) && seen.add(cat))
-      .map(cat => ({ name: escapeHtml(cat), search: stripAccents(cat) })); // shown as page code by List.js: make it text
+      .map(cat => ({ name: escapeHtml(cat), search: foldForSearch(cat) })); // shown as page code by List.js: make it text
     // One list, emptied and refilled each time a song is edited (a new List each time added search
     // listeners that never went away, and kept categories since taken off the church's list)
     if (window.categories_list) {
       window.categories_list.clear();
       window.categories_list.add(values);
     } else {
-      window.categories_list = new List('categories', options, values);
+      window.categories_list = newSearchList('categories', options, values);
       bindSearchToList(window.categories_list, '#categories');
     }
     document.querySelector('#categories .search')?.dispatchEvent(new KeyboardEvent('keyup'));

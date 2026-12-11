@@ -1608,6 +1608,52 @@ li[data-song-id="reading"] > a::before {
 li[data-song-id="reading"] > a {
   font-style: italic;
 }
+/* A songbook's section heading stays at the top while its songs scroll by, as the Bible's book headers do (#160).
+   Not while the book is being edited, where rows are dragged. */
+#songList:not(.edit) #songbook_content li[data-song-id="section"] {
+  position: sticky;
+  top: var(--section-top, 6rem); /* just under the title and search box, which stick too (measureSongbookHeader) */
+  z-index: 1;
+}
+#songList:not(.edit) #songbook_header {
+  z-index: 2; /* a section heading slides under the title and search box, not over them */
+}
+/* A row reached with the arrow keys scrolls into view below the title, search box and a stuck section heading,
+   not hidden under them */
+#songList:not(.edit) #songbook_content .list > li a {
+  scroll-margin-top: var(--section-top, 6rem);
+}
+#songList:not(.edit) #songbook_content .list:has(> li[data-song-id="section"]) > li a {
+  scroll-margin-top: calc(var(--section-top, 6rem) + 2.5rem); /* a section heading's height, with a little room */
+}
+/* The Bible in the songbook column (#160): each book's header with its chapters under it, one row each like a
+   songbook's songs, or a search's verses. */
+#songbook_content.bible-list li[data-song-id="section"] {
+  margin-top: .5rem;
+}
+#songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
+  position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
+}
+.reading-translations {
+  margin-top: .75rem; /* the Bible's BSB, WEB, KJV buttons above a chapter (#160) */
+}
+#songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
+  display: none; /* no book icon on each chapter and verse: the header says which book */
+}
+#songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a {
+  font-style: normal; /* plain, like a song's row */
+}
+.bible-hit small, .bible-note {
+  color: var(--light-text-color);
+  font-weight: normal;
+}
+#songbook_content.bible-list :is(.song-filter, .filter-chips) {
+  display: none; /* the song filter is for songs */
+}
+.reading-text p.verse-picked {
+  background-color: var(--highlight-color);
+  transition: background-color .5s;
+}
 /* A reading open in the song column: its verses, and the translation they're from (#157) */
 .reading-text {
   padding: .25rem 0 1rem;
@@ -1892,6 +1938,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   box-shadow: none !important; /* the box shows the focus (above), so not the line under the typing too (*:focus) */
 }
 .lang-row .lang-suggest,
+.reading-suggest,
 .version-menu { /* the menu of a song's versions (db.js toggleVersionMenu) drops down the same way */
   position: absolute;
   top: calc(100% + .3rem);
@@ -1909,9 +1956,22 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   display: flex;
   flex-direction: column;
 }
-.lang-row .lang-suggest[hidden] {
+.lang-row .lang-suggest[hidden],
+.reading-suggest[hidden] {
   display: none;
 }
+/* The verses a reading's words find (readingChoices), in the row under its box rather than over the rows below */
+.reading-suggest {
+  position: static;
+  flex-basis: 100%;
+  width: auto;
+  max-width: none;
+  margin-bottom: .4rem;
+}
+.lang-suggest.reading-suggest button {
+  font-weight: normal; /* the reference is bold, the verse's words aren't */
+}
+.reading-suggest .row-hint,
 .lang-row .lang-suggest .row-hint {
   margin: .3rem .6rem;
 }
@@ -1935,7 +1995,8 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   display: block;
 }
 #songbookList a[href="#sb-allSongs"],
-#songbookList a[href="#sb-favoriteSongs"] {
+#songbookList a[href="#sb-favoriteSongs"],
+#songbookList a[href="#sb-bible"] { /* the app's own books, set apart from the church's songbooks under them */
   font-style: italic;
   font-weight: bold;
 }
@@ -2428,6 +2489,12 @@ span.deleteicon input {
 }
 
 /*Login CSS */
+#lower {
+  overflow: hidden; /* the columns scroll on their own */
+}
+body.login #lower {
+  overflow-y: auto; /* the login box scrolls on a short screen, like a phone on its side, so Login can be reached */
+}
 #login > input {
   width: calc(100% - 2rem);
 }
@@ -2462,6 +2529,11 @@ span.deleteicon input {
 }
 .login #login {
   display: block;
+}
+@media (max-height: 500px) {
+  #login {
+    margin-top: 1rem; /* less empty room above the box on a short screen */
+  }
 }
 .login #login + div {
   display: none;
