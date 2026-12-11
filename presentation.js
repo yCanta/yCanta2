@@ -3262,8 +3262,9 @@ async function loadPictures() {
       if (blob) devicePictures[which] = blob;
     }
   } catch (err) { /* no storage here (a downloaded file, a private window) */ }
-  // a device from before with pictures and no background picked showed its pictures: it still does
-  if (legacyNoBgChoice && !screenBg && PICTURES.some(which => devicePictures[which])) setTweak('background', 'picture', false);
+  // a device from before with pictures and no background picked showed its pictures, with the words centered at
+  // a set size: it still does (setBackground moves the words to Calm's layout, as with any background)
+  if (legacyNoBgChoice && !screenBg && PICTURES.some(which => devicePictures[which])) setBackground('picture');
   legacyNoBgChoice = false;
   await choosePictures();
 }
@@ -3717,8 +3718,9 @@ function saveStylePrefs() {
 function pickedStyle() {
   if (isFollower()) return followStyle || 'plain';
   if (savedStyle) return savedStyle;
-  const id = stylePrefs.pick || churchStyleId;
-  return churchStyles.find(style => style.id === id) || (BUILT_IN_STYLES[id] ? id : 'plain');
+  // a style this device picked that's since been deleted: the church's style, as the delete card says
+  const found = id => churchStyles.find(style => style.id === id) || (BUILT_IN_STYLES[id] ? id : null);
+  return (stylePrefs.pick && found(stylePrefs.pick)) || found(churchStyleId) || 'plain';
 }
 function styleName(style) { return typeof style === 'string' ? BUILT_IN_STYLES[style].name : style.name; }
 function styleId(style) { return typeof style === 'string' ? style : style.id; }
@@ -3847,6 +3849,11 @@ async function loadChurchStyles() {
     const fonts = (await host.db.allDocs({ startkey: 'font-', endkey: 'font-￿', include_docs: true })).rows;
     libraryFonts = fonts.map(row => row.doc).filter(doc => doc && doc.type === 'font')
       .map(doc => ({ id: doc._id, name: String(doc.name || 'Font') })).sort((a, b) => a.name.localeCompare(b.name));
+    // this device's pick was deleted (here or in Admin): forget it, so it no longer counts as a change here
+    if (stylePrefs.pick && !BUILT_IN_STYLES[stylePrefs.pick] && !churchStyles.some(style => style.id === stylePrefs.pick)) {
+      stylePrefs.pick = '';
+      saveStylePrefs();
+    }
   } catch (err) { console.error('Styles:', err); }
   applyStyle();
   renderStyleBox();
@@ -4282,12 +4289,16 @@ async function useForChurch() {
 // Download: the presentation keeps the look it has now
 function withSavedStyle(source) {
   const page = new DOMParser().parseFromString(source, 'text/html');
+  // a presentation that was itself downloaded has the style it was saved with: this one takes its place
+  page.querySelectorAll('meta#savedStyle').forEach(old => old.remove());
   const meta = page.createElement('meta');
   meta.id = 'savedStyle';
   meta.setAttribute('content', JSON.stringify({ v: STYLE_VERSION, name: styleName(pickedStyle()), basedOn: 'plain', values: styleNow.values, css: styleNow.css }));
   page.head.append(meta);
   const font = styleNow.values.wordFont || '';
   if (/^font-/.test(font) && churchFontData[font]) { // the church's font, inside the file, so it shows offline
+    // (only once: a downloaded file already has its font, and keeps it when the font can't be read again here)
+    page.querySelectorAll('style[data-font]').forEach(old => { if (old.dataset.font === font) old.remove(); });
     const tag = page.createElement('style');
     tag.dataset.font = font;
     tag.textContent = '@font-face { font-family: "' + font + '"; src: url(data:font/woff2;base64,' + fontAsText(font) + '); }';

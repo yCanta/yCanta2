@@ -499,6 +499,20 @@ try {
   await d.ev(`window.deleting.then(() => 'ok')`);
   const after = await d.ev(`Promise.all([db.get(${JSON.stringify(saved && saved._id)}).then(() => 'there', () => 'gone'), db.get('settings')]).then(([s, set]) => ({ s, pick: set.presentationStyle }))`);
   ok(after.s === 'gone' && after.pick === 'plain', "deleting the church's style puts the church back on Plain", after);
+  // a style this device picked, deleted elsewhere: the church's style shows, and the pick is forgotten
+  await d.ev(`${P}.eval("stylePrefs.pick = 'style-gone-${tag}'"), ${P}.loadChurchStyles().then(() => 'ok')`);
+  const goneBack = await d.ev(`({ pick: ${P}.eval('stylePrefs').pick, shows: ${P}.styleId(${P}.pickedStyle()), church: ${P}.eval('churchStyleId') })`);
+  ok(goneBack.pick === '' && goneBack.shows === goneBack.church, "a deleted style this device picked goes back to the church's style", goneBack);
+  // Download twice (a downloaded presentation downloaded again): the newest look, once
+  const twice = await d.ev(`(() => { const P = ${P}; const page = new DOMParser().parseFromString(P.withSavedStyle(P.withSavedStyle(P.presentationSource)), 'text/html');
+    return page.querySelectorAll('meta#savedStyle').length; })()`);
+  ok(twice === 1, 'a presentation downloaded again keeps one saved style, the newest', twice);
+  // a device from before styles with pictures and no background picked: its pictures, the words centered
+  await d.ev(`(() => { const P = ${P}; P.backToChurchStyle(); P.eval('legacyNoBgChoice = true');
+    P.eval('devicePictures').back = new Blob(['x'], { type: 'image/png' }); })(), ${P}.loadPictures().then(() => 'ok')`);
+  const legacy = await d.ev(`(() => { const t = ${P}.eval('stylePrefs').tweaks; return { background: t.background, size: t.size, upDown: t.upDown }; })()`);
+  ok(legacy.background === 'picture' && legacy.size === 'set' && legacy.upDown === 'middle', 'an old device with pictures and no background picked keeps them, the words centered', legacy);
+  await d.ev(`(() => { const P = ${P}; delete P.eval('devicePictures').back; P.backToChurchStyle(); })(), 'ok'`);
 
   // ---------- Whole song on a phone: a swipe changes songs, a tapped part is marked where it is ----------
   await d.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

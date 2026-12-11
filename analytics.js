@@ -259,7 +259,7 @@ async function submitLogData() {
 }
 
 // ---- Errors the app didn't expect, reported to the analytics sheet: an "error" event, so its Dashboard counts
-// them and the analytics script emails a daily list (Analytics.gs, mailErrors_). Only errors the app has no
+// them and the analytics script emails a daily list (Analytics.gs, mailNewErrors). Only errors the app has no
 // plain reason for (reportDbError leaves out offline, permission, conflicts and not found), and page code that
 // broke. Each one once a visit, at most 20, so one broken thing can't fill the sheet. Nothing personal: what
 // failed, the error's kind and the start of its message (an email address in it is blanked), and the app
@@ -288,6 +288,8 @@ function logError(whatFailed, err) {
 const SELF_EXPLAINED = new Set([401, 403, 404, 409, 'unauthorized', 'forbidden', 'not_found', 'conflict', 'unknown_error']);
 window.addEventListener('error', event => {
   if (event.filename && !event.filename.startsWith(location.origin)) return;
+  // another site's script (an add-on's, say) reaches the page as only "Script error.", with no file or details
+  if (!event.error && /^Script error\.?$/i.test(String(event.message || '').trim())) return;
   logError('run the page', event.error || event.message);
 });
 window.addEventListener('unhandledrejection', event => {

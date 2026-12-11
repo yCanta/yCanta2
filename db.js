@@ -360,8 +360,11 @@ async function importStyle(input) {
   try {
     const style = readStyleFile(await file.text());
     let name = style.name;
-    const names = new Set((await db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows.map(row => row.doc && row.doc.name));
-    for (let n = 2; names.has(name); n++) name = style.name + ' ' + n;
+    // a name the church already has, in any capitals, gets a number, so two styles never share a name (as when
+    // saving in a presentation, saveStyleForChurch)
+    const key = text => String(text || '').trim().toLowerCase();
+    const names = new Set((await db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows.map(row => row.doc && key(row.doc.name)));
+    for (let n = 2; names.has(key(name)); n++) name = style.name + ' ' + n;
     await db.put({ _id: 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: 'style', v: STYLE_VERSION,
       name, basedOn: style.basedOn, values: style.values, css: style.css, updatedBy: window.user ? window.user._id : '', updatedAt: new Date().toISOString() });
     notyf.success(`Brought in the style ${escapeHtml(name)}.`, 'var(--song-color)');
@@ -2793,6 +2796,7 @@ async function backupDifferences(backup) {
 function backupItemKind(id) {
   return id.startsWith('sb-') ? 'songbook' : id.startsWith('s-') ? 'song' : id.startsWith('u-') ? 'profile'
     : id.startsWith('cfg-') ? 'export setup' : id.startsWith('c_') ? 'comments' : id.startsWith('v-') ? 'versions of a song'
+    : id.startsWith('style-') ? 'presentation style' : id.startsWith('bg-') ? 'presentation picture' : id.startsWith('font-') ? 'presentation font' // (#169)
     : id === 'categories' ? 'category list' : 'other';
 }
 

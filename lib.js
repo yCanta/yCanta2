@@ -262,7 +262,7 @@ function reportDbError(err, whatFailed, { stay = false, more = '', onClick = nul
     why = (err?.message || String(err)) + '.';
     if (typeof logError === 'function') logError(whatFailed, err); // no plain reason: reported (analytics.js)
   }
-  const message = `Couldn't ${escapeHtml(whatFailed)}:${escapeHtml(why)}${more ? ' ' + escapeHtml(more) : ''}`;
+  const message = `Couldn't ${escapeHtml(whatFailed)}: ${escapeHtml(why)}${more ? ' ' + escapeHtml(more) : ''}`;
   if (!stay) {
     notyf.error(message);
     return null;

@@ -102,6 +102,13 @@ const css = S.cleanCss('@import url(https://evil.example/x.css); body { backgrou
 ok(!/evil\.example/.test(css), 'custom CSS loads nothing from another site', css);
 ok(/data:image\/png/.test(css), 'a picture written into the CSS itself (data:) stays');
 ok(!/<\/?style/i.test(css), "custom CSS can't end its own <style>");
+// written in codes (u\72l is url, @\69mport is @import), or an address with no url(): still nothing from another site
+const coded = S.cleanCss('body { background: u\\72l(https://evil.example/a.png) } @\\69mport "https://evil.example/b.css"; '
+  + 'c { background: image-set("https://evil.example/c.png" 1x) } line { background: -webkit-image-set("https://evil.example/d.png" 1x) }');
+ok(!/evil\.example\/[ab]\./.test(coded) && !/image-set\(/i.test(coded), 'custom CSS written in codes, or with image-set(), loads nothing from another site', coded);
+ok(!/<\/?style/i.test(S.cleanCss('</st</styleyle><script>')), "nor can pieces of </style> be put back together");
+const marks = S.cleanCss('chunk::before { content: "\\201C" "\\a" "\\2014" }');
+ok(marks === 'chunk::before { content: "\\201C" "\\a" "\\2014" }', 'codes for other marks (a curly quote, a new line, a dash) stay as they are', marks);
 
 // ---- a style as a file
 const file = S.styleFile({ ...church, values: { ...church.values, backPicture: 'bg-abc', background: 'picture' } });

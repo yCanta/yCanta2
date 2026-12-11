@@ -19,8 +19,11 @@ special-cased in `dbChanges()` today; a change to either just logs.
 | `h-<doc id>\|<rev 6 digits>-<hash>` | Kept old version | history copy saved before replacing a song/songbook (#138). Upload-only: `SYNC_OPTIONS` selector in `db.js` excludes `^h-`; the "Old versions" window reads a doc's range from the server |
 | `c_<songbook>_<song>\|<when>` | Comment | per-comment doc (older legacy docs used `c_<songbook>_<song>` with a `comments` array); removed comments keep the doc with words cleared and `removed: {by, date}` |
 | `categories` | Category list | church-wide `{ _id: 'categories', categories: […] }` |
-| `settings` | Church settings | `{ lang, bible }` — the usual language of songs, and the Bible translation presentations use. Church admins only, by the catch-all in `validate.js` (there is no named rule for this id). Not special-cased in `dbChanges()` |
-| live DB `ycanta_live`: `set:CODE`, `part:CODE:N`, `now:CODE`, `lead:CODE:name`, `sug:CODE:id` | Live sharing | each share = title/settings/order + songs split into <700 KB parts + current slide |
+| `settings` | Church settings | `{ lang, bible, presentationStyle }` — the usual language of songs, the Bible translation presentations use, and the style every presentation starts in (a built-in's name, `plain` or `calm`, or a `style-` id; #169). Church admins only, by the catch-all in `validate.js` (there is no named rule for this id). Not special-cased in `dbChanges()` |
+| `style-<time><rand>` | Presentation style (#169) | `{ type: 'style', v, name, basedOn, values, css, updatedBy, updatedAt }`: `basedOn` is a built-in (`plain`, `calm`), `values` only what the style changes from it (the settings in `presstyle.js` `STYLE_SETTINGS`), `css` the church admin's custom CSS. `v` is `STYLE_VERSION`; `upgradeStyle()` brings older ones up. Church admins only, by the catch-all. Saved from a presentation (`saveStyleForChurch`) or brought in from a file in Admin (`importStyle`) |
+| `bg-<time><rand>` | The church's picture (#169) | `{ type: 'background', name, addedBy, addedAt }` with the image as the attachment `file`. A style picks it by id (`backPicture`, `stillPicture`, `frontPicture`). Church admins only |
+| `font-<time><rand>` | The church's font (#169) | `{ type: 'font', name, addedBy, addedAt }` with the font file (up to 1 MB) as the attachment `file`. A style picks it by id (`wordFont`). Church admins only |
+| live DB `ycanta_live`: `set:CODE`, `part:CODE:N`, `now:CODE`, `lead:CODE:name`, `sug:CODE:id` | Live sharing | each share = title/settings/order + songs split into <700 KB parts + current slide. `part:CODE:999` holds the church's font the style uses, if any, so phones following show it (#169) |
 
 ## Roles, permissions & sync
 

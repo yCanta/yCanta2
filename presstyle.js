@@ -246,10 +246,20 @@ function styleVariables(values) {
 // Custom CSS, made safe to run on every screen: nothing loaded from another site (so followers' phones load
 // nothing but yCanta, and the style works offline), and nothing that ends the <style> it goes in
 function cleanCss(css) {
-  return String(css || '')
-    .replace(/<\/?\s*style/gi, '')
+  let text = String(css || '');
+  // a letter, number, @ or - can be written as a code (u\72l is url, @\69mport is @import): written out
+  // plainly first, so the checks below see them. Codes for other marks (a curly quote, a dash) stay as they are.
+  text = text.replace(/\\([0-9a-f]{1,6})[ \t\n\r\f]?/gi, (code, hex) => {
+    const ch = String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff));
+    return /[\w@-]/.test(ch) ? ch : code;
+  }).replace(/\\([g-z_@-])/gi, '$1'); // (not 0-9 or a-f: those start a code, like \a for a new line)
+  // (again until nothing changes, so a part that ends the <style> can't be put back together from pieces)
+  for (let before = ''; before !== text;) { before = text; text = text.replace(/<\/?\s*style/gi, ''); }
+  return text
     .replace(/@import[^;]*;?/gi, '/* @import removed */')
     .replace(/url\(\s*(['"]?)(?!data:)[^)]*\)/gi, 'none /* url() removed */')
+    // these take a plain address with no url() (image-set("https://...")): renamed, the browser skips the line
+    .replace(/\b((?:-webkit-)?image-set|src)\s*\(/gi, '$1-removed(')
     .replace(/expression\s*\(/gi, '(');
 }
 
