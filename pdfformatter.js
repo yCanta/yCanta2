@@ -959,34 +959,32 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
 function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=null, page_mapping=null, line=null, right_edge=null, rtl_part=false) {
   //assert null not in (doc, cfg, font_size, y_offset, x_offset, page_mapping, line)
 
-  // A line of only chords in an Arabic part (#161), such as "Am  G   E" typed on a chord line with no words under it.
-  // There's nothing under the chords to space them by but spaces, and a space is much narrower than a chord, so set
-  // over the spaces they ran into each other ("E GAm"). They print as they were typed instead, right to left: the
-  // first chord at the right end, each next one to its left by what came between them on the chord line.
-  if(rtl_part && line.text.trim() == '') {
-    doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE);
-    const line_end = right_edge ?? page_mapping.endx;
-    let typed = ''; // the chord line as typed, up to the chord being printed
-    for(const char_offset of Object.keys(line.chords).map(Number).sort((a, b) => a - b)) {
-      typed = typed.padEnd(Math.max(char_offset, typed ? typed.length + 1 : 0)); // at least a space between chords
-      const chord = line.chords[char_offset];
-      const x = line_end - doc.widthOfString(typed) - doc.widthOfString(chord);
-      doc.text(chord, x, page_mapping.starty + y_offset, { lineBreak: false });
-      typed += chord;
-    }
-    return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
-  }
+  // Chords past the end of the words (#161), or on a line with no words at all ("Am  G   E" for an intro). The words
+  // are filled out with spaces to reach them, and a space is much narrower than a chord, so chords set over those
+  // spaces ran into each other ("GD"). Past the end of the words, each chord keeps at least as much room after the
+  // chord before it as the chord line had between them: the spaces typed there (at least one), at the chord's size.
+  // Chords over the words stay over their letters.
+  const words_end = line.text.trimEnd().length;
+  let before = null; // the chord printed before this one: where it ends on the chord line, and its sides on the page
+  const room_after = (char_offset) => doc.widthOfString(' '.repeat(Math.max(1, char_offset - before.end)));
 
   // A line with Hindi or Arabic letters (#161): each chord over the letter it starts at, as print_line lays the line
-  // out. In a word that reads right to left that's the word's right side, so the chord ends there.
+  // out. In a word that reads right to left that's the word's right side, so the chord ends there. A line of only
+  // chords in an Arabic part reads right to left too: the first chord at the right end, the next ones to its left.
   if(has_script_letters(line.text) || (rtl_part && !/\p{L}/u.test(line.text))) {
     const layout = script_layout(doc, line.text, cfg.FONT_FACE, font_size, rtl_part);
     const line_x = layout.rtl ? (right_edge ?? page_mapping.endx) - layout.width : page_mapping.startx + x_offset;
-    for(let char_offset of Object.keys(line.chords)) {
-      const at = script_char_x(doc, layout, Number(char_offset));
+    for(const char_offset of Object.keys(line.chords).map(Number).sort((a, b) => a - b)) {
+      const at = script_char_x(doc, layout, char_offset);
       const chord = line.chords[char_offset];
       const width = doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE).widthOfString(chord);
-      doc.text(chord, line_x + (at.rtl ? at.x - width : at.x), page_mapping.starty + y_offset, { lineBreak: false });
+      let x = line_x + (at.rtl ? at.x - width : at.x);
+      if(before && char_offset >= words_end && before.rtl == at.rtl) {
+        if(at.rtl) x = Math.min(x, before.left - room_after(char_offset) - width); // to the left, in Arabic
+        else x = Math.max(x, before.right + room_after(char_offset));
+      }
+      doc.text(chord, x, page_mapping.starty + y_offset, { lineBreak: false });
+      before = { end: char_offset + chord.length, left: x, right: x + width, rtl: at.rtl };
     }
     return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
   }
@@ -994,10 +992,15 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
   doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE);
 
   // loop through chords
-  let char_offsets = Object.keys(line.chords);
+  let char_offsets = Object.keys(line.chords).map(Number).sort((a, b) => a - b);
   for(let char_offset of char_offsets) {
+    // measuring the words leaves the font at the words' size, and the chord prints at that size
     let chord_offset = myStringWidth(line.text.slice(0, char_offset), cfg.FONT_FACE, font_size, doc);
-    doc.text(line.chords[char_offset], page_mapping.startx + x_offset + chord_offset, page_mapping.starty + y_offset, { lineBreak: false });
+    const chord = line.chords[char_offset];
+    let x = page_mapping.startx + x_offset + chord_offset;
+    if(before && char_offset >= words_end) x = Math.max(x, before.right + room_after(char_offset));
+    doc.text(chord, x, page_mapping.starty + y_offset, { lineBreak: false });
+    before = { end: char_offset + chord.length, right: x + doc.widthOfString(chord) };
   }
   y_offset += cfg.SONGCHORD_SIZE;
 
