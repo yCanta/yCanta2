@@ -1,4 +1,6 @@
 /*jshint esversion: 6 */
+// pdfkit 0.21 (see README.md). Its browser build already holds the PDF's own fonts (Times, Helvetica, Courier),
+// so they need no setup here. It runs in the same browsers the rest of the app needs (Safari 15.4 and up).
 importScripts('pdfkit.standalone.js', 'blob-stream.js');
 
 function expand_chord(line){
@@ -1921,7 +1923,9 @@ function format(songbook, cfg) {
 
   // set the PDF title
   //pdf.setTitle(songbook.title);
-  doc.info = {Title: songbook.title};
+  // Only the title is set: pdfkit already filled in the rest (when it was made, and by what), and since pdfkit 0.21
+  // it needs the date to finish the file. Putting in a new list with just the title stopped the export.
+  doc.info.Title = songbook.title;
 
   for(const [i, physical_page] of Object.entries(pages_ordered)) {
     if(cfg.PHONE) {
