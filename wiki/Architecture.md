@@ -95,7 +95,7 @@ receives every document change (local or synced) and dispatches by id prefix (se
 5. `sw.js` serves app files from `CACHE` first and refreshes them in the background
    (stale-while-revalidate). Install precaches `prefetchedURLs` (required app-shell
    files) and then best-effort precaches `viewerURLs` (the ~3 MB PDF.js export preview
-   viewer); Bible JSON files cache on demand in `BIBLE_CACHE`, except `bible/books.json`
+   viewer, plus the PDF's Hindi and Arabic fonts in `fonts/`, #161); Bible JSON files cache on demand in `BIBLE_CACHE`, except `bible/books.json`
    and `bible/translations.json`, which install fetches fresh (`precacheBibleList`) so the
    Bible opens offline on a new device. Add any new app-shell
-   static file to `prefetchedURLs` (or `viewerURLs` if it belongs to the PDF viewer).
+   static file to `prefetchedURLs` (or `viewerURLs` if it belongs to the PDF viewer or PDF export).

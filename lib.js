@@ -4621,6 +4621,9 @@ async function prepExport() {
       } else if (e.data[0] === 'progress') {
         progressBar.style.width = e.data[1];
         progressText.textContent = e.data[1];
+      } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
+        window.exportFontsMissing = e.data[1];
+        exportScriptNote();
       }
     };
   }
@@ -4809,19 +4812,21 @@ function exportInfo(pages) {
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }
-// The PDF's built-in fonts have no Hindi (Devanagari) or Arabic letters, so those print as the wrong symbols (#90). Until
-// it can print them, the export says which songs have them.
+// The PDF prints Hindi (Devanagari) and Arabic letters with fonts of their own (#161), which pdfformatter.js loads
+// when a book has those letters. Offline, on a device that never saved them, they can't load, and those letters
+// come out as the wrong symbols: then the export says which songs have them. The PDF maker says which fonts were
+// missing for this export (exportFontsMissing, set by its 'script-fonts' message).
 function exportScriptNote() {
   const note = document.getElementById('export_script_note');
   const ob = window.exportObject;
   if (!note || !ob) return;
   const docs = Array.isArray(ob.songs) ? ob.songs.map(song => song.doc).filter(Boolean) : [ob];
-  const found = docs.filter(doc => scriptLangs(doc).length);
+  const found = window.exportFontsMissing?.length ? docs.filter(doc => scriptLangs(doc).length) : [];
   note.hidden = !found.length;
   if (!found.length) return;
   const names = found.slice(0, 3).map(doc => `"${doc.title}"`).join(', ') + (found.length > 3 ? ` and ${found.length - 3} more` : '');
   note.textContent = `${found.length === 1 ? '1 song has' : `${found.length} songs have`} Hindi or Arabic letters (${names}). `
-    + "The PDF can't print those letters yet: they come out as the wrong symbols.";
+    + "Their fonts couldn't load, so those letters come out as the wrong symbols. Export again once you're online.";
 }
 // Brings the stand-ins in line with the fields: after a click, a Format, Paste, or any change
 function syncExportForm() {

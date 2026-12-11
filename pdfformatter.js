@@ -34,8 +34,11 @@ function expand_chord(line){
 var doc;
 var inch = 72;
 
-onmessage = function(e) {
+onmessage = async function(e) {
   console.log('Message received from main script');
+  // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
+  const missing = await load_script_fonts(e.data[0]);
+  postMessage(['script-fonts', missing]);
   format(e.data[0],read_config(e.data[1], e.data[0]));
 }
 
@@ -702,9 +705,176 @@ class PageLayoutAdobeBooklet extends PageLayoutColumn {
 
 register_page_layout('adobe-booklet', PageLayoutAdobeBooklet);
 
+/*================
+// Hindi and Arabic letters (#161)
+// ================*/
+// The PDF's own fonts (Times, Helvetica, Courier) only have Latin letters: Hindi (Devanagari) and Arabic came out as
+// the wrong symbols. Text with those letters is now drawn a piece at a time, each piece in a font that has its
+// letters: the Noto fonts in fonts/, loaded only when a book has such letters (load_script_fonts). Text without them
+// goes the old way, so an English book prints just as it did.
+//
+// Arabic reads right to left. pdfkit joins the letters of one word right, but gets a whole line wrong (the words come
+// out in the wrong order, or lose their spaces), so the pieces are put in order here, the way a browser shows them:
+// - The text is cut into pieces: a run of Arabic letters, a run of Hindi letters, a run of other letters (English),
+//   a number (with any : . , / - inside it, so "28:6" stays whole), or one other mark (a space, a bracket).
+// - A line reads right to left when its first letter is Arabic, the same rule the song view uses (lineDir in lib.js).
+// - A number goes the way of the letters before it. A space or a mark goes the way of the pieces on both sides of it
+//   when they agree, else the line's way.
+// - Pieces that go the same way stay together. In a right-to-left line those groups go right to left, and English
+//   words inside keep their own left-to-right order. A bracket in a right-to-left group faces the other way.
+var SCRIPT_FONTS = {
+  arabic:     { regular: 'NotoNaskhArabic-Regular',    bold: 'NotoNaskhArabic-Bold' },
+  devanagari: { regular: 'NotoSansDevanagari-Regular', bold: 'NotoSansDevanagari-Bold' },
+};
+var SCRIPT_LETTER = /[\p{Script=Arabic}\p{Script=Devanagari}]/u; // text with one of these goes the new way
+var SCRIPT_TEXT = {
+  arabic: /\p{Script_Extensions=Arabic}/u,
+  devanagari: /\p{Script_Extensions=Devanagari}/u,
+};
+var SCRIPT_FONT_DATA = {}; // a font's name: its file, once loaded
+var MIRRORED = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' };
+// The pieces, in the order they're tried: a number (Western, Arabic or Hindi digits), Arabic letters and their marks,
+// Hindi letters and their marks, other letters, then any one other character
+var SCRIPT_PIECE = /(\p{Nd}+(?:[.,:\/٫٬-]\p{Nd}+)*)|(\p{scx=Arabic}[\p{scx=Arabic}\p{M}‌‍]*)|(\p{scx=Devanagari}[\p{scx=Devanagari}\p{M}‌‍]*)|(\p{L}[\p{L}\p{M}]*)|([\s\S])/gu;
+
+// Loads the fonts a book needs, before it's laid out. Says which ones couldn't load (offline, on a device that never
+// saved them): those letters print as the wrong symbols, as before, and the export page says so.
+async function load_script_fonts(export_object) {
+  const text = JSON.stringify(export_object);
+  const wanted = [];
+  for (const [script, fonts] of Object.entries(SCRIPT_FONTS)) {
+    if (SCRIPT_TEXT[script].test(text)) wanted.push(fonts.regular, fonts.bold);
+  }
+  await Promise.all(wanted.filter(name => !SCRIPT_FONT_DATA[name]).map(async name => {
+    try {
+      const response = await fetch('fonts/' + name + '.ttf');
+      if (response.ok) SCRIPT_FONT_DATA[name] = await response.arrayBuffer();
+    } catch (err) {} // offline: left out
+  }));
+  return wanted.filter(name => !SCRIPT_FONT_DATA[name]);
+}
+
+// Each PDF document needs the fonts handed to it
+function register_script_fonts(doc) {
+  for (const [name, data] of Object.entries(SCRIPT_FONT_DATA)) {
+    doc.registerFont(name, data);
+  }
+}
+
+function has_script_letters(text) {
+  return SCRIPT_LETTER.test(text);
+}
+
+// Whether text reads right to left: its first letter is Arabic
+function reads_rtl(text) {
+  const first = String(text).match(/\p{L}/u);
+  return !!first && /\p{Script=Arabic}/u.test(first[0]);
+}
+
+// The font for a piece in a script: the Noto font (bold for a bold font), if it loaded; else the export's font
+function script_font(script, font) {
+  const name = /Bold/.test(font) ? SCRIPT_FONTS[script].bold : SCRIPT_FONTS[script].regular;
+  return SCRIPT_FONT_DATA[name] ? name : font;
+}
+
+// Lays out a line with Hindi or Arabic letters: where each piece goes, left to right on the page, measured from the
+// line's left end. Gives the pieces, the whole width, and whether the line reads right to left. rtl: true for a line
+// with no letters to go by that still reads right to left (a line of only chords in an Arabic part).
+function script_layout(doc, text, font, size, rtl_line=false) {
+  const pieces = [];
+  for (const m of text.matchAll(SCRIPT_PIECE)) {
+    const [all, number, arabic, hindi, letters] = m;
+    const piece = { text: all, start: m.index, end: m.index + all.length, font: font };
+    if (number) {
+      piece.kind = 'number';
+      if (SCRIPT_TEXT.arabic.test(all)) piece.font = script_font('arabic', font);
+      else if (SCRIPT_TEXT.devanagari.test(all)) piece.font = script_font('devanagari', font);
+    }
+    else if (arabic) { piece.kind = 'R'; piece.font = script_font('arabic', font); }
+    else if (hindi) { piece.kind = 'L'; piece.font = script_font('devanagari', font); }
+    else if (letters) piece.kind = 'L';
+    else piece.kind = 'mark';
+    pieces.push(piece);
+  }
+  const rtl = reads_rtl(text) || (rtl_line && !/\p{L}/u.test(text));
+  const line_dir = rtl ? 'R' : 'L';
+
+  // a number goes the way of the letters before it
+  let last_letters = line_dir;
+  for (const p of pieces) {
+    if (p.kind == 'R' || p.kind == 'L') { p.dir = p.kind; last_letters = p.kind; }
+    else if (p.kind == 'number') p.dir = last_letters;
+  }
+  // a space or a mark goes the way of the pieces on both sides, when they agree
+  pieces.forEach((p, i) => {
+    if (p.kind != 'mark') return;
+    const before = pieces.slice(0, i).reverse().find(o => o.kind != 'mark');
+    const after = pieces.slice(i + 1).find(o => o.kind != 'mark');
+    const b = before ? before.dir : line_dir, a = after ? after.dir : line_dir;
+    p.dir = (a == b) ? a : line_dir;
+  });
+
+  // measure each piece; in a right-to-left group, a bracket faces the other way
+  for (const p of pieces) {
+    p.draw = (p.kind == 'mark' && p.dir == 'R') ? (MIRRORED[p.text] || p.text) : p.text;
+    p.width = doc.font(p.font).fontSize(size).widthOfString(p.draw);
+  }
+
+  // put the pieces in order across the page
+  const groups = [];
+  for (const p of pieces) {
+    if (groups.length && groups[groups.length - 1].dir == p.dir) groups[groups.length - 1].pieces.push(p);
+    else groups.push({ dir: p.dir, pieces: [p] });
+  }
+  if (rtl) groups.reverse();
+  let x = 0;
+  for (const group of groups) {
+    for (const p of (group.dir == 'R' ? group.pieces.slice().reverse() : group.pieces)) {
+      p.x = x;
+      x += p.width;
+    }
+  }
+  return { pieces: pieces, width: x, rtl: rtl, size: size };
+}
+
+// Where a letter of the line starts on the page, from the line's left end. In Arabic letters, or a space between
+// them, that's its right side. For a chord, which sits over the letter it starts at. Past the end of the line: the
+// end, on the left in Arabic.
+function script_char_x(doc, layout, index) {
+  const p = layout.pieces.find(p => p.start <= index && index < p.end);
+  if (!p) return { x: layout.rtl ? 0 : layout.width, rtl: layout.rtl };
+  const before = p.draw.slice(0, index - p.start);
+  const w = before ? doc.font(p.font).fontSize(layout.size).widthOfString(before) : 0;
+  const right_side = p.dir == 'R' && p.kind != 'number';
+  return right_side ? { x: p.x + p.width - w, rtl: true } : { x: p.x + w, rtl: false };
+}
+
+// Draws a line with Hindi or Arabic letters at x (its left end), or, given right_edge, ending there when it reads
+// right to left. Every piece sits on the same baseline the export's font would.
+// rtl: true puts it on the right whatever it says (a line under an Arabic song's title).
+function draw_script_text(doc, font, size, text, x, y, right_edge=null, rtl=null) {
+  const layout = script_layout(doc, text, font, size);
+  if ((rtl ?? layout.rtl) && right_edge != null) x = right_edge - layout.width;
+  doc.font(font).fontSize(size);
+  const baseline = y + doc._font.ascender / 1000 * size;
+  for (const p of layout.pieces) {
+    if (/^\s+$/u.test(p.draw)) continue;
+    if (p.font == font) {
+      doc.font(font).fontSize(size).text(p.draw, x + p.x, y, { lineBreak: false });
+    }
+    else {
+      doc.font(p.font).fontSize(size).text(p.draw, x + p.x, baseline, { lineBreak: false, baseline: 'alphabetic' });
+    }
+  }
+  return layout;
+}
+
 function myStringWidth(text, font, size, doc=null) {
   if(doc == null) {
     doc = new PDFDocument();
+  }
+  if(has_script_letters(text)) {
+    return script_layout(doc, text, font, size).width;
   }
 
   doc.font(font);
@@ -785,8 +955,23 @@ function word_wrap(text, width, font, size, hanging_indent=0, doc) {
   return out;
 }
 
-function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=null, page_mapping=null, line=null) {
+// rtl_part: the line is in an Arabic part, so a line of only chords goes right to left too (#161)
+function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=null, page_mapping=null, line=null, right_edge=null, rtl_part=false) {
   //assert null not in (doc, cfg, font_size, y_offset, x_offset, page_mapping, line)
+
+  // A line with Hindi or Arabic letters (#161): each chord over the letter it starts at, as print_line lays the line
+  // out. In a word that reads right to left that's the word's right side, so the chord ends there.
+  if(has_script_letters(line.text) || (rtl_part && !/\p{L}/u.test(line.text))) {
+    const layout = script_layout(doc, line.text, cfg.FONT_FACE, font_size, rtl_part);
+    const line_x = layout.rtl ? (right_edge ?? page_mapping.endx) - layout.width : page_mapping.startx + x_offset;
+    for(let char_offset of Object.keys(line.chords)) {
+      const at = script_char_x(doc, layout, Number(char_offset));
+      const chord = line.chords[char_offset];
+      const width = doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE).widthOfString(chord);
+      doc.text(chord, line_x + (at.rtl ? at.x - width : at.x), page_mapping.starty + y_offset, { lineBreak: false });
+    }
+    return y_offset + cfg.SONGCHORD_SIZE + cfg.SONGCHORD_SPACE;
+  }
 
   doc.font(cfg.FONT_FACE).fontSize(cfg.SONGCHORD_SIZE);
 
@@ -802,7 +987,11 @@ function print_chords(doc, cfg=null, font_size=null, y_offset=null, x_offset=nul
 }
 
 
-function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset=0, line_space=null, page_mapping=null, line=null) { 
+// right_edge: where a line in Arabic ends (it lines up on the right, as Arabic does), for a song's lines and titles.
+// rtl: true puts the line there whatever it says, for the lines of an Arabic song's heading (its author and key, its
+// copyright), which can be in English. An index entry has neither: it keeps its place on the left, with its words in
+// right-to-left order.
+function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset=0, line_space=null, page_mapping=null, line=null, right_edge=null, rtl=null) {
   //assert null not in (pdf, font_face, font_size, y_offset, line_space, page_mapping, line)
 
 //DBG  // rect around text
@@ -822,8 +1011,17 @@ function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset
 //DBG  pdf.setStrokeColor('black')
 //DBG  pdf.setFillColor('black')
 
-  doc.font(font_face).fontSize(font_size);
-  doc.text(line, page_mapping.startx+x_offset, page_mapping.starty + y_offset, { lineBreak: false });
+  if(has_script_letters(line)) { // Hindi or Arabic letters (#161)
+    draw_script_text(doc, font_face, font_size, line, page_mapping.startx+x_offset, page_mapping.starty + y_offset, right_edge, rtl);
+  }
+  else {
+    doc.font(font_face).fontSize(font_size);
+    let x = page_mapping.startx+x_offset;
+    if(rtl && right_edge != null) { // English in an Arabic song's heading (#161)
+      x = right_edge - doc.widthOfString(line);
+    }
+    doc.text(line, x, page_mapping.starty + y_offset, { lineBreak: false });
+  }
 
   y_offset += font_size;
   return y_offset + line_space;
@@ -1224,7 +1422,8 @@ function calc_heights(songbook, cfg, doc) {
       song_title = cfg.SONGTITLE_FORMAT.replace('${title}',title).replace('${num}',song.num);
     }
 
-    song.num_width = song.reading ? 0 : myStringWidth(cfg.SONGTITLE_FORMAT.replace('${title}','').replace('${num}',song.num), cfg.FONT_FACE, cfg.SONGTITLE_SIZE, doc)*1.5;
+    song.rtl = reads_rtl(song.title); // an Arabic title: the song's heading goes on the right (#161)
+    song.num_width = song.reading ? 0 :myStringWidth(cfg.SONGTITLE_FORMAT.replace('${title}','').replace('${num}',song.num), cfg.FONT_FACE, cfg.SONGTITLE_SIZE, doc)*1.5;
 
     // Word wrap title as needed
     song.title_wrapped = word_wrap(song_title, cfg.page_layout.get_page_width(), cfg.FONT_FACE, cfg.SONGTITLE_SIZE, song.num_width, doc);
@@ -1259,6 +1458,7 @@ function calc_heights(songbook, cfg, doc) {
     }
     for(let chunk of song.chunks) {
       chunk.last_chunk = false;  // the real last chunk is set true after loop
+      chunk.song_rtl = song.rtl; // an Arabic song's copyright goes on the right, like its title (#161)
 
       // when word wrapping lines we need to split so chunk.lines is right length.
       // A Bible reading's verses always wrap (#157): a verse is a sentence or more, too long to shrink to fit
@@ -1393,7 +1593,12 @@ function format_page(doc, cfg, page_mapping) {
       size -= 1;
     }
     const x = page_mapping.startx + Math.max(0, (span - myStringWidth(heading.text, heading.font, size, doc)) / 2);
-    doc.font(heading.font).fontSize(size).text(heading.text, x, page_mapping.starty + heading.top, { lineBreak: false });
+    if(has_script_letters(heading.text)) { // a book title in Hindi or Arabic (#161)
+      draw_script_text(doc, heading.font, size, heading.text, x, page_mapping.starty + heading.top);
+    }
+    else {
+      doc.font(heading.font).fontSize(size).text(heading.text, x, page_mapping.starty + heading.top, { lineBreak: false });
+    }
   }
 
   // make a bounding box to keep from printing out of bounds
@@ -1416,7 +1621,7 @@ function format_page(doc, cfg, page_mapping) {
 
       // SONGBOOK TITLE
       if(cfg.BOOKTITLE_MODE == 'column') {
-        y = print_line(doc, cfg.FONT_FACE, cfg.BOOKTITLE_SIZE, y, 0, cfg.BOOKTITLE_SPACE, page_mapping, item.title);
+        y = print_line(doc, cfg.FONT_FACE, cfg.BOOKTITLE_SIZE, y, 0, cfg.BOOKTITLE_SPACE, page_mapping, item.title, page_mapping.endx);
       }
       else if(cfg.BOOKTITLE_MODE == 'span') { // drawn across the page above: leave its room
         y += item.height;
@@ -1446,12 +1651,14 @@ function format_page(doc, cfg, page_mapping) {
           indent = item.num_width;
         }
 
-        y = print_line(doc, cfg.FONT_FACE, cfg.SONGTITLE_SIZE, y, indent, cfg.SONGTITLE_SPACE, page_mapping, title_line);
+        // An Arabic song's heading is on the right (#161): its title, a second line of the title indented from the
+        // right, and the author and key under it
+        y = print_line(doc, cfg.FONT_FACE, cfg.SONGTITLE_SIZE, y, indent, cfg.SONGTITLE_SPACE, page_mapping, title_line, page_mapping.endx - indent, item.rtl || null);
       }
 
       // small_text after title
       for(let sm_line of item.small_text) {
-        y = print_line(doc, cfg.FONT_FACE, cfg.SMALL_SIZE, y, 0, cfg.SMALL_SPACE, page_mapping, sm_line);
+        y = print_line(doc, cfg.FONT_FACE, cfg.SMALL_SIZE, y, 0, cfg.SMALL_SPACE, page_mapping, sm_line, page_mapping.endx, item.rtl || null);
       }
 
       // introduction if applicable -- not shown when chords are not shown
@@ -1502,6 +1709,17 @@ function format_page(doc, cfg, page_mapping) {
         label_length = STANDARD_LABEL_INDENT_LENGTH;
       }
 
+      // A part in Arabic (its first line with words reads right to left, #161) is drawn the other way round: the label
+      // ("1)", "Chorus:") on the right, and each Arabic line ending just inside it, where an English one starts
+      const first_words = item.lines.find(l => /\p{L}/u.test(l.text));
+      const rtl_part = !!first_words && reads_rtl(first_words.text);
+      const right_edge = page_mapping.endx - (rtl_part ? label_length : 0);
+      // A verse number reads right to left there too: "1)" shows as "(1", the way a browser shows it
+      if(rtl_part) {
+        label = label.replace(/^(\d+)\)$/, '($1');
+      }
+      const label_page = rtl_part ? { startx: page_mapping.endx - myStringWidth(label, cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc), starty: page_mapping.starty } : page_mapping;
+
       // print the chunk lines
       if(item.type == 'introduction' && !cfg.DISPLAY_CHORDS) { // introduction is not shown when chords are not shown
         //pass
@@ -1512,10 +1730,10 @@ function format_page(doc, cfg, page_mapping) {
           if(count == 0) { // on the first line in the chunk write the label: chorus, 1), 2), 3) ...
             let new_y;
             if(cfg.DISPLAY_CHORDS && item.has_chords() && item.type == 'verse') { //for verses with chords, we move the label down 
-              new_y = print_line(doc, cfg.FONT_FACE, cfg.SONGLINE_SIZE, y+cfg.SONGCHORD_SIZE+cfg.SONGCHORD_SPACE, 0, cfg.SONGLINE_SPACE, page_mapping, label);
+              new_y = print_line(doc, cfg.FONT_FACE, cfg.SONGLINE_SIZE, y+cfg.SONGCHORD_SIZE+cfg.SONGCHORD_SPACE, 0, cfg.SONGLINE_SPACE, label_page, label);
             }
             else {
-              new_y = print_line(doc, cfg.FONT_FACE, cfg.SONGLINE_SIZE, y, 0, cfg.SONGLINE_SPACE, page_mapping, label);
+              new_y = print_line(doc, cfg.FONT_FACE, cfg.SONGLINE_SIZE, y, 0, cfg.SONGLINE_SPACE, label_page, label);
             }
             if(VARIABLE_INDENT.indexOf(item.type) == -1) { // standard indent, with chunk body on next line
               y = new_y;                          // so we update y ... in other cases y not updated, so same line used
@@ -1540,9 +1758,9 @@ function format_page(doc, cfg, page_mapping) {
           // we have a font -- lets use it
           //DBG:sav_y = y
           if(cfg.DISPLAY_CHORDS && item.has_chords()) {
-            y = print_chords(doc, cfg, font_size, y, label_length, page_mapping, line);
+            y = print_chords(doc, cfg, font_size, y, label_length, page_mapping, line, right_edge, rtl_part);
           }
-          y = print_line(doc, cfg.FONT_FACE, font_size, y, label_length, cfg.SONGLINE_SPACE, page_mapping, line.text);
+          y = print_line(doc, cfg.FONT_FACE, font_size, y, label_length, cfg.SONGLINE_SPACE, page_mapping, line.text, right_edge);
           //DBG:doc.setStrokeColor('green')
           //DBG:doc.rect(page_mapping.startx+label_length, page_mapping.starty-(sav_y),
           //DBG:    doc.stringWidth(line.text, cfg.FONT_FACE, font_size), -line.height)
@@ -1558,7 +1776,7 @@ function format_page(doc, cfg, page_mapping) {
       if(item.last_chunk) {
         y += cfg.SONGCHUNK_B4;
         for(let line of item.copyright_footer) {
-          y = print_line(doc, cfg.FONT_FACE, cfg.COPYRIGHT_SIZE, y, 0, 0, page_mapping, line);
+          y = print_line(doc, cfg.FONT_FACE, cfg.COPYRIGHT_SIZE, y, 0, 0, page_mapping, line, page_mapping.endx, item.song_rtl || null);
           y += cfg.COPYRIGHT_SPACE;        // COPYRIGHT SPACE is padding between copyright lines 
         }
       }
@@ -1660,6 +1878,7 @@ function format(songbook, cfg) {
 
   // calculate the space needed for the songbook pieces
   let doc = new PDFDocument();
+  register_script_fonts(doc);
   calc_heights(songbook, cfg, doc);
   // returns a list of pages: each page is a list of things to show on that page 
   // Songbook and Song objects only count for titles and headers chunks have to be listed separate
@@ -1674,6 +1893,7 @@ function format(songbook, cfg) {
   // read_config set PAPER_WIDTH and PAPER_HEIGHT from the chosen size and orientation, so the others are unchanged.
   let options = {size: [cfg.PAPER_WIDTH, cfg.PAPER_HEIGHT], autoFirstPage: false};
   doc = new PDFDocument(options);
+  register_script_fonts(doc);
   var stream = doc.pipe(blobStream());
 
   // set the PDF title
