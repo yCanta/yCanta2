@@ -14,7 +14,7 @@ and [Testing](Testing.md).
 | "Songbooks: ordering, sections, readings, song status" | `lib.js` songbook-edit section (`bind_songbook_edit`, `makeSongbookSortable`) |
 | "Comments on songs" | `db.js` `addComment`, `loadSongbookComments` (`c_` docs; rules in `database/validate.js`) |
 | "Favorites / Trash / Categories" | `db.js` `toggleFavorite`, `listTrash`, `restoreFromTrash`; categories doc, `lib.js` `editCategories` |
-| "Export / printing a songbook to PDF" | `lib.js` export form (`prepExport`, `read_config_form`) → `generatePdf` → `pdfformatter.js` (layout engine) |
+| "Export / printing a songbook to PDF" | `lib.js` export form (`prepExport`, `read_config_form`) → `generatePdf` → `pdfformatter.js` (layout engine). Hindi and Arabic letters (#161): the Noto fonts in `fonts/`, loaded by `load_script_fonts`; lines with them are laid out by `script_layout` (Arabic right to left) and drawn by `draw_script_text`; text without them goes the old way |
 | "Presenting (the projector view)" | `presentation.js` (+ `presentation.html`); keyboard shortcuts in `processKey` |
 | "Live: sharing a presentation to other devices / QR code / followers" | `presentation.js` (`startShare`, `publishLive`) + `live.js` module `Live` + `live.html`; data in the `ycanta_live` database (`database/live-validate.js`). Followers suggesting songs (#167/#168): `Live.suggest` sends one; the leader's card is `renderSuggestions`, `answerSuggestion` and `addSuggested` in `presentation.js` |
 | "Old versions / restoring a song" | `db.js` `showHistory`, `restoreSongRev`, `keepHistory` (`h-` docs) |

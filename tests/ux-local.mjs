@@ -444,11 +444,13 @@ try {
   const info90 = await ev(`document.querySelector('#dialog .song-langs').textContent`);
   ok(info90.includes('Spanish') && info90.includes('Español') && info90.includes('English'), 'info: says both languages', info90);
   await ev(`document.querySelector('#dialog .close-x, #dialog [aria-label="Close"]')?.click(), 'ok'`);
-  // export: the book's Hindi and Arabic letters can't be printed yet
+  // export: the book's Hindi and Arabic songs print in fonts made for those letters (#161). The PDF maker loads them
+  // and says none were missing, and the warning (for when they can't load) stays hidden.
   await go(`#${langBook}?export`, `!!document.getElementById('export_words_summary')`, 'the language book export');
-  await until(`!document.getElementById('export_script_note').hidden`, 'the export note', 8000).catch(() => {});
-  const note90 = await ev(`(() => { const n = document.getElementById('export_script_note'); return n.hidden ? '' : n.textContent; })()`);
-  ok(note90.startsWith('2 songs have Hindi or Arabic letters') && note90.includes('wrong symbols'), 'export: warns that Hindi and Arabic letters print as the wrong symbols', note90);
+  await ev(`window.exportFontsMissing = undefined; generatePdf(), 'ok'`);
+  await until(`Array.isArray(window.exportFontsMissing) && !!document.querySelector('#exportDownload a')`, 'the PDF', 30000).catch(() => {});
+  const export161 = await ev(`(() => { const n = document.getElementById('export_script_note'); return { missing: window.exportFontsMissing, note: n.hidden ? '' : n.textContent }; })()`);
+  ok(Array.isArray(export161.missing) && !export161.missing.length && !export161.note, 'export: Hindi and Arabic letters print in their own fonts, with no warning', JSON.stringify(export161));
   await ev(`closeExport(), 'ok'`);
   await sleep(800);
 

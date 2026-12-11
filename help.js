@@ -85,6 +85,8 @@ Amazing grace, how sweet the sound</pre>
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
+    ['Hindi and Arabic songs', `<p>Songs in Hindi or Arabic print in a font made for those letters. Arabic lines read right to
+      left and line up on the right, with each chord over the start of its word.</p>`],
   ]},
   { id: 'keys', title: 'Keys & gestures', items: [
     ['Anywhere', `<p><kbd>?</kbd> opens this Help. <kbd>Esc</kbd> closes it.</p>`],

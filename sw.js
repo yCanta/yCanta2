@@ -15,7 +15,6 @@ var prefetchedURLs = [
   'pouchdb.upsert.min.js',
   'analytics.js',
   'pdfkit.standalone.js',
-  'blob-stream.js',
   'db.js',
   'lib.js',
   'help.js',
@@ -56,7 +55,8 @@ var prefetchedURLs = [
 ];
 
 // The PDF viewer for export previews: saved in a second step, so the app still installs if it can't be
-// (about 3MB). Without it, an export made offline can't be previewed, only downloaded.
+// (about 3MB). Without it, an export made offline can't be previewed, only downloaded. The PDF's Hindi and
+// Arabic fonts are saved in this step too (at the end of the list).
 var viewerURLs = [
   'pdfjs-2.8.335-dist/web/viewer.html',
   'pdfjs-2.8.335-dist/web/viewer.js',
@@ -116,6 +116,12 @@ var viewerURLs = [
   'pdfjs-2.8.335-dist/web/images/toolbarButton-zoomOut.svg',
   'pdfjs-2.8.335-dist/web/images/treeitem-collapsed.svg',
   'pdfjs-2.8.335-dist/web/images/treeitem-expanded.svg',
+  // The fonts for Hindi and Arabic letters in a PDF (#161), about 680KB. The PDF maker only opens them for a book
+  // that has those letters, but they're saved here with the viewer so such a book can be exported offline too.
+  'fonts/NotoNaskhArabic-Regular.ttf',
+  'fonts/NotoNaskhArabic-Bold.ttf',
+  'fonts/NotoSansDevanagari-Regular.ttf',
+  'fonts/NotoSansDevanagari-Bold.ttf',
 ];
 
 self.addEventListener('install', function(evt) {

@@ -16,7 +16,7 @@ show X") into files and function names. Then:
 ## Ground rules
 
 - **Do not edit vendored libraries.** Anything ending in `.min.js`, plus
-  `pdfkit.standalone.js`, `blob-stream.js`, `pdfjs-2.8.335-dist/`, is third-party
+  `pdfkit.standalone.js`, `pdfjs-2.8.335-dist/`, `fonts/`, is third-party
   (see README.md's Libraries list). Don't grep those, or `Public Domain.json`
   (one giant line): they drown the search.
 - **No bundler**: everything is flat, top-level `function`/`const` in global scope.
@@ -98,7 +98,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | Login, sync, saving/loading songs & songbooks, comments, history, trash, admin panel | `db.js` — **`dbChanges()` routes every doc change by id prefix** |
 | What the audience sees (slides, Bible passages, keyboard control, Live sharing) | `presentation.js` (+ `presentation.html`) |
 | Follower screens / the Live module | `live.js` (module `Live`, shared by index and `live.html`) |
-| PDF songbook layout | `pdfformatter.js` with `pdfkit.standalone.js` |
+| PDF songbook layout | `pdfformatter.js` with `pdfkit.standalone.js`; Hindi and Arabic print in the Noto fonts in `fonts/` (#161) |
 | PDF export triggers | `generatePdf()` in `lib.js` → `pdfformatter.js` |
 | User-facing help text and how-to copy | `help.js` (`HELP_SECTIONS`) — this doubles as the product spec |
 | Importing songs from files | `import.js` |

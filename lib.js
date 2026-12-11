@@ -4578,6 +4578,8 @@ async function prepExport() {
   const progressText = document.getElementById('pdf_progress_text');
   progressBar.style.width = '0%';
   progressText.textContent = '0%';
+  // A book opened for export doesn't keep the last book's font warning (#161)
+  window.exportFontsMissing = null;
   // No PDF yet: the big Download button waits, and the Preview's is empty
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
@@ -4621,7 +4623,16 @@ async function prepExport() {
       } else if (e.data[0] === 'progress') {
         progressBar.style.width = e.data[1];
         progressText.textContent = e.data[1];
+      } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
+        window.exportFontsMissing = e.data[1];
+        exportScriptNote();
       }
+    };
+    // The PDF maker couldn't start, or stopped on an error. On an old device it can't load at all (its PDF library
+    // needs Safari 15.4 or newer): say so, instead of leaving the export waiting with no PDF.
+    pdfFormatter.onerror = function(e) {
+      console.warn('The PDF maker stopped:', e.message);
+      notyf.error("The PDF couldn't be made. If this keeps happening, update this device's browser, or try another device.");
     };
   }
 
@@ -4809,19 +4820,24 @@ function exportInfo(pages) {
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }
-// The PDF's built-in fonts have no Hindi (Devanagari) or Arabic letters, so those print as the wrong symbols (#90). Until
-// it can print them, the export says which songs have them.
+// The PDF prints Hindi (Devanagari) and Arabic letters with fonts of their own (#161), which pdfformatter.js loads
+// when a book has those letters. Offline, on a device that never saved them, they can't load, and those letters
+// come out as the wrong symbols: then the export says which songs have them. The PDF maker says which fonts were
+// missing for this export (exportFontsMissing, set by its 'script-fonts' message).
 function exportScriptNote() {
   const note = document.getElementById('export_script_note');
   const ob = window.exportObject;
   if (!note || !ob) return;
   const docs = Array.isArray(ob.songs) ? ob.songs.map(song => song.doc).filter(Boolean) : [ob];
-  const found = docs.filter(doc => scriptLangs(doc).length);
+  // only the songs whose letters lost their font: Arabic songs when the Arabic font is missing, Hindi for Hindi
+  const missing = window.exportFontsMissing || [];
+  const lost = [missing.some(name => /Arabic/.test(name)) && 'ar', missing.some(name => /Devanagari/.test(name)) && 'hi'];
+  const found = docs.filter(doc => scriptLangs(doc).some(lang => lost.includes(lang)));
   note.hidden = !found.length;
   if (!found.length) return;
   const names = found.slice(0, 3).map(doc => `"${doc.title}"`).join(', ') + (found.length > 3 ? ` and ${found.length - 3} more` : '');
   note.textContent = `${found.length === 1 ? '1 song has' : `${found.length} songs have`} Hindi or Arabic letters (${names}). `
-    + "The PDF can't print those letters yet: they come out as the wrong symbols.";
+    + "Their fonts couldn't load, so those letters come out as the wrong symbols. Export again once you're online.";
 }
 // Brings the stand-ins in line with the fields: after a click, a Format, Paste, or any change
 function syncExportForm() {
