@@ -3053,6 +3053,8 @@ const MOVE_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp
 const SCROLL_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End']);
 function processKey(e){
   if (e.target && e.target.closest && e.target.closest('#suggestBox')) return; // typing a suggestion, not keys
+  // a question card is open (Delete, Replace): keys are for it, not the slides behind it (it handles Esc itself)
+  if (document.getElementById('askBox')) return;
   if (isTypingBox(e.target) && e.key !== 'Escape') return; // typing in the Menu (custom CSS, a name, a number), not keys
   if (e.target && e.target.classList && e.target.classList.contains('sug-find')) { // Find it on the card (#168)
     if (e.key === 'Escape') closeFindIt(e.target.dataset.id);

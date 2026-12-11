@@ -407,6 +407,9 @@ try {
     const card = await d.ev(`(() => { const b = ${D}.getElementById('askBox'), go = b.querySelector('[type="submit"]');
       return { title: b.querySelector('h4').textContent, text: b.querySelector('.ask-text').textContent, button: go.textContent, danger: go.classList.contains('danger') }; })()`);
     if (shot) await d.shot(shot);
+    // keys are for the card while it's open: B doesn't blank the screen behind it
+    const blanked = await d.ev(`(() => { ${D}.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', bubbles: true })); return ${P}.eval('blankNow'); })()`);
+    ok(!blanked, 'keys go to the question card, not the slides behind it', blanked);
     await d.ev(`(() => { const f = ${D}.querySelector('#askBox form'); f.dataset.answered = 1; ${name ? `f.elements.answer.value = ${JSON.stringify(name)};` : ''}
       ${cancel ? `f.querySelector('[data-cancel]').click();` : 'f.requestSubmit();'} })(), 'ok'`);
     // closed, or a new card in its place (a Replace question right after the name)
