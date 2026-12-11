@@ -77,10 +77,10 @@ presentation_key_map = {
   'F11'       : [ function(){}, "Enter/exit fullscreen presentation mode"   ],
   'Escape'    : [ escapeAction      , "Close search or help; twice to leave the presentation"   ],
       
-  't'         : [ function() {if(! isSearching()) blackScreen(); },
-                  "Toggle screen background to/from black" ],
-  'f'         : [ function() {if(! isSearching()) whiteScreen(); },
-                  "Toggle screen foreground to/from white" ],
+  't'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('t');},
+                  "Take the words off the screen and the mirrors (the screen or its background stays); again to bring them back" ],
+  'f'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('t');},
+                  "The same as t, for a while: take the words off (it was White text before #169)" ],
 
   'Enter'     : [ function() {if(isSearching()) searchResult(1); else if((isFollower() || sharing) && !amDriving()) goLive();},
                   "When in search mode show the first search result; following along, go back to live" ],
@@ -144,6 +144,10 @@ presentation_key_map = {
                   "Show the list of what's been presented (#158)" ],
   '/'         : [ function() {if(! isSearching()) beginSearch();},
                   "Begin a search if a search is not in progress" ],
+  'B'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('B');},
+                  "Cover the screen and the mirrors in black, the style's B color (#169)" ],
+  'W'         : [ function() {if(! isSearching() && !isFollower()) blankScreen('W');},
+                  "Cover the screen and the mirrors in white, the style's W color (#169)" ],
 }
 
 
@@ -155,10 +159,17 @@ document.addEventListener('DOMContentLoaded', function() {
     // The whole page as it starts, with its songs (#53): what "Download" saves and what a mirrored
     // window is made from, so neither needs the site
     window.presentationSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-    watchTheme(); // the panels take the app's theme colors (#51)
+    // this page's own errors go to the app's error reports (analytics.js logError), when it's in the app
+    try {
+      const host = window.parent !== window && typeof window.parent.logError === 'function' ? window.parent : null;
+      if (host) window.addEventListener('error', event => host.logError('present', event.error || event.message));
+    } catch (err) { /* not in the app */ }
     if (document.getElementById('data').getAttribute('data') === 'mirror') return startMirror();
+    // the style (#169): this device's changes and the built-in now, the church's as soon as it's read
+    loadStylePrefs();
+    applyStyle();
     if (isFollower()) setupFollower(); // following a shared presentation in live.html (#51)
-    else { setupMenuButton(); loadPictures(); }
+    else { setupMenuButton(); loadPictures(); loadChurchStyles(); }
     document.getElementById('slides').addEventListener('click', pickPart);
 
     document.querySelectorAll('stitle').forEach(el => el.addEventListener('click', toggleSongVisible));
@@ -279,6 +290,10 @@ const PRES_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6" fill="currentColor" fill-opacity=".12"/><path stroke-width="3" d="M16 16l4 4"/>',
+  next: '<path d="M9 6l6 6-6 6"/>', // the app's chevron-right (icons.svg)
+  down: '<path d="M6 9l6 6 6-6"/>', // chevron-down: Minimize, as in the app
+  up: '<path d="M6 15l6-6 6 6"/>', // chevron-up: open it again
+  swap: '<path d="M4 8h16l-4-4M20 16H4l4 4"/>', // arrows both ways: the docked panel to the other side
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>', // the app's (icons.svg)
 };
 function presIcon(name) {
@@ -684,6 +699,9 @@ function updateMirror(win) {
     winDoc.querySelector('#slides').innerHTML = '<div id="cur_slide" class="slide"><div class="content">'
       + (whole ? wholeSongHtml() : part_slide_html) + '</div></div>';
     winDoc.querySelector('#statusbar').innerHTML = document.getElementById('progress').outerHTML;
+    // the main window's style and blank screen (#169), dark or light too
+    if (win.styleShown !== styleNow) { win.styleShown = styleNow; win.showStyle(styleNow); }
+    win.setBlank(blankNow);
     win.scaleText();
     const card = winDoc.getElementById('joinCard');
     if (card) card.remove();
@@ -696,13 +714,11 @@ function updateMirror(win) {
 }
 // This page as a mirror (#51): it shows the slide the window that opened it sends. Its own keys change only
 // how this window looks, as in yCanta 1 (chords for the band here, none for the room there). They never move
-// the main window.
+// the main window. Its style, dark or light, and its blank come from the main window (#169).
 function isMirror() { return document.getElementById('data').getAttribute('data') === 'mirror'; }
 const mirror_key_map = {
   'C': toggleChords,
   'w': toggleWholeSong,
-  't': blackScreen,
-  'f': whiteScreen,
   'h': toggleHelp,
   '?': toggleHelp,
   'Escape': hideHelp,
@@ -783,6 +799,8 @@ function liveSet() {
     suggest: suggestionsOn,
     join: joinShown,
     art: sharedArt(), // the built-in drawing on the main screen, if any (#133)
+    style: sharedStyle(), // the style picked here, before this device's own changes (#169)
+    fonts: sharedFonts(), // and the church's font it uses, if any (live.js sends it in a record of its own)
     langNames: window.songbook.langNames || {}, // (#90)
     songs: window.songbook.songs.map(song => {
       if (song.passage) return { id: song.id, passage: song.passage, reading: true };
@@ -799,7 +817,7 @@ function liveSet() {
   };
 }
 function setSignature() {
-  return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
+  return window.songbook.title + '|' + suggestionsOn + '|' + joinShown + '|' + sharedArt() + '|' + JSON.stringify(sharedStyle()) + '|' + Object.keys(sharedFonts()) + '|' + window.songbook.songs.map(song => song.id + ':' + (song.value ? song.value.rev : '')
     + songVersions(song).map(version => ';' + version.id + ':' + version.rev).join('')).join(',');
 }
 // While sharing starts: how much of the set has gone up to the server (a big book takes a while)
@@ -972,7 +990,7 @@ function renderShare() {
       + '<div style="width:' + percent + '%"></div><span>' + (total ? 'Sending the songs… ' + percent + '%' : 'Starting…') + '</span></div></div>';
   } else {
     box.innerHTML = '<div class="screen-row"><button type="button" class="btn" onclick="startShare()">Share with other devices</button>'
-      + '<span class="help-note">A TV, leaders\' tablets, or phones follow along with a code or a QR code. Leaders signed in on their own device can be handed the screens.</span></div>';
+      + '<span class="help-note">A TV, tablets or phones follow along with a code. A leader signed in can be handed the screens.</span></div>';
   }
   if (shareProblem) box.insertAdjacentHTML('beforeend', '<p class="share-problem">' + escapeText(shareProblem) + '</p>');
 }
@@ -1039,6 +1057,16 @@ function followSet(set) {
   liveJoin = !!set.join;
   leaderArt = typeof set.art === 'string' ? set.art : ''; // the drawing on the main screen of the person sharing (#133)
   applyArt(followBg === 'same' ? leaderArt : followBg); // or this phone's own choice
+  // the church's font it uses: kept before the style, so the style finds it
+  if (set.fonts && typeof set.fonts === 'object') {
+    for (const [id, data] of Object.entries(set.fonts)) {
+      if (/^font-[\w-]+$/.test(id) && typeof data === 'string' && !churchFontData[id]) {
+        try { churchFontData[id] = Uint8Array.from(atob(data), ch => ch.charCodeAt(0)).buffer; } catch (err) { /* not a file */ }
+      }
+    }
+  }
+  followSharedStyle(set.style); // the style of the person sharing (#169), with this phone's own changes
+  ensureFont(styleNow.values.wordFont);
   renderJoin();
   window.songbook.title = liveText(set.title);
   window.songbook.langNames = liveLangNames(set.langNames); // (#90)
@@ -1576,7 +1604,7 @@ async function sendSuggestion() {
 function savePresentation() {
   const title = (window.songbook ? plainText(window.songbook.title) : '') || 'yCanta';
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([window.presentationSource], { type: 'text/html' }));
+  link.href = URL.createObjectURL(new Blob([withSavedStyle(window.presentationSource)], { type: 'text/html' })); // with its look (#169)
   link.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' presentation.html';
   document.body.append(link);
   link.click();
@@ -1590,7 +1618,6 @@ function switchHtml(id, label, checked, onchange, title = '', disabled = false) 
   return '<label class="switch"' + (title ? ' title="' + escapeText(title) + '"' : '') + '><input type="checkbox" id="' + id + '"'
     + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + ' onchange="' + onchange + '"><span class="switch-track"></span>' + label + '</label>';
 }
-function keysOpen() { try { return localStorage.getItem('yCantaKeysOpen') === '1'; } catch (err) { return false; } }
 function toggleHelp() {
   if(!document.getElementById('help')) { // help element not created yet -- lets do it
     const mirror = isMirror();
@@ -1598,15 +1625,24 @@ function toggleHelp() {
     const main = !mirror && !follower;
     const on = name => document.body.classList.contains(name); // set to match the screen as it is now
     let content = '<div id="help"><div>';
+    // The top row: the title, Minimize and close, then the tabs. What the panel does (Leave, Help, the stats,
+    // Download) is in a row along its bottom (help-foot), Leave apart on the left.
     content += '<div class="help-head"><h3>' + (mirror ? 'This window' : 'Help & Settings') + '</h3>'
-      + (main ? '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>'
-        + '<button type="button" class="btn" onclick="toggleReport()">Presentation Stats</button>' : '') // (#53, #158)
-      + (canLeave() ? '<button type="button" class="btn" onclick="openAppHelp()" title="yCanta\'s Help, on presenting">Help</button>'
-        + '<button type="button" class="btn" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">Leave</button>' : '')
-      + '<button type="button" class="help-close" onclick="hideHelp()" aria-label="Close" title="Close (Esc)">' + presIcon('close') + '</button></div>';
+      + '<button type="button" class="help-close help-side" onclick="flipDockSide()">' + presIcon('swap') + '</button>'
+      + '<button type="button" class="btn help-min" onclick="event.stopPropagation(); minimizeHelp(true)" title="Minimize it to the bottom, to see the screen behind it">'
+      + '<span>' + presIcon('down') + ' Minimize</span></button>'
+      + '<button type="button" class="help-close" onclick="hideHelp()" aria-label="Close" title="Close (Esc)">' + presIcon('close') + '</button>'
+      + '<small class="help-back">Tap to open it again ' + presIcon('up') + '</small>';
+    // Tabs (#169): This screen, Style, Sharing, then Keys on the right. Style docks to the side, so the screen shows
+    // as its look changes. A mirror's panel has its look and keys; a follower's has no sharing.
+    const tabs = [['screen', mirror ? 'Look' : 'This screen'], ...(main || follower ? [['style', 'Style']] : []),
+      ...(main ? [['share', 'Sharing']] : []), ['keys', 'Keys']];
+    // radios, so a screen reader reads them as one group of choices
+    content += '<div class="help-tabs" role="radiogroup" aria-label="Menu">' + tabs.map(([value, label]) =>
+      '<label data-label="' + label + '"><input type="radio" name="helpTab" value="' + value + '" onchange="showHelpTab(this.value)">' + label + '</label>').join('') + '</div></div>';
 
     // This screen first: what it shows sets everything else on it
-    content += '<section><h4>' + (mirror ? 'Look' : 'This screen') + '</h4>';
+    content += '<section class="help-tab" data-tab="screen">';
     const view = currentView();
     const choice = (value, label, title) => '<label title="' + title + '"><input type="radio" name="showView" value="' + value + '"'
       + (view === value ? ' checked' : '') + ' onchange="pickView(this.value)">' + label + '</label>';
@@ -1614,38 +1650,46 @@ function toggleHelp() {
       + choice('whole', 'Whole song', 'Every part of the song, the one on screen outlined. Click a part to show it. (w)')
       + (mirror ? '' : choice('grid', 'Grid', 'The whole book, the song on screen open. Click a part to show it. (g)')) + '</div>';
     // said out loud, not only in the choices' hover tips (a touch screen never shows those)
-    if (main) content += '<p class="help-note">Whole song and Grid are for your own screen: the mirror and the other screens keep showing one part at a time. The part on screen is outlined; the arrow marks where Space goes next.</p>';
+    if (main) content += '<p class="help-note">Whole song and Grid show only here; mirrors and phones keep one part at a time.</p>';
+    // Dark screen is part of the style (#169), worked out from the screen and words colors, so the mirrors and
+    // the phones following show it too; a mirror's own panel has only what's its own (chords, the arrow)
     content += '<div class="switches">'
-      + switchHtml('fgText', 'White text', on('white'), 'whiteScreen(true)', 'f')
-      + switchHtml('bgColor', 'Black background', on('black'), 'blackScreen(true)', 't')
       + switchHtml('chngChords', 'Chords', !on('nochords'), 'toggleChords(true)', 'C (capital)')
       + switchHtml('chngMarker', 'Next-part arrow', !on('nomarker'), 'toggleMarker()', 'A small arrow on the part Space goes to')
       + '</div>';
-    // This screen's background: a drawing, the pictures, or nothing. Each mirror picks its own (Screens &
-    // Sharing), and a phone following can show the leader's drawing or its own.
+    if (main || follower) content += '<div id="langRows"></div>'; // a second language, or a follower's own (#90): renderLangRows
+    content += '</section>';
+    // The background is part of the style (#169, Evan's review), so it's under Style: a drawing, the pictures, or
+    // nothing. Each mirror picks its own (the Sharing tab), and a phone following can show the leader's
+    // drawing or its own.
+    let bgHtml = '';
     if (main || follower) {
       const current = follower ? followBg : (screenBg || '');
       const bgOption = (value, label) => '<label><input type="radio" name="screenBg" value="' + value + '"' + (current === value ? ' checked' : '')
         + ' onchange="setBackground(this.value)">' + label + '</label>';
-      content += '<div class="picture-row bg-row"><span>Background</span><span class="segmented">'
+      bgHtml += '<div class="picture-row bg-row"><span>Background</span><span class="segmented">'
         + (follower ? bgOption('same', "Leader's") : '') + bgOption('', 'None') + (main ? bgOption('picture', 'Picture') : '')
         + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span>'
         + '<span class="help-note">' + (main
-          ? 'Behind the words on this screen. A drawing draws itself in as the song goes on; Picture uses the pictures below. Each mirror picks its own under Screens & Sharing.'
+          ? 'Behind the words. A drawing draws itself in as the song goes on. With one on, words that fill the screen move to the middle so it shows.'
           : 'The person sharing picks one for their screen. This phone can show that, or its own.') + '</span></div>';
-      content += '<div id="langRows"></div>'; // a second language, or a follower's own (#90): renderLangRows
     }
     if (main) {
+      // each picture: one of the church's (#169), None, or this device's own; Add puts a new one in the church's
+      // pictures (a church admin) or on this device (anyone else)
       const picture = (which, label, note) => '<div class="picture-row" id="picture-' + which + '"><span>' + label + '</span>'
-        + '<span class="picture-pick"><input type="file" accept="image/*" onchange="pickPicture(\'' + which + '\', this)">'
-        + '<span class="picture-state"></span><button type="button" class="btn picture-remove" onclick="clearPicture(\'' + which + '\')" hidden>Remove</button></span>'
+        + '<span class="picture-pick"><select class="picture-choice" aria-label="' + label + '" onchange="pickLibraryPicture(\'' + which + '\', this.value)"></select>'
+        + '<label class="btn picture-add">Add<input type="file" accept="image/*" hidden onchange="pickPicture(\'' + which + '\', this)"></label>'
+        + '<button type="button" class="btn picture-remove" onclick="clearPicture(\'' + which + '\')" hidden>Remove from this device</button></span>'
         + '<span class="help-note">' + note + '</span></div>';
       const motionChoice = (value, label) => '<label><input type="radio" name="motion" value="' + value + '"' + (motionLevel === value ? ' checked' : '')
         + ' onchange="setMotion(this.value)">' + label + '</label>';
       // open to start when a drawing or a picture is in use, so it's easy to see what's on and change it
       const inUse = !!(screenBg || pictureBlobs.back || pictureBlobs.still || pictureBlobs.front);
-      content += '<details id="helpBackgrounds"' + (inUse ? ' open' : '') + '><summary>Backgrounds</summary>'
-        + picture('back', 'Background picture', 'Behind the words. It drifts slowly, and moves left to right as the song goes on. Remembered on this device.')
+      bgHtml += '<details id="helpBackgrounds"' + (inUse ? ' open' : '') + '><summary>Pictures and motion</summary>'
+        + '<p class="help-note">' + (isChurchAdmin() && appHost() ? 'Pictures you add go in the church\'s pictures, for every device. Saving the style keeps your picks in it.'
+          : 'The church\'s pictures, picked here for this device. A picture you add stays on this device; a church admin can add one for everyone.') + '</p>'
+        + picture('back', 'Background picture', 'Behind the words. It drifts slowly, and moves left to right as the song goes on.')
         + '<div class="picture-row"><span>Motion</span><span class="segmented">' + motionChoice(0, 'Off') + motionChoice(1, 'Gentle') + motionChoice(2, 'Lively') + '</span>'
         + '<span class="help-note">For the pictures and the drawings, on every screen.</span></div>'
         + '<details class="more"' + (pictureBlobs.still || pictureBlobs.front ? ' open' : '') + '><summary>More</summary>'
@@ -1653,12 +1697,12 @@ function toggleHelp() {
         + picture('front', 'Front picture', 'Over the words, so use one with see-through parts (a frame, light leaks).')
         + '</details></details>';
     }
-    content += '</section>';
+    if (main || follower) content += styleSectionHtml(bgHtml); // the words' look and the background (#169)
 
     if (main) {
-      content += '<section><h4>Screens & Sharing</h4>'
+      content += '<section class="help-tab" data-tab="share">'
         + '<div class="screen-row"><button type="button" class="btn" onclick="openWindow()">Open a mirror</button>'
-        + '<span class="help-note">A second window on this computer, for a projector or the band: drag it to that screen and press F11 for full screen. Set its look here, so the room never sees a panel.</span></div>'
+        + '<span class="help-note">For a projector or the band: drag it to that screen and press F11. Set its look here, so the room never sees a panel.</span></div>'
         + '<div id="mirrorList"></div>'
         + (canShare() ? '<div id="share"></div>' : '')
         + '</section>';
@@ -1668,7 +1712,6 @@ function toggleHelp() {
     const keys = mirror ? [
       [['w'], 'Whole song, or one part'],
       [['C'], 'Chords on or off (capital C)'],
-      [['t'], 'Black background'], [['f'], 'White text'],
       [['h', '?'], 'This panel'], [['Esc'], 'Close this panel'],
     ] : [
       [['Space'], 'The part people sing next; start the song again when it is finished'],
@@ -1688,12 +1731,13 @@ function toggleHelp() {
       [['w'], 'Whole song, or one part'],
       [['g'], 'Grid, or one part'],
       [['C'], 'Chords on or off (capital C)'],
-      [['t'], 'Black background'], [['f'], 'White text'],
+      ...(follower ? [] : [[['t', 'f'], 'Words off the screen and the mirrors; the screen or its background stays. Again to bring them back'],
+        [['B', 'W'], 'Cover the screen and the mirrors in black or white (capital B, W); again to come back']]),
       ...(follower ? [] : [[['j'], 'While sharing: the QR code on the screens'], [['l'], 'Presentation Stats']]),
       [['h', '?'], 'This panel'],
       [['Esc'], 'Close search, this panel, or the stats' + (canLeave() ? '; press it twice to leave' : '')],
     ];
-    content += '<details id="helpKeys"' + (keysOpen() ? ' open' : '') + '><summary>Keys</summary><div class="keys">'
+    content += '<section class="help-tab" data-tab="keys" id="helpKeys"><div class="keys">'
       + keys.map(([caps, what]) => '<div><span class="caps">' + caps.map(cap => '<kbd>' + escapeText(cap) + '</kbd>').join('')
         + '</span><span>' + escapeText(what) + '</span></div>').join('')
       + '</div>'
@@ -1702,23 +1746,64 @@ function toggleHelp() {
       + [['verse', 'verse'], ['chorus', 'chorus'], ['bridge', 'bridge'], ['ending', 'ending'], ['other', 'other']]
         .map(([cls, label]) => '<span class="swatch ' + cls + '"></span>' + label).join(', ')
       + '. The bright piece is the part on screen, and the small arrow is where Space goes next.</p>'
-      + '</details>';
+      + '</section>';
+    const foot = (canLeave() ? '<button type="button" class="btn help-leave" onclick="leavePresentation()" title="Back to the songbook (Esc twice)">Leave</button>'
+        + '<button type="button" class="btn" onclick="openAppHelp()" title="yCanta\'s Help, on presenting">Help</button>' : '')
+      + (main ? '<button type="button" class="btn" onclick="toggleReport()"><span class="help-wide">Presentation </span>Stats</button>' // (#53, #158); just Stats on a phone
+        + '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>' : '');
+    if (foot) content += '<div class="help-foot">' + foot + '</div>';
     content += '</div></div>';
     document.body.insertAdjacentHTML('afterbegin', content);
     const help = document.getElementById('help');
     help.style.display = 'none';
     help.addEventListener('click', e => { if (e.target === help) hideHelp(); }); // a click outside the panel closes it
-    document.getElementById('helpKeys').addEventListener('toggle', e => { // remembered for next time
-      try { localStorage.setItem('yCantaKeysOpen', e.target.open ? '1' : '0'); } catch (err) { /* private window */ }
-    });
+    help.firstElementChild.addEventListener('click', () => { if (help.classList.contains('minimized')) minimizeHelp(false); });
+    help.classList.toggle('dock-left', dockLeft());
     renderShare();
     renderPictures();
+    renderStyleBox();
   }
   renderMirrors(); // the mirrors as they are now
   renderLangRows(); // the song on screen's languages (#90)
 
-  // now certain that all is inited
-  slideToggle(document.getElementById('help'), 200);
+  // now certain that all is inited. Opening, it starts on This screen, what's wanted mid-service.
+  const help = document.getElementById('help');
+  if (getComputedStyle(help).display === 'none') {
+    help.classList.remove('minimized');
+    showHelpTab('screen');
+  }
+  slideToggle(help, 200);
+}
+// The Menu's tabs (#169). Style docks the panel to one side with no blur, so the screen itself shows each change.
+function showHelpTab(name) {
+  const help = document.getElementById('help');
+  if (!help) return;
+  if (!help.querySelector('.help-tab[data-tab="' + name + '"]')) name = 'screen';
+  help.dataset.tab = name;
+  help.querySelectorAll('.help-tab').forEach(tab => { tab.hidden = tab.dataset.tab !== name; });
+  const radio = help.querySelector('input[name="helpTab"][value="' + name + '"]');
+  if (radio) radio.checked = true;
+  help.classList.toggle('docked', name === 'style');
+  sideLabel(help, dockLeft());
+  help.firstElementChild.scrollTop = 0;
+}
+// Minimize (the app's word and look, lib.js TaskDialog): a bar along the bottom; a tap on it opens the panel again
+function minimizeHelp(on) {
+  const help = document.getElementById('help');
+  if (help) help.classList.toggle('minimized', on);
+}
+function dockLeft() { try { return localStorage.getItem('yCantaDockLeft') === '1'; } catch (err) { return false; } }
+function flipDockSide() {
+  const left = !dockLeft();
+  try { localStorage.setItem('yCantaDockLeft', left ? '1' : '0'); } catch (err) { /* private window */ }
+  const help = document.getElementById('help');
+  help.classList.toggle('dock-left', left);
+  sideLabel(help, left);
+}
+function sideLabel(help, left) {
+  const button = help.querySelector('.help-side'), label = left ? 'Move to the right side' : 'Move to the left side';
+  button.title = label;
+  button.setAttribute('aria-label', label);
 }
 
 // ---- The Menu button (#51): always there in Whole song and Grid. In One part it's a hint that peeks out: at the
@@ -1731,6 +1816,10 @@ function setupMenuButton() {
   document.body.insertAdjacentHTML('beforeend', '<div id="cornerButtons">' + leave
     + '<button type="button" id="menuButton" onclick="toggleHelp()" title="Help & Settings (h)">' + presIcon('menu') + ' Menu</button></div>');
   setupSearchButton(); // its partner in the lower left, shown and hidden with it
+  // Next, in the lower right: what Space does (the part people sing next), for a phone or tablet. On a phone a
+  // swipe in Whole song changes songs, so this is how a touch screen goes part by part there.
+  document.body.insertAdjacentHTML('beforeend', '<button type="button" id="nextButton" onclick="spaceNext()" title="The part people sing next (Space)">'
+    + 'Next ' + presIcon('next') + '</button>');
   document.body.classList.toggle('can-leave', !!leave);
   cornerButtons().forEach(b => b.classList.add('start'));
   peekMenu(45000);
@@ -1749,7 +1838,7 @@ function setupMenuButton() {
     tapAt = null;
   }, { passive: true });
 }
-const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton'].map(id => document.getElementById(id)).filter(Boolean);
+const cornerButtons = () => ['leaveButton', 'menuButton', 'searchButton', 'nextButton'].map(id => document.getElementById(id)).filter(Boolean);
 // The Search button (#103): a phone had only a double tap to open the search. In the lower left, on the same
 // terms as the Menu button; always there for people following on their own devices.
 function setupSearchButton() {
@@ -1774,30 +1863,6 @@ function menuHintDone() {
   peekMenu(2000);
 }
 
-// ---- The app's theme (#51): the panels take the app's colors, and change when its theme does. A mirror takes
-// them from the window that opened it; a follower from live.html; a downloaded file keeps the light ones.
-const THEME_VARS = ['--background-color', '--background-color-rgb', '--text-color', '--light-text-color', '--box-shadow-var',
-  '--btn-shadow-var', '--btn-color', '--btn-edge', '--song-color'];
-function themeSource() {
-  try { if (window.parent !== window && window.parent.document) return window.parent.document; } catch (err) { /* another site */ }
-  try { if (window.opener && window.opener.document) return window.opener.document; } catch (err) { /* closed */ }
-  return null;
-}
-function syncTheme() {
-  const source = themeSource();
-  if (!source) return;
-  const values = source.defaultView.getComputedStyle(source.documentElement);
-  THEME_VARS.forEach(name => {
-    const value = values.getPropertyValue(name).trim();
-    if (value) document.documentElement.style.setProperty(name, value);
-  });
-}
-function watchTheme() {
-  syncTheme();
-  const source = themeSource();
-  if (source) new source.defaultView.MutationObserver(syncTheme).observe(source.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(syncTheme, 50));
-}
 
 function toggleMarker() {
   document.body.classList.toggle('nomarker');
@@ -1953,8 +2018,14 @@ function pickPart(event) {
     current_song = songs[s];
   }
   current_song.chunk_index = part;
+  // a part clicked in a whole song that scrolls is already in view: it's marked where it is, with no jump
+  // (moving with the keys still brings the part to the middle)
+  const slide = document.getElementById('cur_slide');
+  if (document.body.classList.contains('wholescroll') && slide && s === window.songbook.song_index) keepWholeScroll = slide.scrollTop;
   showChunk('picked');
+  keepWholeScroll = null;
 }
+let keepWholeScroll = null; // pickPart: where a whole song that scrolls stays when a part in it is clicked
 function hideHelp() {
   const help = document.getElementById('help'); // only exists once help has been opened
   if (help) help.style.display = 'none';
@@ -2334,6 +2405,13 @@ function searchDatabase(){
 
 }
 
+// A box someone types into (a textarea, a text or number field, an editable part), other than search's own box,
+// whose letters and numbers are the keys that work the search
+function isTypingBox(el) {
+  if (!el || el.id === 'searchinput') return false;
+  if (el.isContentEditable || el.nodeName === 'TEXTAREA' || el.nodeName === 'SELECT') return true;
+  return el.nodeName === 'INPUT' && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(el.type);
+}
 function isSearching(){
   const searchbox = document.getElementById('searchbox'); // a mirror has none: its status bar is the main window's
   return !!searchbox && searchbox.style.display != 'none';
@@ -2811,32 +2889,6 @@ function gotoVerse(num){
   }
 }
 
-function whiteScreen(touch=false){
-  if(!touch){
-    const fgText = document.getElementById('fgText');
-    if (fgText) fgText.checked = !fgText.checked; // the help panel (and this box) may not exist yet
-  }
-  if(document.body.classList.contains('white')){
-    document.body.classList.remove('white');
-  }
-  else {
-    document.body.classList.add('white');
-  }
-}
-
-function blackScreen(touch=false){
-  if(!touch){
-    const bgColor = document.getElementById('bgColor');
-    if (bgColor) bgColor.checked = !bgColor.checked;
-  }
-  if(document.body.classList.contains('black')){
-    document.body.classList.remove('black');
-  }
-  else {
-    document.body.classList.add('black');
-  }
-}
-
 function numberHit(num){
   if(isSearching() && typingReference()){
     return; // the number is part of a reference being typed ("John 3:16"), not a pick
@@ -2872,6 +2924,8 @@ function fitWholeSong(slide, container) {
   const want = Math.min(WHOLE_MAX_PX, Math.max(WHOLE_MIN_PX, px));
   container.style.fontSize = (small * want / px) + '%';
   document.body.classList.remove('fitting'); // with chords off, a line too wide for the screen now wraps
+  // a part clicked: the song stays where it was (pickPart)
+  if (keepWholeScroll !== null) { slide.scrollTop = keepWholeScroll; return; }
   // the part being sung, in the middle of the screen
   const current = container.querySelector('chunk.current');
   const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2889,8 +2943,10 @@ function scaleText() {
     return;
   }
 
-  // Calm words: with a background, the words are smaller, stop at a set size and sit in the middle
-  const calm = document.body.classList.contains('calm-words') && !document.body.classList.contains('wholesong');
+  // A set size (the style's, #169): the words are smaller and stop at a set size; and the style may put them in
+  // the middle, up and down (not the "Presenting" start screen: it keeps its own look whatever the style)
+  const body = document.body, ownLook = body.classList.contains('wholesong') || !!document.getElementById('pres_title');
+  const calm = body.classList.contains('calm-words') && !ownLook, middle = body.classList.contains('words-middle') && !ownLook;
   document.querySelectorAll('.slide').forEach(slide => {
     const container = slide.querySelector(".content");
     container.style.marginTop = '';
@@ -2921,10 +2977,13 @@ function scaleText() {
     if (slide.id === 'cur_slide' && document.body.classList.contains('wholesong')) fitWholeSong(slide, container);
 
     if (calm) {
-      // a fifth smaller than filling the screen, and a line of words at most a tenth of the screen tall;
-      // then the words go to the middle
-      const cap = window.innerHeight * .1, px = parseFloat(getComputedStyle(container).fontSize) * .82;
-      container.style.fontSize = (parseFloat(container.style.fontSize) * .82 * Math.min(1, cap / px)) + '%';
+      // a fifth smaller than filling the screen, and a line of words at most a tenth of the screen tall
+      // (the style's sizes, #169: calmSize and calmCap, 82% and a tenth of the screen to start)
+      const share = (Number(styleNow.values.calmSize) || 82) / 100;
+      const cap = window.innerHeight * (Number(styleNow.values.calmCap) || 10) / 100, px = parseFloat(getComputedStyle(container).fontSize) * share;
+      container.style.fontSize = (parseFloat(container.style.fontSize) * share * Math.min(1, cap / px)) + '%';
+    }
+    if (middle) {
       const pad = parseFloat(getComputedStyle(slide).paddingTop) || 0;
       container.style.marginTop = Math.max(0, (slide.clientHeight - container.offsetHeight) / 2 - pad) + 'px';
     }
@@ -2994,18 +3053,21 @@ const MOVE_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp
 const SCROLL_KEYS = new Set([' ', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End']);
 function processKey(e){
   if (e.target && e.target.closest && e.target.closest('#suggestBox')) return; // typing a suggestion, not keys
+  // a question card is open (Delete, Replace): keys are for it, not the slides behind it (it handles Esc itself)
+  if (document.getElementById('askBox')) return;
+  if (isTypingBox(e.target) && e.key !== 'Escape') return; // typing in the Menu (custom CSS, a name, a number), not keys
   if (e.target && e.target.classList && e.target.classList.contains('sug-find')) { // Find it on the card (#168)
     if (e.key === 'Escape') closeFindIt(e.target.dataset.id);
     return;
   }
-  // the arrows move between the song choices on the card, not the slides
-  if (e.target && e.target.closest && e.target.closest('#sugCard') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
+  // the arrows move between the choices on the card or in the Menu (its tabs, the view, the background), not the slides
+  if (e.target && e.target.closest && e.target.closest('#sugCard, #help') && e.target.type === 'radio' && /^Arrow/.test(e.key)) return;
   // A held key counts as one press (#51): holding an arrow or Space used to run on through the songs
   if (e.repeat && !isSearching() && MOVE_KEYS.has(e.key)) { e.preventDefault(); return; } 
   //console.log("key: '" + e.key +"'", "originalEvent.key: '" + e.originalEvent.key + "'", e);
   key = e.key;
   // Space or Enter on a box or button in the list or the help works it, and doesn't change the slide
-  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard')) {
+  if ((key == ' ' || key == 'Enter') && e.target.closest && e.target.closest('#report, #help, #sugCard, #askBox')) {
     return;
   }
   if((key == '/' || key == 's') & !isSearching()) {
@@ -3052,7 +3114,9 @@ function makeDraggable() {
   let height = 0;
 
   document.body.addEventListener('touchstart', function(e) {
-    //e.preventDefault();   
+    //e.preventDefault();
+    // a button (Next tapped twice, say) is a button, not a double tap that opens the search or a swipe
+    if (e.target.closest && e.target.closest('button')) { startx = 0; return; }
     var touchobj = e.changedTouches[0]; // reference first touch point (ie: first finger)
     startx = parseInt(touchobj.clientX);
     starty = parseInt(touchobj.clientY);
@@ -3111,9 +3175,30 @@ function makeDraggable() {
     var dist = startx - parseInt(touchobj.clientX);
     var disty = Math.abs(parseInt(touchobj.clientY) - starty);
 
+    // Whole song: a swipe goes to the next or previous song, since every part is on screen already (the keys
+    // still go part by part). The song slides off the way it was swiped, and the new one slides in from the
+    // other side: from the right for the next song, from the left for the one before.
+    if (startx && document.body.classList.contains('wholesong') && Math.abs(dist) > 100) {
+      e.preventDefault();
+      const dir = dist > 0 ? 1 : -1, slide = document.getElementById('cur_slide');
+      slide.style.transition = 'transform .18s ease-in';
+      slide.style.transform = 'translateX(' + (-dir * 100) + '%)';
+      setTimeout(() => {
+        if (dir > 0) nextSong(); else prevSong();
+        slide.style.transition = 'none';
+        slide.style.transform = 'translateX(' + (dir * 100) + '%)';
+        slide.getBoundingClientRect(); // (start the slide-in from there)
+        slide.style.transition = 'transform .22s ease-out';
+        slide.style.transform = 'translateX(0)';
+        setTimeout(() => slide.removeAttribute('style'), 260);
+      }, 180);
+      return;
+    }
+
     document.querySelectorAll('.slide').forEach(el => el.removeAttribute('style'));
     document.getElementById('cur_slide').style.removeProperty('transition');
     if (!startx) return; // the touch scrolled the grid or a whole song, so it doesn't change the part
+    if (document.body.classList.contains('wholesong')) return; // a short swipe: the song goes back in place
 
     if(dist > 100 ){ //make sure that distance isn't just accidental
       const preSlide = document.getElementById('pre_slide');
@@ -3156,8 +3241,10 @@ function makeDraggable() {
 // during each part, so nothing jumps or speeds up at the moment a part changes.
 const PICTURES = ['back', 'still', 'front'];
 const pictureBlobs = {}, pictureUrls = {};
-let motionLevel = 1; // 0 off, 1 gentle, 2 lively
-try { const saved = localStorage.getItem('yCantaMotion'); if (saved !== null) motionLevel = Number(saved) || 0; } catch (err) { /* private window */ }
+const pictureDark = {}; // back/still/front: true (dark) or false (light), or null when it can't be read
+const pictureDarkCache = new WeakMap(); // each file's answer, once measured
+let picturesPick = 0; // the newest choosePictures() wins if an older one is still loading
+let motionLevel = 1; // 0 off, 1 gentle, 2 lively: the style's (applyStyle); this device's pick is one of its changes (#169)
 
 function pictureStore(mode, work) {
   return new Promise((resolve, reject) => {
@@ -3186,36 +3273,96 @@ async function shrinkPicture(file, which) {
   // the front picture keeps its see-through parts
   return new Promise(resolve => canvas.toBlob(resolve, which === 'front' ? 'image/png' : 'image/jpeg', 0.88));
 }
+// Whether a picture is dark overall: draw it tiny (the downscale is the blur) and average the pixels that are
+// not see-through. The answer picks "Usual" word colors, the veil, the corner buttons and the search bar (#169).
+async function pictureDarkness(blob) {
+  if (!blob) return null;
+  if (pictureDarkCache.has(blob)) return pictureDarkCache.get(blob);
+  let answer = null;
+  try {
+    let source;
+    try {
+      source = await createImageBitmap(blob);
+    } catch (err) { // an SVG is not always a bitmap; let an <img> read it
+      const url = URL.createObjectURL(blob);
+      try {
+        source = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = url;
+        });
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0, 32, 32);
+    if (source.close) source.close();
+    const data = ctx.getImageData(0, 0, 32, 32).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 16) continue; // see-through parts take the screen color, which the style already covers
+      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+    }
+    if (n) {
+      const hex = '#' + [r, g, b].map(value => Math.round(value / n).toString(16).padStart(2, '0')).join('');
+      answer = readableOn(hex) === '#ffffff'; // white words read better, so the picture is dark
+    }
+  } catch (err) { answer = null; }
+  pictureDarkCache.set(blob, answer);
+  return answer;
+}
+// A picture added under Backgrounds (#169): a church admin's goes in the church's pictures, for every device and
+// for the style when they save it; anyone else's stays on this device. An SVG is small and sharp as it is.
 async function pickPicture(which, input) {
   const file = input.files && input.files[0];
   if (!file) return;
+  const row = input.closest('.picture-row');
   try {
-    const blob = file.type === 'image/svg+xml' ? file : await shrinkPicture(file, which); // an SVG is small and sharp as it is
-    pictureBlobs[which] = blob;
-    pictureStore('readwrite', store => store.put(blob, which)).catch(err => console.error('Backgrounds:', err));
+    if (isChurchAdmin() && appHost()) {
+      setTweak(which + 'Picture', await addLibraryPicture(which, file), false);
+    } else {
+      const blob = file.type === 'image/svg+xml' ? new Blob([cleanSvg(await file.text())], { type: 'image/svg+xml' }) : await shrinkPicture(file, which);
+      devicePictures[which] = blob;
+      pictureStore('readwrite', store => store.put(blob, which)).catch(err => console.error('Backgrounds:', err));
+      setTweak(which + 'Picture', '', false); // this device's own
+      await choosePictures();
+    }
   } catch (err) {
-    panelProblem(input.closest('.picture-row'), "Couldn't use that picture: " + err.message);
+    panelProblem(row, "Couldn't use that picture: " + (err.reason || err.message));
   }
   input.value = '';
   if (!screenBg) setBackground('picture'); // a picture just added shows here, unless a drawing is picked
-  applyPictures();
+  await choosePictures(); // measure it before the screen is drawn again
+  renderPictures();
 }
+// One of the church's pictures picked, or None, or this device's own ('')
+function pickLibraryPicture(which, value) {
+  setTweak(which + 'Picture', value, false);
+  renderPictures();
+}
+// This device's own picture, forgotten
 function clearPicture(which) {
-  delete pictureBlobs[which];
+  delete devicePictures[which];
   pictureStore('readwrite', store => store.delete(which)).catch(() => {});
-  applyPictures();
+  choosePictures();
 }
-// The remembered pictures, when the presentation starts
+// This device's own pictures, from before styles (#169), when the presentation starts; then the style's
 async function loadPictures() {
   try {
     for (const which of PICTURES) {
       const blob = await pictureStore('readonly', store => store.get(which));
-      if (blob) pictureBlobs[which] = blob;
+      if (blob) devicePictures[which] = blob;
     }
   } catch (err) { /* no storage here (a downloaded file, a private window) */ }
-  if (screenBg === null) screenBg = PICTURES.some(which => pictureBlobs[which]) ? 'picture' : ''; // as it was before
-  document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
-  applyPictures();
+  // a device from before with pictures and no background picked showed its pictures, with the words centered at
+  // a set size: it still does (setBackground moves the words to Calm's layout, as with any background)
+  if (legacyNoBgChoice && !screenBg && PICTURES.some(which => devicePictures[which])) setBackground('picture');
+  legacyNoBgChoice = false;
+  await choosePictures();
 }
 function applyPictures() {
   PICTURES.forEach(which => {
@@ -3229,18 +3376,27 @@ function applyPictures() {
 }
 // A screen's background: the pictures, a drawing, or nothing; on this page or a mirror's
 function showBackground(win, choice) {
-  showPictures(win.document, choice === 'picture' ? pictureUrls : {});
+  const urls = choice === 'picture' ? pictureUrls : {};
+  let dark = null;
+  if (choice === 'picture') { // the still picture covers the back one; front is over the words, so it doesn't count
+    const which = urls.still ? 'still' : urls.back ? 'back' : '';
+    if (which && typeof pictureDark[which] === 'boolean') dark = pictureDark[which];
+  }
+  showPictures(win.document, urls, dark);
   if (win.applyArt) win.applyArt(ART[choice] ? choice : '');
 }
 function mirrorBackground(win) { return win.mirrorBg === undefined || win.mirrorBg === 'same' ? (screenBg || '') : win.mirrorBg; }
 // Put pictures on a page: this one, or a mirror
-function showPictures(doc, urls) {
+function showPictures(doc, urls, dark) {
   const set = (id, url) => { const el = doc.getElementById(id); if (el) el.style.backgroundImage = url ? 'url("' + url + '")' : 'none'; };
   set('bdBack', urls.back);
   set('bdStill', urls.still);
   set('bdFrontPic', urls.front);
   const win = doc.defaultView;
-  if (win) win.picturesHere = { back: !!urls.back, still: !!urls.still };
+  if (win) {
+    win.picturesHere = { back: !!urls.back, still: !!urls.still };
+    win.pictureDarkNow = typeof dark === 'boolean' ? dark : null; // whether the picture behind the words is dark
+  }
   doc.body.classList.toggle('has-front', !!urls.front);
   if (win && win.backdropClass) win.backdropClass();
 }
@@ -3252,9 +3408,7 @@ window.picturesHere = {}; let artShown = '';
 function backdropClass() {
   const body = document.body;
   body.classList.toggle('has-backdrop', !!(window.picturesHere.back || window.picturesHere.still || artShown));
-  // calm words come with any picture or drawing; the words are sized again when that changes
-  const calm = body.classList.contains('has-backdrop') || body.classList.contains('has-front');
-  if (calm !== body.classList.contains('calm-words')) { body.classList.toggle('calm-words', calm); scaleText(); }
+  if (styleClasses()) scaleText(); // (the style's classes, #169)
   startBackdrop();
 }
 
@@ -3280,12 +3434,7 @@ const ART_ECHOES = [1.07, 1.15]; // each echo's size around the bottom middle, b
 // remembered on the device; each mirror has its own ('same' as this screen, to start); a phone following shows
 // the drawing on the main screen of the person sharing, or one of its own.
 const bgChoice = value => value === 'picture' || ART[value] ? value : '';
-let screenBg = null; // null until known: an older device that only had pictures gets 'picture' once they load
-try {
-  const saved = localStorage.getItem('yCantaBackground');
-  if (saved !== null) screenBg = bgChoice(saved);
-  else if (ART[localStorage.getItem('yCantaArt')]) screenBg = localStorage.getItem('yCantaArt'); // the drawing picked before
-} catch (err) { /* private window */ }
+let screenBg = ''; // the style's background (applyStyle): this device's pick is one of its changes (#169)
 let followBg = 'same', leaderArt = ''; // a phone following: its own choice, and the leader's drawing
 try { const saved = localStorage.getItem('yCantaFollowBackground'); if (saved === '' || ART[saved]) followBg = saved; } catch (err) { /* private window */ }
 const sharedArt = () => ART[screenBg] ? screenBg : ''; // what phones following are told
@@ -3376,20 +3525,26 @@ function setBackground(value) {
     applyArt(followBg === 'same' ? leaderArt : followBg);
     return;
   }
-  screenBg = bgChoice(value);
-  try { localStorage.setItem('yCantaBackground', screenBg); } catch (err) { /* private window */ }
-  document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
-  showBackground(window, screenBg);
-  secondary_windows.filter(win => !win.closed).forEach(pictureMirror); // the mirrors set to Same as main
-  if (sharing) publishLive(); // phones following show its drawing too
+  // one of this device's changes to the style (#169): applyStyle shows it here, on the mirrors set to Same as
+  // main, and to phones following (its drawing). On a style that fills the screen, the words move to Calm's
+  // layout so the background shows (as a background did before styles), and back again with None.
+  const bg = bgChoice(value), calm = BUILT_IN_STYLES.calm.values, base = resolveStyle(pickedStyle(), {}).values;
+  if (bg && styleNow.values.size === 'fill') CALM_LAYOUT.forEach(key => putTweak(key, calm[key]));
+  else if (!bg && base.size === 'fill' && CALM_LAYOUT.every(key => stylePrefs.tweaks[key] === calm[key] || base[key] === calm[key])) CALM_LAYOUT.forEach(key => putTweak(key, base[key]));
+  setTweak('background', bg);
 }
 // The panel's Backgrounds section: which pictures are in use
 function renderPictures() {
   PICTURES.forEach(which => {
     const row = document.getElementById('picture-' + which);
     if (!row) return;
-    row.querySelector('.picture-state').textContent = pictureBlobs[which] ? 'In use' : '';
-    row.querySelector('.picture-remove').hidden = !pictureBlobs[which];
+    // the church's pictures (#169), None, and this device's own if it has one
+    const pick = styleNow.values[which + 'Picture'] || '', own = !!devicePictures[which];
+    const options = (own ? [['', "This device's own"]] : []).concat([['none', 'None']], libraryPictures.map(pic => [pic.id, pic.name]));
+    const value = pick === '' && !own ? 'none' : pick;
+    row.querySelector('.picture-choice').innerHTML = options.map(([id, name]) => '<option value="' + escapeText(id) + '"'
+      + (id === value ? ' selected' : '') + '>' + escapeText(name) + '</option>').join('');
+    row.querySelector('.picture-remove').hidden = !own;
   });
   // pictures load after the panel can be made: open its sections for the ones in use (never closes them)
   const section = document.getElementById('helpBackgrounds');
@@ -3398,10 +3553,7 @@ function renderPictures() {
   if (more && (pictureBlobs.still || pictureBlobs.front)) more.open = true;
 }
 function setMotion(level) {
-  motionLevel = Number(level);
-  try { localStorage.setItem('yCantaMotion', String(motionLevel)); } catch (err) { /* private window */ }
-  document.querySelectorAll('input[name="motion"]').forEach(box => { box.checked = Number(box.value) === motionLevel; });
-  secondary_windows.filter(win => !win.closed).forEach(win => { try { win.mirrorMotion = motionLevel; } catch (err) { /* closed */ } });
+  setTweak('motion', Number(level), false); // one of this device's changes to the style (#169): applyStyle shows it everywhere
 }
 
 // The motion: drift on its own time, plus a spring that carries the pictures left to right through the song.
@@ -3499,7 +3651,12 @@ function artFrame(dt, place, dance, t) {
 // The words' box: the dark layer sits on it and the drawing fades under it. Measured a few times a second
 // (the words change size with each part) and eased, so nothing jumps when a part changes.
 function veilFrame(dt, now) {
-  if (!art.measured || now - art.measured > 250) { art.measured = now; art.target = wordsBox(); artSize(); }
+  if (!art.measured || now - art.measured > 250) {
+    art.measured = now;
+    // with the words off (t) or a cover (B/W) there is no words box: the veil fades and the drawing closes its hole
+    art.target = document.body.classList.contains('words-off') || document.body.classList.contains('blanked') ? null : wordsBox();
+    artSize();
+  }
   const target = art.target;
   const veil = document.getElementById('bdVeil');
   const k = 1 - Math.exp(-dt / .35);
@@ -3571,8 +3728,8 @@ function mirrorSet(index, what, value) {
     if (what === 'view') win.setView(value);
     else if (what === 'bg') { win.mirrorBg = value; pictureMirror(win); }
     else {
-      const cls = { white: 'white', black: 'black', chords: 'nochords', marker: 'nomarker' }[what];
-      body.classList.toggle(cls, what === 'chords' || what === 'marker' ? !value : value);
+      const cls = { chords: 'nochords', marker: 'nomarker' }[what];
+      if (cls) body.classList.toggle(cls, !value);
       win.scaleText();
     }
     const help = win.document.getElementById('help'); // its own panel is made again next time, to match
@@ -3597,9 +3754,651 @@ function renderMirrors() {
     return '<div class="mirror-row"><div class="mirror-name">Mirror ' + (i + 1)
       + '<button type="button" class="btn" onclick="openMirrors()[' + i + '].close(); setTimeout(renderMirrors, 100)">Close it</button></div>'
       + '<div class="segmented">' + choice('part', 'One part') + choice('whole', 'Whole song') + '</div>'
-      + '<div class="switches">' + sw('white', 'White text', body.contains('white')) + sw('black', 'Black background', body.contains('black'))
-      + sw('chords', 'Chords', !body.contains('nochords')) + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
+      + '<div class="switches">' + sw('chords', 'Chords', !body.contains('nochords')) + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
       + '<div class="picture-row bg-row"><span>Background</span><span class="segmented">' + bgOption('same', 'Same as main') + bgOption('', 'None')
       + bgOption('picture', 'Picture') + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span></div></div>';
   }).join('');
+}
+
+// ---- Styles (#169, and the rest of #103): how the words look, from presstyle.js. A screen shows the built-in
+// style, then the church's style (its records "style-...", the church's pick in its "settings" record), then
+// this device's own changes. Mirrors show the main window's. A phone following shows the style of the person
+// sharing, with its own changes. A downloaded presentation keeps the style it had when it was saved.
+let styleNow = resolveStyle('plain', {}); // what this screen shows: { values, css }
+let blankNow = ''; // 't', 'B' or 'W' while blanked (here, so the search colors can ask early)
+let churchStyles = [];       // the church's own styles (presstyle.js upgradeStyle)
+let churchStyleId = 'plain'; // the church's style: a built-in's name or a style record's id
+let stylePrefs = { pick: '', tweaks: {} }; // this device: a style picked here ('' is the church's), and its changes
+let followStyle = null;      // a phone following: the style the person sharing uses
+let savedStyle = null;       // a downloaded presentation: the style it was saved with
+let cssDraft = null;         // a church admin's custom CSS while they write it (kept when the style is saved)
+let libraryPictures = [];    // the church's pictures: [{ id, name }]
+let libraryFonts = [];       // the church's fonts: [{ id, name }] ("font-..." records with the file attached)
+window.churchFontData = {};  // each font's file once read (an ArrayBuffer); a mirror reads its main window's
+const libraryBlobs = {};     // and each one's file, once loaded
+let legacyNoBgChoice = false; // a device from before styles with no background picked: its pictures show, as before
+function appHost() { // the app around the presentation, with the church's database
+  try { return window.parent !== window && window.parent.db && typeof window.parent.db.get === 'function' ? window.parent : null; }
+  catch (err) { return null; }
+}
+function isChurchAdmin() { try { const host = appHost(); return !!(host && host.church && host.church.admin); } catch (err) { return false; } }
+function stylePrefsKey() {
+  if (isFollower()) return 'yCantaStyleFollow';
+  let name = '';
+  try { name = appHost() ? appHost().db.name : ''; } catch (err) { /* no app */ }
+  return 'yCantaStyle' + (name ? ':' + name : '');
+}
+function loadStylePrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(stylePrefsKey()) || 'null');
+    if (saved) stylePrefs = { pick: typeof saved.pick === 'string' ? saved.pick : '', tweaks: cleanValues(upgradeValues(saved.tweaks, Number(saved.v) || 1)) };
+    // before styles, this device's background and motion were settings of their own: they become its changes
+    if (!saved && !isFollower()) {
+      const bg = localStorage.getItem('yCantaBackground'), art = localStorage.getItem('yCantaArt'), motionWas = localStorage.getItem('yCantaMotion');
+      if (bg !== null) stylePrefs.tweaks.background = bgChoice(bg);
+      else if (ART[art]) stylePrefs.tweaks.background = art;
+      else legacyNoBgChoice = true;
+      // a background centered the words then: they stay centered
+      if (stylePrefs.tweaks.background) CALM_LAYOUT.forEach(key => { stylePrefs.tweaks[key] = BUILT_IN_STYLES.calm.values[key]; });
+      if (motionWas !== null) stylePrefs.tweaks.motion = Number(motionWas) || 0;
+      stylePrefs.tweaks = cleanValues(stylePrefs.tweaks);
+    }
+  } catch (err) { /* a private window */ }
+  const meta = document.getElementById('savedStyle');
+  if (meta && !appHost()) { try { savedStyle = upgradeStyle({ ...JSON.parse(meta.getAttribute('content')), _id: 'saved' }); } catch (err) { /* not readable */ } }
+}
+function saveStylePrefs() {
+  try { localStorage.setItem(stylePrefsKey(), JSON.stringify({ v: STYLE_VERSION, ...stylePrefs })); } catch (err) { /* a private window */ }
+}
+// The style picked, before this device's changes: a church style or a built-in's name
+function pickedStyle() {
+  if (isFollower()) return followStyle || 'plain';
+  if (savedStyle) return savedStyle;
+  // a style this device picked that's since been deleted: the church's style, as the delete card says
+  const found = id => churchStyles.find(style => style.id === id) || (BUILT_IN_STYLES[id] ? id : null);
+  return (stylePrefs.pick && found(stylePrefs.pick)) || found(churchStyleId) || 'plain';
+}
+function styleName(style) { return typeof style === 'string' ? BUILT_IN_STYLES[style].name : style.name; }
+function styleId(style) { return typeof style === 'string' ? style : style.id; }
+function deviceChanged() { return !!stylePrefs.pick || Object.keys(stylePrefs.tweaks).length > 0; }
+// Work out this screen's style and show it here, on the mirrors and to the phones following
+function applyStyle() {
+  if (isMirror()) return; // a mirror shows the main window's (updateMirror)
+  const style = resolveStyle(pickedStyle(), stylePrefs.tweaks);
+  if (cssDraft !== null) style.css = cssDraft;
+  const pictures = PICTURES.map(which => style.values[which + 'Picture']).join('|');
+  const picturesBefore = PICTURES.map(which => styleNow.values[which + 'Picture']).join('|');
+  showStyle(style);
+  if (!isFollower()) {
+    const bg = bgChoice(style.values.background);
+    if (bg !== screenBg) {
+      screenBg = bg;
+      document.querySelectorAll('input[name="screenBg"]').forEach(box => { box.checked = box.value === screenBg; });
+      showBackground(window, screenBg);
+      openMirrors().forEach(pictureMirror); // the mirrors set to Same as main
+    }
+    if (pictures !== picturesBefore) choosePictures();
+  }
+  const level = Number(style.values.motion) || 0;
+  if (level !== motionLevel) {
+    motionLevel = level;
+    document.querySelectorAll('input[name="motion"]').forEach(box => { box.checked = Number(box.value) === motionLevel; });
+    openMirrors().forEach(win => { try { win.mirrorMotion = motionLevel; } catch (err) { /* closed */ } });
+  }
+  openMirrors().forEach(win => { try { win.showStyle(styleNow); win.styleShown = styleNow; } catch (err) { /* closed */ } });
+  if (sharing) publishLive();
+}
+// A style on this page: its variables, its classes, its custom CSS (a mirror gets this from the main window)
+function showStyle(style) {
+  styleNow = style;
+  const root = document.documentElement.style;
+  for (const [name, value] of Object.entries(styleVariables(style.values))) {
+    if (value) root.setProperty(name, value); else root.removeProperty(name);
+  }
+  const css = cleanCss(style.css);
+  let tag = document.getElementById('styleCss');
+  if (css && !tag) {
+    tag = document.createElement('style');
+    tag.id = 'styleCss';
+    document.head.append(tag); // after the page's own rules, so it wins
+  }
+  if (tag) tag.textContent = css;
+  styleClasses();
+  updateBlank();
+  if (inPresentation()) scaleText();
+  ensureFont(style.values.wordFont);
+}
+// The classes that come from the style: the words' size and where they sit, the labels, the title and the song
+// info where, and a dark screen. The words' "Usual" color is worked out here from the screen (black or white,
+// whichever reads), so changing the screen changes it, and a built-in drawing counts as a dark background.
+// True when the words need sizing again.
+function styleClasses() {
+  const body = document.body, v = styleNow.values, before = body.className;
+  body.classList.toggle('calm-words', v.size === 'set');
+  body.classList.toggle('words-center', v.across === 'center');
+  body.classList.toggle('words-middle', v.upDown === 'middle');
+  body.classList.toggle('labels-corner', v.labelPlace === 'corner');
+  body.classList.toggle('labels-none', v.labelPlace === 'none');
+  body.classList.toggle('title-corner', v.titlePlace === 'corner');
+  body.classList.toggle('title-none', v.titlePlace === 'none');
+  body.classList.toggle('info-corner', v.infoPlace === 'corner');
+  // the screen's color (white unless the style picks one), and the words it needs. A dark built-in drawing or a
+  // measured picture decides the words; a picture that can't be read falls back to the screen color. When the
+  // words are Usual and would be black, the page's own color is already black: leave the variable alone, so
+  // custom CSS can set one.
+  const picture = !!(window.picturesHere && (window.picturesHere.back || window.picturesHere.still));
+  const background = artShown ? true : picture && typeof window.pictureDarkNow === 'boolean' ? window.pictureDarkNow : null;
+  const look = styleColors(v, background);
+  if (!v.wordColor) {
+    if (look.words === '#000000') document.documentElement.style.removeProperty('--font-color');
+    else document.documentElement.style.setProperty('--font-color', look.words);
+  }
+  body.classList.toggle('dark', look.dark); // buttons, hint
+  body.classList.toggle('light-words', look.lightWords); // the veil and the chords
+  updateSearchTheme(); // search follows the screen now, and a cover after updateBlank()
+  return body.className !== before;
+}
+// This device's change to one setting: kept only while it differs from the style picked
+function putTweak(key, value) {
+  const clean = cleanValue(key, value);
+  const base = resolveStyle(pickedStyle(), {}).values[key];
+  if (clean === undefined || clean === base) delete stylePrefs.tweaks[key];
+  else stylePrefs.tweaks[key] = clean;
+}
+function setTweak(key, value, redraw = true) {
+  putTweak(key, value);
+  saveStylePrefs();
+  applyStyle();
+  updateContrastWarn(); // while a color is being dragged, before the controls are made again
+  if (redraw) renderStyleControls(); // some settings show only with others
+  renderStyleStatus();
+}
+function pickStyle(id) {
+  stylePrefs.pick = id === churchStyleId ? '' : id;
+  saveStylePrefs();
+  applyStyle();
+  renderStyleBox();
+}
+function backToChurchStyle() {
+  stylePrefs = { pick: '', tweaks: {} };
+  cssDraft = null;
+  saveStylePrefs();
+  applyStyle();
+  renderStyleBox();
+  renderPictures();
+}
+
+// The church's styles and pictures, from its database (and again after a church admin saves one)
+async function loadChurchStyles() {
+  const host = appHost();
+  if (!host) return;
+  try {
+    const settings = await host.db.get('settings').catch(() => ({}));
+    const rows = (await host.db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows;
+    churchStyles = rows.map(row => row.doc).filter(doc => doc && doc.type === 'style').map(upgradeStyle)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const pick = settings.presentationStyle;
+    churchStyleId = BUILT_IN_STYLES[pick] || churchStyles.some(style => style.id === pick) ? pick : 'plain';
+    const pics = (await host.db.allDocs({ startkey: 'bg-', endkey: 'bg-￿', include_docs: true })).rows;
+    libraryPictures = pics.map(row => row.doc).filter(doc => doc && doc.type === 'background')
+      .map(doc => ({ id: doc._id, name: String(doc.name || 'Picture') })).sort((a, b) => a.name.localeCompare(b.name));
+    const fonts = (await host.db.allDocs({ startkey: 'font-', endkey: 'font-￿', include_docs: true })).rows;
+    libraryFonts = fonts.map(row => row.doc).filter(doc => doc && doc.type === 'font')
+      .map(doc => ({ id: doc._id, name: String(doc.name || 'Font') })).sort((a, b) => a.name.localeCompare(b.name));
+    // this device's pick was deleted (here or in Admin): forget it, so it no longer counts as a change here
+    if (stylePrefs.pick && !BUILT_IN_STYLES[stylePrefs.pick] && !churchStyles.some(style => style.id === stylePrefs.pick)) {
+      stylePrefs.pick = '';
+      saveStylePrefs();
+    }
+  } catch (err) { console.error('Styles:', err); }
+  applyStyle();
+  renderStyleBox();
+  renderPictures();
+}
+// What phones following are sent: the style picked here, before this device's own changes, and none of the
+// church's pictures (a phone following has the built-in drawings only)
+function sharedStyle() {
+  const style = pickedStyle();
+  if (typeof style === 'string') return { v: STYLE_VERSION, basedOn: style, values: {}, css: '' };
+  const values = { ...style.values };
+  ['background', 'backPicture', 'stillPicture', 'frontPicture'].forEach(key => delete values[key]);
+  return { v: STYLE_VERSION, name: style.name, basedOn: style.basedOn, values, css: style.css };
+}
+// A phone following: the style the person sharing uses
+function followSharedStyle(shared) {
+  const next = shared && typeof shared === 'object' ? upgradeStyle({ ...shared, _id: 'shared' }) : null;
+  if (JSON.stringify(next) === JSON.stringify(followStyle)) return;
+  followStyle = next;
+  applyStyle();
+  renderStyleBox();
+}
+
+// ---- Blank screens (#169, one state since Evan's review): t takes the words off (the screen's color, or its
+// background, stays); capital B and W cover everything in the style's black and white. One at a time: another
+// key changes to it, and the same key again comes back. The mirrors blank with the main window (the room's screen
+// is often a mirror). Search still shows.
+function blankScreen(which) {
+  setBlank(blankNow === which ? '' : which);
+  openMirrors().forEach(win => { try { win.setBlank(blankNow); } catch (err) { /* closed */ } });
+}
+function setBlank(which) {
+  blankNow = which;
+  updateBlank();
+}
+function updateBlank() {
+  const v = styleNow.values, body = document.body, cover = blankNow === 'B' || blankNow === 'W';
+  body.classList.toggle('words-off', blankNow === 't');
+  body.classList.toggle('blanked', cover);
+  if (cover) document.documentElement.style.setProperty('--blank-color', v['blank' + blankNow] || (blankNow === 'B' ? '#000000' : '#ffffff'));
+  updateSearchTheme();
+}
+// The search bar's colors (#169): over a cover it takes the cover's color, otherwise it follows the screen and
+// a dark background (body.dark, from the style, a drawing, or a measured picture). The old t/f dark screen did
+// this by changing the screen color; this keeps search readable without a setting. A picture that can't be
+// measured falls back to the screen color.
+function updateSearchTheme() {
+  const body = document.body, v = styleNow.values, cover = blankNow === 'B' || blankNow === 'W';
+  let bg, dark;
+  if (cover) {
+    bg = v['blank' + blankNow] || (blankNow === 'B' ? '#000000' : '#ffffff');
+    dark = readableOn(bg) === '#ffffff';
+  } else {
+    dark = body.classList.contains('dark');
+    const screen = v.screenColor || '#ffffff';
+    const picture = !!(window.picturesHere && (window.picturesHere.back || window.picturesHere.still));
+    const hasBackground = !!artShown || picture;
+    // a cover of its own, or a neutral bar over a picture/drawing; otherwise the screen's color
+    bg = dark ? (hasBackground ? '#111111' : (readableOn(screen) === '#ffffff' ? screen : '#111111'))
+      : (hasBackground ? '#ffffff' : screen);
+  }
+  const fg = dark ? '#eeeeee' : '#111111', dim = dark ? '#bbbbbb' : '#555555', hit = dark ? '#ff9a9a' : 'crimson';
+  // the Menu and the other panels go light or dark with it, so they match what's on the screen, not the app
+  document.documentElement.classList.toggle('ui-dark', dark);
+  body.style.setProperty('--search-bg', bg);
+  body.style.setProperty('--search-fg', fg);
+  body.style.setProperty('--search-dim', dim);
+  body.style.setProperty('--search-hit', hit);
+}
+
+// ---- The church's fonts (#169, Evan's review): a church admin adds a font file (Menu, Style, Change the look,
+// Font), and it goes in the church's database ("font-..." records), for every device. Mirrors get it from the
+// main window, phones following from the share, and a downloaded presentation keeps it inside.
+const FONT_MAX = 1024 * 1024; // a font file's size, at most (woff2 fonts are often 20 to 100 KB)
+const SHARE_FONT_MAX = 450 * 1024; // bigger than this, phones following use a font they have (the live server takes 1 MB)
+const fontsShown = {}; // id: true once on this page
+async function fontFile(id) {
+  if (churchFontData[id]) return churchFontData[id];
+  try { if (isMirror() && window.opener && window.opener.churchFontData[id]) return (churchFontData[id] = window.opener.churchFontData[id].slice(0)); } catch (err) { /* the main window is gone */ }
+  const host = appHost();
+  if (!host) return null;
+  try { return (churchFontData[id] = await (await host.db.getAttachment(id, 'file')).arrayBuffer()); } catch (err) { return null; }
+}
+async function ensureFont(id) {
+  if (!/^font-[\w-]+$/.test(id || '') || fontsShown[id] || document.querySelector('style[data-font="' + id + '"]')) return;
+  fontsShown[id] = true;
+  const data = await fontFile(id);
+  if (!data) { delete fontsShown[id]; return; } // not here yet (the share brings it), or gone: the next font in the list shows
+  try {
+    const face = new FontFace(id, data);
+    await face.load();
+    document.fonts.add(face);
+  } catch (err) { console.error('Font:', err); return; }
+  if (inPresentation()) scaleText(); // the words fit again in the new font
+  if (sharing) publishLive(); // phones following get it now it's read
+}
+function base64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(text);
+}
+const fontText = {}; // each font as text, for the share and a download
+function fontAsText(id) {
+  if (!churchFontData[id]) return '';
+  return fontText[id] || (fontText[id] = base64(churchFontData[id]));
+}
+// What phones following are sent: the font of the style picked here, if it's one of the church's and not too big
+function sharedFonts() {
+  const style = pickedStyle(), id = typeof style === 'string' ? '' : style.values.wordFont || '';
+  if (!/^font-/.test(id) || !churchFontData[id] || churchFontData[id].byteLength > SHARE_FONT_MAX) return {};
+  return { [id]: fontAsText(id) };
+}
+// Church admins: a font file into the church's fonts, then used here
+async function pickFont(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  const host = appHost();
+  if (!file || !host || !isChurchAdmin()) return;
+  styleProblem('');
+  if (file.size > FONT_MAX) return styleProblem('That font file is over 1 MB. A .woff2 file of the same font is much smaller.');
+  const kind = (file.name.match(/\.(woff2|woff|ttf|otf)$/i) || [])[1];
+  if (!kind) return styleProblem('A font file ends in .woff2, .woff, .ttf or .otf.');
+  const data = await file.arrayBuffer();
+  try { await new FontFace('yCantaFontCheck', data).load(); } catch (err) { return styleProblem("That file isn't a font this browser can read."); }
+  const id = 'font-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Font';
+  const type = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' }[kind.toLowerCase()];
+  try {
+    await host.db.put({ _id: id, type: 'font', name, addedBy: host.user ? host.user._id : '', addedAt: new Date().toISOString(),
+      _attachments: { file: { content_type: type, data: new Blob([data], { type }) } } });
+  } catch (err) {
+    return styleProblem("Couldn't add the font: " + (err.reason || err.message || err));
+  }
+  churchFontData[id] = data;
+  libraryFonts.push({ id, name });
+  libraryFonts.sort((a, b) => a.name.localeCompare(b.name));
+  setTweak('wordFont', id);
+  if (data.byteLength > SHARE_FONT_MAX) styleProblem('Added. It is big, so phones following along show a font they have instead; a .woff2 file of it would reach them too.');
+}
+
+// ---- The church's pictures (#169): shared by every device, kept in the church's database ("bg-..." records,
+// which only church admins can save). A device from before keeps its own pictures for itself.
+const devicePictures = {}; // this device's own, from before (or added by someone who isn't a church admin)
+async function libraryBlob(id) {
+  if (libraryBlobs[id]) return libraryBlobs[id];
+  const host = appHost();
+  if (!host) return null;
+  try { return (libraryBlobs[id] = await host.db.getAttachment(id, 'file')); } catch (err) { return null; }
+}
+// The pictures this screen shows: each one the style's pick ('' this device's own, if it has one; 'none')
+async function choosePictures() {
+  const mine = ++picturesPick;
+  for (const which of PICTURES) {
+    const pick = styleNow.values[which + 'Picture'] || '';
+    const blob = pick === 'none' ? null : pick ? await libraryBlob(pick) : devicePictures[which];
+    if (mine !== picturesPick) return; // a newer style or picture won while this one loaded
+    if (blob) {
+      const dark = await pictureDarkness(blob); // so Usual words, the veil and search know what is behind
+      if (mine !== picturesPick) return; // a newer style or picture won while this one was measured
+      pictureBlobs[which] = blob;
+      pictureDark[which] = dark;
+    } else {
+      delete pictureBlobs[which];
+      delete pictureDark[which];
+    }
+  }
+  if (mine === picturesPick) applyPictures();
+}
+// An SVG made safe to keep: no scripts or links out (as a background picture it can't run them anyway)
+function cleanSvg(text) {
+  return String(text)
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href\s*=\s*["'])\s*(?!#|data:)[^"']*/gi, '$1#');
+}
+async function addLibraryPicture(which, file) {
+  const host = appHost();
+  const blob = file.type === 'image/svg+xml' ? new Blob([cleanSvg(await file.text())], { type: 'image/svg+xml' }) : await shrinkPicture(file, which);
+  const id = 'bg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Picture';
+  await host.db.put({ _id: id, type: 'background', name, addedBy: host.user ? host.user._id : '', addedAt: new Date().toISOString(),
+    _attachments: { file: { content_type: blob.type || 'image/jpeg', data: blob } } });
+  libraryBlobs[id] = blob;
+  libraryPictures.push({ id, name });
+  libraryPictures.sort((a, b) => a.name.localeCompare(b.name));
+  return id;
+}
+
+// ---- The Menu's Style section: pick a style, change it on this device, and (church admins) save it for the
+// church, with its custom CSS. Made from presstyle.js's list, so a new setting shows here with no more work.
+// The Background group has its own rows (bg, from toggleHelp), between the style picked and Change the look.
+function styleSectionHtml(bg = '') {
+  return '<section id="styleSection" class="help-tab" data-tab="style"><div id="styleBox"></div>' + bg + '<div id="styleMore"></div></section>';
+}
+function renderStyleBox() {
+  const box = document.getElementById('styleBox');
+  if (!box) return;
+  const follower = isFollower(), picked = pickedStyle(), admin = !follower && isChurchAdmin() && !!appHost();
+  let html = '';
+  if (follower) {
+    html += '<p class="help-note">This phone shows the style of the person sharing' + (followStyle ? ' (' + escapeText(followStyle.name) + ')' : '') + '. Change it here for this phone only.</p>';
+  } else if (savedStyle) {
+    html += '<p class="help-note">This downloaded presentation keeps the style it was saved with. Change it here for this device only.</p>';
+  } else {
+    const option = (id, name) => '<option value="' + escapeText(id) + '"' + (id === styleId(picked) ? ' selected' : '') + '>' + escapeText(name)
+      + (id === churchStyleId ? ' (the church\'s)' : '') + '</option>';
+    html += '<div class="picture-row"><span>Style</span><span><select id="stylePick" onchange="pickStyle(this.value)">'
+      + Object.keys(BUILT_IN_STYLES).map(id => option(id, BUILT_IN_STYLES[id].name)).join('')
+      + churchStyles.map(style => option(style.id, style.name)).join('') + '</select></span>'
+      + '<span class="help-note">' + escapeText(typeof picked === 'string' ? BUILT_IN_STYLES[picked].about : 'One of the church\'s own styles, based on ' + BUILT_IN_STYLES[picked.basedOn].name + '.') + '</span></div>';
+  }
+  html += '<div id="styleStatus"></div>';
+  box.innerHTML = html;
+  html = '';
+  html += '<details id="styleLook"' + (styleLookOpen ? ' open' : '') + ' ontoggle="styleLookOpen = this.open"><summary>Change the look</summary><div id="styleControls"></div></details>';
+  if (admin) {
+    // a built-in (Plain, Calm) can't change: its changes are kept as a new style
+    html += '<div class="style-admin">' + (typeof picked === 'string' ? ''
+        : '<button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>')
+      + '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
+      + (styleId(picked) !== churchStyleId ? '<button type="button" class="btn" onclick="useForChurch()">Use for the whole church</button>' : '')
+      + (typeof picked === 'string' ? '' : '<button type="button" class="btn danger" onclick="deleteChurchStyle()">Delete</button>') + '</div>'
+      + '<p class="help-note">Church admins: ' + (typeof picked === 'string'
+        ? BUILT_IN_STYLES[picked].name + ' is built in, so Save as a new style keeps these changes as one of the church\'s own.'
+        : 'Save for the church keeps these changes in this style for everyone.') + ' Other people\'s changes stay on their own device.</p>'
+      + '<details id="styleCssBox"' + (cssDraft !== null ? ' open' : '') + '><summary>Custom CSS</summary>'
+      + '<p class="help-note">For anything the settings above don\'t cover. It shows as you type, and is kept when you save the style. '
+      + '<b>It can hide the Menu button: press h to open the Menu. If it hides the Menu too, remove it from the style in Admin, Presentation styles.</b></p>'
+      + '<textarea id="styleCssText" spellcheck="false" rows="8" oninput="setCssDraft(this.value)">' + escapeText(cssDraft !== null ? cssDraft : (typeof picked === 'string' ? '' : picked.css)) + '</textarea>'
+      + '<details class="more"><summary>Parts you can style</summary>' + stylePartsHtml(escapeText) + '</details></details>';
+  }
+  html += '<p id="styleProblem" class="help-note problem" hidden></p>';
+  const more = document.getElementById('styleMore');
+  if (more) more.innerHTML = html; else box.insertAdjacentHTML('beforeend', html);
+  renderStyleStatus();
+  renderStyleControls();
+}
+let styleLookOpen = false;
+const styleGroupsOpen = new Set(); // Change the look's groups open now (Words, Chords...), kept as it redraws
+function renderStyleStatus() {
+  const box = document.getElementById('styleStatus');
+  if (!box) return;
+  // church admins: the save sits here too, near the top, so it shows just when there's something to save
+  const picked = pickedStyle(), admin = !isFollower() && !savedStyle && isChurchAdmin() && !!appHost();
+  const save = !admin ? '' : typeof picked === 'string'
+    ? '<button type="button" class="btn" onclick="saveStyleForChurch(true)">Save as a new style</button>'
+    : '<button type="button" class="btn" onclick="saveStyleForChurch(false)">Save for the church</button>';
+  box.innerHTML = deviceChanged() || cssDraft !== null
+    ? '<p class="help-note style-changed">' + (cssDraft !== null ? 'Custom CSS not saved yet. ' : '') + (deviceChanged() ? 'Changed on this device. ' : '')
+      + save + '<button type="button" class="btn" onclick="backToChurchStyle()">Back to ' + (isFollower() ? 'theirs' : 'the church style') + '</button></p>'
+    : '';
+}
+function renderStyleControls() {
+  const box = document.getElementById('styleControls');
+  if (!box) return;
+  const v = styleNow.values, base = resolveStyle(pickedStyle(), {}).values;
+  const isChanged = s => s.key in stylePrefs.tweaks && v[s.key] !== base[s.key];
+  let html = '', group = '';
+  for (const s of STYLE_SETTINGS) {
+    if (s.group === 'Background') continue; // its own rows, above
+    if (s.when && !s.when(v)) continue;
+    // each group folds on its own, so the list stays short; "changed" on a group this device changed
+    if (s.group !== group) {
+      const changedHere = STYLE_SETTINGS.some(other => other.group === s.group && isChanged(other));
+      html += (group ? '</details>' : '') + '<details class="style-group" data-group="' + escapeText(s.group) + '"' + (styleGroupsOpen.has(s.group) ? ' open' : '')
+        + ' ontoggle="styleGroupsOpen[this.open ? \'add\' : \'delete\'](this.dataset.group)"><summary>' + escapeText(s.group)
+        + (changedHere ? ' <span class="style-group-changed">changed</span>' : '') + '</summary>';
+      group = s.group;
+    }
+    const id = 'style-' + s.key, value = v[s.key], changed = isChanged(s);
+    let control = '';
+    if (s.kind === 'choice') {
+      // the fonts: every screen's, then the church's own (a church admin adds one here)
+      const choices = s.choices === 'fonts' ? FONTS.concat(libraryFonts.map(font => [font.id, font.name + " (the church's)"]), /^font-/.test(value) && !libraryFonts.some(font => font.id === value) ? [[value, "The church's font"]] : []) : s.choices;
+      control = '<select id="' + id + '" onchange="setTweak(\'' + s.key + '\', ' + (typeof s.default === 'number' ? 'Number(this.value)' : 'this.value') + ')">'
+        + choices.map(([val, label]) => '<option value="' + escapeText(String(val)) + '"' + (val === value ? ' selected' : '') + '>' + escapeText(label) + '</option>').join('') + '</select>';
+      if (s.choices === 'fonts' && isChurchAdmin() && appHost()) {
+        control += '<label class="btn picture-add">Add a font<input type="file" accept=".woff2,.woff,.ttf,.otf,font/*" hidden onchange="pickFont(this)"></label>';
+      }
+    } else if (s.kind === 'number') {
+      control = '<input type="range" id="' + id + '" min="' + s.min + '" max="' + s.max + '" step="' + s.step + '" value="' + value + '"'
+        + ' oninput="this.nextElementSibling.textContent = this.value + \' ' + escapeText(s.unit) + '\'; setTweak(\'' + s.key + '\', Number(this.value), false)">'
+        + '<span class="style-value">' + value + ' ' + escapeText(s.unit) + '</span>';
+    } else if (s.kind === 'toggle') {
+      control = switchHtml(id, '', !!value, 'setTweak(\'' + s.key + '\', this.checked)');
+    } else if (s.kind === 'color') {
+      const auto = s.autoLabel ? '<label class="style-auto"><input type="checkbox"' + (value === '' ? ' checked' : '')
+        + ' onchange="setTweak(\'' + s.key + '\', this.checked ? \'\' : this.parentElement.previousElementSibling.value)"> ' + escapeText(s.autoLabel) + '</label>' : '';
+      control = '<input type="color" id="' + id + '" value="' + escapeText(value || autoColor(s.key)) + '"' + (value === '' && s.autoLabel ? ' disabled' : '')
+        + ' oninput="setTweak(\'' + s.key + '\', this.value, false)">' + auto;
+    }
+    html += '<div class="picture-row style-row' + (changed ? ' style-row-changed' : '') + '"><label for="' + id + '">' + escapeText(s.label) + '</label>'
+      + '<span class="picture-pick">' + control + '</span>' + (s.help ? '<span class="help-note">' + escapeText(s.help) + '</span>' : '') + '</div>';
+    if (s.key === 'screenColor') html += '<p id="contrastWarn" class="help-note problem" hidden></p>';
+  }
+  box.innerHTML = html + (group ? '</details>' : '');
+  updateContrastWarn();
+}
+// A warning when someone picks the words' color and it doesn't read on the screen (4.5:1 is the usual "easy to
+// read" mark). A background picture covers the screen color, so it doesn't count.
+function updateContrastWarn() {
+  const p = document.getElementById('contrastWarn');
+  if (!p) return;
+  const v = styleNow.values, screen = v.screenColor || '#ffffff', both = v.wordColor && !v.background;
+  const ratio = both ? contrastRatio(v.wordColor, screen) : 0;
+  p.hidden = !both || ratio >= 4.5;
+  p.textContent = p.hidden ? '' : 'These colors are hard to read together (contrast ' + ratio.toFixed(1) + ':1).';
+}
+// The color an automatic color setting shows as now, for its color box
+function autoColor(key) {
+  // the part on screen: a verse's label is its number, any other part's is drawn before it
+  const verse = document.querySelector('#cur_slide span[data-verse]');
+  const probe = { wordColor: '#cur_slide line', screenColor: 'body', labelColor: verse ? '#cur_slide span[data-verse]' : '#cur_slide chunk',
+    chordColor: '#cur_slide c' }[key];
+  const el = probe && document.querySelector(probe);
+  if (!el) return '#808080';
+  const look = getComputedStyle(el, key === 'labelColor' && !verse ? '::before' : null);
+  const color = key === 'screenColor' ? look.backgroundColor : look.color;
+  const rgb = color.match(/[\d.]+/g);
+  if (!rgb || rgb.length < 3) return '#808080';
+  const scale = /^color\(srgb/.test(color) ? 255 : 1; // a mixed gray comes back as color(srgb 0.5 0.5 0.5)
+  return '#' + rgb.slice(0, 3).map(n => Math.min(255, Math.round(Number(n) * scale)).toString(16).padStart(2, '0')).join('');
+}
+function setCssDraft(text) {
+  cssDraft = text;
+  applyStyle();
+  renderStyleStatus();
+}
+function styleProblem(text) {
+  const p = document.getElementById('styleProblem');
+  if (!p) return;
+  p.textContent = text;
+  p.hidden = !text;
+}
+// A question in the presentation's own card, worded and laid out like the app's (lib.js TaskDialog), which
+// can't show here: the presentation covers the app. Resolves with the name typed (when it asks for one), true,
+// or null when cancelled (Cancel, Esc, or a click outside the card).
+function presAsk({ title, text = '', field = null, submit, danger = false }) {
+  document.getElementById('askBox')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div id="askBox" role="dialog" aria-modal="true" aria-labelledby="askTitle"><div><form>'
+    + '<h4 id="askTitle"></h4><p class="ask-text"></p>'
+    + (field ? '<label><span></span><input name="answer" maxlength="60" autocomplete="off" spellcheck="false" required></label>' : '')
+    + '<div class="ask-buttons"><button type="button" class="btn" data-cancel>Cancel</button>'
+    + '<button type="submit" class="btn ' + (danger ? 'danger' : 'primary') + '"></button></div></form></div></div>');
+  const box = document.getElementById('askBox'), form = box.querySelector('form'), input = form.elements.answer;
+  box.querySelector('h4').textContent = title;
+  box.querySelector('.ask-text').textContent = text;
+  box.querySelector('[type="submit"]').textContent = submit;
+  if (field) {
+    form.querySelector('label span').textContent = field.label;
+    input.value = field.value || '';
+  }
+  return new Promise(resolve => {
+    const done = value => { box.remove(); resolve(value); };
+    form.addEventListener('submit', e => { e.preventDefault(); const name = input ? input.value.trim() : true; if (name) done(name); });
+    box.querySelector('[data-cancel]').addEventListener('click', () => done(null));
+    box.addEventListener('click', e => { if (e.target === box) done(null); });
+    // Esc closes only this card, not the Menu behind it
+    box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); done(null); } });
+    if (input) { input.focus(); input.select(); } else box.querySelector('[type="submit"]').focus();
+  });
+}
+// Church admins: this screen's look, kept in a church style for everyone (the one picked, or a new one)
+async function saveStyleForChurch(asNew) {
+  const host = appHost();
+  if (!host || !isChurchAdmin()) return;
+  const picked = pickedStyle(), church = typeof picked === 'string' ? null : picked;
+  let name = church ? church.name : '', id = church ? church.id : '';
+  const everyone = style => style.id === churchStyleId ? ', and every presentation starts in it' : '';
+  if (asNew || !church) {
+    name = await presAsk({ title: 'Save as a new style', text: "Name this look. It's kept with the church's styles, for every screen.",
+      field: { label: 'Name', value: church ? church.name + ' 2' : 'Our style' }, submit: 'Save' });
+    if (!name) return;
+    name = name.slice(0, 60);
+    // the church already has a style by that name: replace it, or stop (two styles with one name can't be told apart)
+    const same = churchStyles.find(style => style.name.trim().toLowerCase() === name.toLowerCase());
+    if (same && !await presAsk({ title: 'Replace "' + same.name + '"?', submit: 'Replace', danger: true,
+      text: 'The church already has a style by that name. This look replaces it for everyone who uses it' + everyone(same) + '.' })) return;
+    id = same ? same.id : '';
+    if (same) name = same.name;
+  } else if (!await presAsk({ title: 'Save over "' + church.name + '"?', submit: 'Save',
+    text: 'This look replaces ' + church.name + ' for everyone who uses it' + everyone(church) + ". Other people's own changes stay on their devices." })) return;
+  const basedOn = church ? church.basedOn : picked;
+  const values = { ...(church ? church.values : {}), ...stylePrefs.tweaks };
+  const builtIn = resolveStyle(basedOn, {}).values; // keep only what differs from the built-in it's based on
+  for (const key of Object.keys(values)) if (values[key] === builtIn[key]) delete values[key];
+  const css = cssDraft !== null ? cssDraft : (church ? church.css : '');
+  if (!id) id = 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  try {
+    await host.db.upsert(id, doc => ({ ...doc, type: 'style', v: STYLE_VERSION, name, basedOn, values, css,
+      updatedBy: host.user ? host.user._id : '', updatedAt: new Date().toISOString() }));
+  } catch (err) {
+    return styleProblem("Couldn't save the style: " + (err.reason || err.message || err));
+  }
+  stylePrefs = { pick: id === churchStyleId ? '' : id, tweaks: {} };
+  cssDraft = null;
+  saveStylePrefs();
+  await loadChurchStyles();
+}
+// Church admins: delete the church style picked, here as in Admin, Presentation styles (db.js deleteStyle)
+async function deleteChurchStyle() {
+  const host = appHost(), style = pickedStyle();
+  if (!host || !isChurchAdmin() || typeof style === 'string') return;
+  const isChurch = style.id === churchStyleId;
+  if (!await presAsk({ title: 'Delete "' + style.name + '"?', submit: 'Delete', danger: true,
+    text: "It's gone for everyone. Presentations that use it go back to " + (isChurch ? 'Plain' : "the church's style") + '.' })) return;
+  try {
+    await host.db.remove(await host.db.get(style.id));
+    if (isChurch) await host.db.upsert('settings', s => s.presentationStyle === style.id ? { ...s, presentationStyle: 'plain' } : false);
+  } catch (err) {
+    return styleProblem("Couldn't delete the style: " + (err.reason || err.message || err));
+  }
+  stylePrefs.pick = '';
+  saveStylePrefs();
+  await loadChurchStyles();
+}
+async function useForChurch() {
+  const host = appHost();
+  if (!host || !isChurchAdmin()) return;
+  const id = styleId(pickedStyle());
+  try {
+    await host.db.upsert('settings', doc => ({ ...doc, presentationStyle: id }));
+  } catch (err) {
+    return styleProblem("Couldn't change the church's style: " + (err.reason || err.message || err));
+  }
+  churchStyleId = id;
+  stylePrefs.pick = '';
+  saveStylePrefs();
+  renderStyleBox();
+}
+// Download: the presentation keeps the look it has now
+function withSavedStyle(source) {
+  const page = new DOMParser().parseFromString(source, 'text/html');
+  // a presentation that was itself downloaded has the style it was saved with: this one takes its place
+  page.querySelectorAll('meta#savedStyle').forEach(old => old.remove());
+  const meta = page.createElement('meta');
+  meta.id = 'savedStyle';
+  meta.setAttribute('content', JSON.stringify({ v: STYLE_VERSION, name: styleName(pickedStyle()), basedOn: 'plain', values: styleNow.values, css: styleNow.css }));
+  page.head.append(meta);
+  const font = styleNow.values.wordFont || '';
+  if (/^font-/.test(font) && churchFontData[font]) { // the church's font, inside the file, so it shows offline
+    // (only once: a downloaded file already has its font, and keeps it when the font can't be read again here)
+    page.querySelectorAll('style[data-font]').forEach(old => { if (old.dataset.font === font) old.remove(); });
+    const tag = page.createElement('style');
+    tag.dataset.font = font;
+    tag.textContent = '@font-face { font-family: "' + font + '"; src: url(data:font/woff2;base64,' + fontAsText(font) + '); }';
+    page.head.append(tag);
+  }
+  return '<!DOCTYPE html>\n' + page.documentElement.outerHTML;
 }

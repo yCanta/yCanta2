@@ -61,14 +61,21 @@ Amazing grace, how sweet the sound</pre>
   { id: 'present', title: 'Presenting', items: [
     ['Starting', `<p>Open a songbook and choose Present (in its menu button). The words fill the screen. Press Space for the
       part people sing next, and h or the Menu button for Help & Settings. Esc twice, or ${icon('close')} Leave, goes back.</p>`],
-    ['A second screen', `<p>In Help & Settings, "Open a mirror" opens a second window. Drag it to the projector and press F11
+    ['A second screen', `<p>On the Sharing tab in Help & Settings, "Open a mirror" opens a second window. Drag it to the projector and press F11
       for full screen. Set its look there, so the room never sees a panel.</p>`],
     ['Phones and tablets', `<p>"Share with other devices" shows a code and a QR code, and "Copy link" puts the link on the
       clipboard to paste in a group chat. Phones and tablets that open it follow along, and leaders signed in on their
       own device can be handed the screens.</p>`],
-    ['Views', `<p><b>w</b> shows the whole song, <b>g</b> a grid of every song's parts (click a part to show it), and
-      <b>t</b> a black background. The thin bar at the bottom is the song, one piece per part; the bright piece is on
-      screen.</p>`],
+    ['Views', `<p><b>w</b> shows the whole song, and <b>g</b> a grid of every song's parts (click a part to show it). The
+      thin bar at the bottom is the song, one piece per part; the bright piece is on screen.</p>`],
+    ['Styles', `<p>On the Style tab in Help & Settings (it moves out of the way, so the screen shows each change), pick how the words look: Plain fills the screen, Calm keeps the words a
+      set size in the middle. The background is part of the style. "Change the look" sets the screen's color and the
+      words' (Usual: black or white, whichever reads), the words' size and place, the font, chords, labels and the song
+      info. Changes stay on your device, with a button to go back to the church's style. Church admins can save a look
+      for the whole church, add pictures and fonts every device can use, and pick the church's style in Settings,
+      Admin, Presentation styles.</p>
+      <p><b>t</b> (or <b>f</b>) takes the words off the screen and the mirrors; the background stays. <b>B</b> and <b>W</b> (capital)
+      cover everything in black or white. Press the same key again to come back.</p>`],
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
@@ -95,19 +102,24 @@ Amazing grace, how sweet the sound</pre>
     ['Presenting', `<p><kbd>Space</kbd> the part people sing next; when the song is finished, start it again · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
       <kbd>PgDn</kbd> <kbd>PgUp</kbd> next or previous song · <kbd>1</kbd>–<kbd>9</kbd> that verse · <kbd>c</kbd> the
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
-      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> black background ·
-      <kbd>f</kbd> white text · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
+      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> or <kbd>f</kbd> words off ·
+      <kbd>B</kbd> <kbd>W</kbd> cover the screen in black or white · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
     ['On a phone', `<p>Swipe sideways on a song for the next or previous one. Pull a column down to close it. Swipe in from
       the left edge to see the column behind. Swipe a side panel ("Add songs", Categories, Preview) to open or close it, or
       tap its tab. Hold a row or a part still for a moment, then drag it. In a presentation, tap once for the Menu and
-      double-tap to search.</p>`],
+      double-tap to search. Next, in the lower right, goes to the part people sing next, like Space. Swipe sideways for the
+      next part, or in Whole song for the next song.</p>`],
   ]},
 ];
+
+// The way to reach us, under every section of Help (written in two parts, as lib.js does, so it isn't one
+// string for address-collecting robots)
+const CONTACT_EMAIL = 'info.ycanta' + '@' + 'gmail.com';
 
 function helpOverlay() {
   let dialog = document.getElementById('helpOverlay');
   if (dialog) return dialog;
-  const tabs = HELP_SECTIONS.map(s => `<button type="button" class="help-tab" data-section="${s.id}">${escapeHtml(s.title)}</button>`).join('');
+  const tabs = HELP_SECTIONS.map(s => `<button type="button" class="help-tab" data-section="${s.id}" data-label="${escapeHtml(s.title)}">${escapeHtml(s.title)}</button>`).join('');
   const sections = HELP_SECTIONS.map(s => `<section class="help-section" data-section="${s.id}"><h3>${escapeHtml(s.title)}</h3>`
     + s.items.map(([title, html]) => `<div class="help-item"><h4>${escapeHtml(title)}</h4>${html}</div>`).join('') + '</section>').join('');
   document.body.insertAdjacentHTML('beforeend', `<dialog id="helpOverlay" aria-labelledby="helpOverlayTitle">
@@ -117,7 +129,8 @@ function helpOverlay() {
         <button type="button" class="help-x close-x" aria-label="Close" title="Close (Esc)">${icon('close')}</button>
       </div>
       <nav class="help-tabs" aria-label="Help sections">${tabs}</nav>
-      <div class="help-body">${sections}<p class="help-none" hidden>Nothing in Help matches that.</p></div>
+      <div class="help-body">${sections}<p class="help-none" hidden>Nothing in Help matches that.</p>
+        <p class="help-contact">Questions or ideas? Email <a href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('A question about yCanta')}">${CONTACT_EMAIL}</a>.</p></div>
     </dialog>`);
   dialog = document.getElementById('helpOverlay');
   dialog.querySelector('.help-x').addEventListener('click', () => closeHelp());

@@ -331,6 +331,141 @@ async function setChurchBible(select) {
   }
 }
 
+// ---- The Admin panel's Presentation styles (#169): the church's style, its own styles and its pictures. A style's
+// look is changed in a presentation (Menu, Style), where it shows as you change it; here it's picked, saved to a
+// file, brought in from one, or deleted. presstyle.js has the settings.
+async function loadStyleAdmin() {
+  const box = document.getElementById('style_admin');
+  if (!box) return;
+  let settings = {}, styles = [], pictures = [], fonts = [];
+  try {
+    settings = await db.get('settings').catch(() => ({}));
+    styles = (await db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows
+      .map(row => row.doc).filter(doc => doc && doc.type === 'style').map(upgradeStyle).sort((a, b) => a.name.localeCompare(b.name));
+    pictures = (await db.allDocs({ startkey: 'bg-', endkey: 'bg-￿', include_docs: true })).rows
+      .map(row => row.doc).filter(doc => doc && doc.type === 'background').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    fonts = (await db.allDocs({ startkey: 'font-', endkey: 'font-￿', include_docs: true })).rows
+      .map(row => row.doc).filter(doc => doc && doc.type === 'font').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  } catch (err) {
+    reportDbError(err, 'load the presentation styles');
+    return;
+  }
+  const picked = BUILT_IN_STYLES[settings.presentationStyle] || styles.some(s => s.id === settings.presentationStyle) ? settings.presentationStyle : 'plain';
+  const option = (id, name) => `<option value="${escapeHtml(id)}"${id === picked ? ' selected' : ''}>${escapeHtml(name)}</option>`;
+  const builtIns = Object.entries(BUILT_IN_STYLES);
+  box.innerHTML = `<label for="church_style"><b>The church's style</b></label>
+    <div><select id="church_style" onchange="setChurchStyle(this)">${builtIns.map(([id, s]) => option(id, s.name)).join('')}${styles.map(s => option(s.id, s.name)).join('')}</select></div>
+    <p class="fit-text">Every presentation starts in this style; anyone can change it on their own device. To change how a style looks, start a presentation and open Menu, Style.</p>
+    <ul class="people-list style-list">${styles.map(s => `<li><span><b>${escapeHtml(s.name)}</b> <small>based on ${escapeHtml(BUILT_IN_STYLES[s.basedOn].name)}${s.css ? ', with custom CSS' : ''}</small></span>
+      <span><button class="btn btn-small" onclick="exportStyle('${escapeHtml(s.id)}')">Save to a file</button>${s.css ? `<button class="btn btn-small" onclick="dropStyleCss('${escapeHtml(s.id)}')">Remove its CSS</button>` : ''}<button class="btn btn-small danger" onclick="deleteStyle('${escapeHtml(s.id)}')">Delete</button></span></li>`).join('')
+      || '<li><small>No styles of the church\'s own yet. A church admin makes one in a presentation: Menu, Style, Save as a new style.</small></li>'}</ul>
+    <div class="import-row"><label class="btn btn-small">Bring in a style from a file<input type="file" accept=".json,application/json" hidden onchange="importStyle(this)"></label></div>
+    <p><b>The church's pictures</b></p>
+    <ul class="people-list style-list">${pictures.map(p => `<li><span>${escapeHtml(p.name || 'Picture')}</span><span><button class="btn btn-small danger" onclick="deleteStylePicture('${escapeHtml(p._id)}')">Delete</button></span></li>`).join('')
+      || '<li><small>None yet. A church admin adds one in a presentation: Menu, Style, Pictures and motion, Add.</small></li>'}</ul>
+    <p><b>The church's fonts</b></p>
+    <ul class="people-list style-list">${fonts.map(f => `<li><span>${escapeHtml(f.name || 'Font')}</span><span><button class="btn btn-small danger" onclick="deleteStylePicture('${escapeHtml(f._id)}')">Delete</button></span></li>`).join('')
+      || '<li><small>None yet. A church admin adds one in a presentation: Menu, Style, Change the look, Font, Add a font.</small></li>'}</ul>`;
+}
+async function setChurchStyle(select) {
+  try {
+    await db.upsert('settings', doc => ({ ...doc, presentationStyle: select.value }));
+    notyf.success('Presentations start in ' + select.selectedOptions[0].text + '.', 'var(--song-color)');
+  } catch (err) {
+    reportDbError(err, "change the church's style");
+    loadStyleAdmin();
+  }
+}
+async function exportStyle(id) {
+  try {
+    const style = upgradeStyle(await db.get(id));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([styleFile(style)], { type: 'application/json' }));
+    link.download = style.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' (yCanta style).json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  } catch (err) {
+    reportDbError(err, 'save the style to a file');
+  }
+}
+async function importStyle(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const style = readStyleFile(await file.text());
+    let name = style.name;
+    // a name the church already has, in any capitals, gets a number, so two styles never share a name (as when
+    // saving in a presentation, saveStyleForChurch)
+    const key = text => String(text || '').trim().toLowerCase();
+    const names = new Set((await db.allDocs({ startkey: 'style-', endkey: 'style-￿', include_docs: true })).rows.map(row => row.doc && key(row.doc.name)));
+    for (let n = 2; names.has(key(name)); n++) name = style.name + ' ' + n;
+    await db.put({ _id: 'style-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: 'style', v: STYLE_VERSION,
+      name, basedOn: style.basedOn, values: style.values, css: style.css, updatedBy: window.user ? window.user._id : '', updatedAt: new Date().toISOString() });
+    notyf.success(`Brought in the style ${escapeHtml(name)}.`, 'var(--song-color)');
+  } catch (err) {
+    if (/yCanta style/.test(err.message)) notyf.error(err.message); else reportDbError(err, 'bring in the style');
+  }
+  loadStyleAdmin();
+}
+async function dropStyleCss(id) {
+  try {
+    await db.upsert(id, doc => ({ ...doc, css: '' }));
+  } catch (err) {
+    reportDbError(err, "remove the style's CSS");
+  }
+  loadStyleAdmin();
+}
+// Deleting a church style, picture or font asks in the app's own dialog, as deleting an export format does
+// (deleteExportCfg); a presentation asks in its own card (presentation.js deleteChurchStyle)
+async function deleteStyle(id) {
+  let doc, isChurch;
+  try {
+    doc = await db.get(id);
+    isChurch = (await db.get('settings').catch(() => ({}))).presentationStyle === id;
+  } catch (err) {
+    reportDbError(err, 'find that style');
+    return;
+  }
+  const dialog = new TaskDialog(`Delete "${doc.name}"?`);
+  const done = await dialog.run({
+    text: `It's gone for everyone. Presentations that use it go back to ${isChurch ? 'Plain' : "the church's style"}.`,
+    submit: 'Delete',
+    danger: true,
+    working: 'Deleting…',
+    action: async () => {
+      await db.remove(doc);
+      await db.upsert('settings', s => s.presentationStyle === id ? { ...s, presentationStyle: 'plain' } : false);
+    },
+  });
+  if (done === null) return;
+  dialog.close();
+  loadStyleAdmin();
+}
+async function deleteStylePicture(id) {
+  let doc;
+  try {
+    doc = await db.get(id);
+  } catch (err) {
+    reportDbError(err, 'find it');
+    return;
+  }
+  const font = doc.type === 'font';
+  const dialog = new TaskDialog(`Delete "${doc.name || (font ? 'Font' : 'Picture')}"?`);
+  const done = await dialog.run({
+    text: font ? 'Styles that use it show a usual font instead.' : 'Styles that use it show no picture there.',
+    submit: 'Delete',
+    danger: true,
+    working: 'Deleting…',
+    action: () => db.remove(doc),
+  });
+  if (done === null) return;
+  dialog.close();
+  loadStyleAdmin();
+}
+
 // The Admin panel's "Usual language of songs" (#90): what a song with no language picked counts as
 async function loadChurchLangSetting() {
   const select = document.getElementById('church_lang');
@@ -2704,6 +2839,7 @@ async function backupDifferences(backup) {
 function backupItemKind(id) {
   return id.startsWith('sb-') ? 'songbook' : id.startsWith('s-') ? 'song' : id.startsWith('u-') ? 'profile'
     : id.startsWith('cfg-') ? 'export setup' : id.startsWith('c_') ? 'comments' : id.startsWith('v-') ? 'versions of a song'
+    : id.startsWith('style-') ? 'presentation style' : id.startsWith('bg-') ? 'presentation picture' : id.startsWith('font-') ? 'presentation font' // (#169)
     : id === 'categories' ? 'category list' : 'other';
 }
 

@@ -149,25 +149,32 @@ try {
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(300);
   const panel = await d.ev(`(() => { const h = ${P}.document.getElementById('help'); return { html: h.innerHTML, text: h.textContent }; })()`);
-  ok(!/Child Windows|data:image\/svg|Image backgrounds|<select/.test(panel.html), 'setup panel: no cast icon or dead controls');
+  ok(!/Child Windows|data:image\/svg|Image backgrounds/.test(panel.html), 'setup panel: no cast icon or dead controls');
   ok(/This screen/.test(panel.text) && /Open a mirror/.test(panel.text) && /Share with other devices/.test(panel.text), 'setup panel: this screen, a mirror, share', panel.text.slice(0, 200));
-  const head = await d.ev(`[...${P}.document.querySelectorAll('#help .help-head .btn')].map(b => b.textContent).join('|')`);
-  ok(head === 'Download|Presentation Stats|Help|Leave', "the panel's buttons: Download, Presentation Stats, Help, Leave", head);
-  const order = await d.ev(`[...${P}.document.querySelectorAll('#help section h4')].map(h => h.textContent).join('|')`);
-  ok(order === 'This screen|Screens & Sharing', 'This screen comes before Screens & Sharing', order);
+  const head = await d.ev(`[...${P}.document.querySelectorAll('#help .help-foot .btn')].map(b => b.textContent).join('|')`);
+  ok(head === 'Leave|Help|Presentation Stats|Download', "the panel's bottom row: Leave, Help, Presentation Stats, Download", head);
+  const order = await d.ev(`[...${P}.document.querySelectorAll('#help .help-tabs label')].map(l => l.textContent).join('|')`);
+  ok(order === 'This screen|Style|Sharing|Keys', 'the tabs: This screen, Style (#169), Sharing, Keys', order);
   // a click outside the panel closes it
   await d.ev(`${P}.document.getElementById('help').dispatchEvent(new (${P}.MouseEvent)('click', { bubbles: true })), 'ok'`);
   ok((await d.ev(`getComputedStyle(${P}.document.getElementById('help')).display`)) === 'none', 'a click outside the panel closes it');
   await d.ev(`${P}.toggleHelp(), 'ok'`);
   await sleep(300);
-  // the panels take the app's theme, and follow it when it changes
+  // the panels match the screen, not the app's theme (#169): the app going dark leaves them light, and a dark
+  // screen makes them dark
+  const panelBg = () => d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`);
   await d.ev(`document.documentElement.classList.add('dark'), 'ok'`);
-  await d.until(`${P}.document.documentElement.style.getPropertyValue('--background-color').trim() === '#121212'`, 'the dark theme in the presentation', 3000).catch(() => {});
-  const darkBg = await d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`);
+  await sleep(500);
+  const appDark = await panelBg();
   await d.ev(`document.documentElement.classList.remove('dark'), 'ok'`);
-  await d.until(`${P}.document.documentElement.style.getPropertyValue('--background-color').trim() === 'white'`, 'the light theme back', 3000).catch(() => {});
-  ok(darkBg === 'rgb(18, 18, 18)' && (await d.ev(`getComputedStyle(${P}.document.querySelector('#help > div')).backgroundColor`)) === 'rgb(255, 255, 255)',
-    'the panel follows the app\'s theme, dark and back', darkBg);
+  await d.ev(`${P}.setTweak('screenColor', '#000000'), 'ok'`);
+  await d.until(`${P}.document.documentElement.classList.contains('ui-dark')`, 'the panels dark with the screen', 3000).catch(() => {});
+  const screenDark = await panelBg();
+  await d.ev(`${P}.setTweak('screenColor', ''), 'ok'`);
+  await d.until(`!${P}.document.documentElement.classList.contains('ui-dark')`, 'the panels light again', 3000).catch(() => {});
+  const panels = { appDark, screenDark, back: await panelBg() };
+  ok(panels.appDark === 'rgb(255, 255, 255)' && panels.screenDark === 'rgb(18, 18, 18)' && panels.back === 'rgb(255, 255, 255)',
+    'the panel matches the screen, dark and back, not the app\'s theme', panels);
 
   // ---------- share ----------
   await d.ev(`${P}.startShare().then(() => 'ok')`);
@@ -198,6 +205,20 @@ try {
     nudge: ${F}.document.getElementById('livePill').classList.contains('nudge'), cls: ${F}.document.body.className })`);
   let fol = await followerSlide();
   ok(fol.text === drv.text && !fol.wandering && /Live/.test(fol.pill), 'the follower shows the same slide, live', fol);
+
+  // the presenter's style reaches the follower (#169): Calm there centers the words here; the presenter's own
+  // changes on its device stay there
+  await d.ev(`${P}.pickStyle('calm'), ${P}.setTweak('chordSize', 70), 'ok'`);
+  await f.until(`${F}.document.body.classList.contains('calm-words')`, 'the follower to take the Calm style', 8000).catch(() => {});
+  const folStyle = await f.ev(`({ calm: ${F}.document.body.classList.contains('calm-words'), chord: ${F}.document.documentElement.style.getPropertyValue('--chord-size') })`);
+  ok(folStyle.calm && folStyle.chord === '1', "the follower shows the presenter's style, not the presenter's own changes", folStyle);
+  await d.ev(`${P}.backToChurchStyle(), 'ok'`);
+  await f.until(`!${F}.document.body.classList.contains('calm-words')`, 'the follower back on Plain', 8000).catch(() => {});
+  // a church font the style uses goes in a record of its own (part:CODE:999), and the follower keeps it
+  await d.ev(`${P}.liveApi().updateSet({ ...${P}.liveSet(), fonts: { 'font-livetest': 'AAECAw==' } }).then(() => 'ok')`);
+  await f.until(`!!${F}.churchFontData['font-livetest']`, 'the font on the follower', 8000).catch(() => {});
+  ok(await f.ev(`!!${F}.churchFontData['font-livetest'] && ${F}.churchFontData['font-livetest'].byteLength === 4`), "the follower gets the style's church font");
+  await d.ev(`${P}.liveApi().updateSet(${P}.liveSet()).then(() => 'ok')`);
 
   // the QR code on the screens: the presenter's and the follower's
   await d.ev(`${P}.setJoin(true), 'ok'`);
