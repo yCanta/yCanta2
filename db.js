@@ -183,7 +183,7 @@ async function presentationData(songbook) {
   // by) and the church's translation. The books the songs cite are fetched ahead, so they work offline.
   const refs = result.rows.flatMap(row => (row.doc && Array.isArray(row.doc.scripture_ref) ? row.doc.scripture_ref : []));
   Bible.prefetch(refs, translation).catch(() => {});
-  const bible = { base: new URL('bible/', location.href).href, translation };
+  const bible = { base: Bible.base(), translation };
   return { songs, title: songbook.title, bible, langNames };
 }
 

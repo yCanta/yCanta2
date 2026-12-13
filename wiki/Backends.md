@@ -48,5 +48,8 @@ KJV) and writes one JSON per book: `bible/<ID>/<BOOK>.json` shaped
 `{id, c: [[verse, …], …]}`, plus `books.json` and `translations.json`. A chapter's
 verse count in `books.json` is the most any translation has (the WEB's Romans 14 runs to
 26). Served
-statically and cached in `sw.js`'s `BIBLE_CACHE`. `bible.js` (module `Bible`) parses
+statically and cached in `sw.js`'s `BIBLE_CACHE`. A test copy opened through githack
+(`raw.githack.com/yCanta/yCanta2/<branch>/`) reads them from `raw.githubusercontent.com`
+for that branch instead, since githack was slow to send them (`startingBase` in `bible.js`);
+those aren't kept offline by `sw.js`, which only caches its own site's files. `bible.js` (module `Bible`) parses
 references like `Ps 95:1,2` using its `ALIASES` and renders passages in the presenter.
