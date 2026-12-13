@@ -48,7 +48,9 @@ Amazing grace, how sweet the sound</pre>
       through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
       same rules as song search, and each verse shows under its book. Click a verse to read its chapter, in the translation
       it was found in. The BSB, WEB and KJV buttons at the top right of a chapter switch between them, the next chapters
-      you open stay in the one you picked, and Export prints the one on screen.
+      you open stay in the one you picked, and Export prints the one on screen. The buttons under a chapter go to the
+      chapter before or after it (so does a swipe on a phone); the verses a search found stay listed, and when you clear
+      the search the list shows the chapter you're on.
       Type a reference, like John 3:16, to go straight to it. Opening the Bible gets it ready to search; the very first
       time on a device it loads the whole Bible, so a search right away may take a moment. The search box shows how far
       along that is, and says if part of it didn't load (a search tries it again).
@@ -97,8 +99,8 @@ Amazing grace, how sweet the sound</pre>
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
       <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> black background ·
       <kbd>f</kbd> white text · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
-    ['On a phone', `<p>Swipe sideways on a song or a reading for the next or previous one in the list; in the Bible that's
-      the next chapter, or after a search the next verse found. Pull a column down to close it. Swipe in from
+    ['On a phone', `<p>Swipe sideways on a song or a reading for the next or previous one in the list; in the Bible, for the
+      next or previous chapter. Pull a column down to close it. Swipe in from
       the left edge to see the column behind. Swipe a side panel ("Add songs", Categories, Preview) to open or close it, or
       tap its tab. Hold a row or a part still for a moment, then drag it. In a presentation, tap once for the Menu and
       double-tap to search.</p>`],

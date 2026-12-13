@@ -1630,6 +1630,11 @@ li[data-song-id="reading"] > a {
   gap: .25rem;
   vertical-align: top;
 }
+.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4.5rem; /* scrolled to the end on a phone, the next one sits above the round + button, not under it */
+}
 .buttonsRight > .reading-translations button { /* small, as a word button in a header is (.btn-tiny); over .seg's size */
   padding: .125rem .4375rem;
   font-size: .875rem;

@@ -3241,8 +3241,17 @@ async function showReading(ref, translation) {
     if (!stillMine()) return;
     putIn();
     const t = passage.translation;
-    window.readingShown = { ref, translation: t.id };
-    const buttons = window.songbook?._id === 'sb-bible' && Bible.translations().length > 1;
+    const inBible = window.songbook?._id === 'sb-bible';
+    // In the Bible, the chapters before and after this one (#173): buttons under its verses, and the swipe on a
+    // phone. Each is a link like any chapter's, in the translation on screen; a search's verses stay listed.
+    const near = {};
+    if (inBible) {
+      const linkTo = other => other && readingLink(other) + (t.id === church ? '' : '?' + t.id);
+      near.before = linkTo(BibleList.nearChapter(ref, true));
+      near.after = linkTo(BibleList.nearChapter(ref, false));
+    }
+    window.readingShown = { ref, translation: t.id, near };
+    const buttons = inBible && Bible.translations().length > 1;
     if (t.id !== church && !buttons) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
     const vs = passage.verses;
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
@@ -3251,6 +3260,14 @@ async function showReading(ref, translation) {
       return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
       + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
+    if (near.before || near.after) {
+      // its name as the list says it, "John 4"; a book with one chapter is just its name ("Jude", not "Jude 1-25")
+      const name = link => escapeHtml(refFromLink(link.replace(/^.*&r-/, '').replace(/\?.*$/, '')).replace(/ 1-\d+$/, ''));
+      box.insertAdjacentHTML('beforeend', `<nav class="reading-near" aria-label="Chapters">
+        ${near.before ? `<a class="btn btn-small" href="${escapeHtml(near.before)}" title="The chapter before">‹ ${name(near.before)}</a>` : '<span></span>'}
+        ${near.after ? `<a class="btn btn-small" href="${escapeHtml(near.after)}" title="The chapter after">${name(near.after)} ›</a>` : ''}
+      </nav>`);
+    }
     if (buttons) {
       // the same chapter in the other translations (the shared .seg buttons), in the header so they stay in reach
       // while a long chapter is read (#173); the church's adds nothing to the link
@@ -5296,9 +5313,12 @@ function makeDraggable(dragEl, dragAction, dragSide='right') {
         // a swipe right goes back (the one before), a swipe left goes on (the one after); past either end, up
         const back = dx > 0;
         const songView = dragEl.id === 'song';
-        // a song or a reading: the next row's own link (#173); a songbook: the next songbook
-        const neighbor = songView ? neighborLink(back)
-                                  : neighborRow('#songbooks_container ul.list', 'songbookId', window.songbook._id, back);
+        // a song or a reading: the next row's own link; in the Bible, the next chapter, the same as its buttons,
+        // whatever a search lists (#173); a songbook: the next songbook
+        const bibleNear = songView && window.songbook?._id === 'sb-bible' && window.readingShown?.near;
+        const neighbor = bibleNear ? (back ? bibleNear.before : bibleNear.after)
+                       : songView ? neighborLink(back)
+                       : neighborRow('#songbooks_container ul.list', 'songbookId', window.songbook._id, back);
         if (neighbor) {
           row.style.transform = back ? 'translate3d(-100%, 0, 0)' : 'translate3d(100%, 0, 0)';
           location.hash = songView ? neighbor : '#' + neighbor;
