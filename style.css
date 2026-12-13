@@ -1644,8 +1644,18 @@ li[data-song-id="reading"] > a {
   pointer-events: none; /* between the two buttons, the verses under them can still be tapped and selected */
   transition: opacity .2s, translate .2s;
 }
-.reading-near a {
+.reading-near a { /* a round arrow, big enough for a thumb; its name ("John 3, the chapter before") is its tooltip */
   pointer-events: auto;
+  padding: .5rem;
+  line-height: 0;
+}
+.reading-near .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  vertical-align: 0;
+}
+.reading-near .reading-before .icon { /* the one arrow drawing, turned to point back */
+  scale: -1 1;
 }
 .reading-near.away:not(:focus-within) {
   opacity: 0;

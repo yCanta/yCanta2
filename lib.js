@@ -3284,8 +3284,8 @@ async function showReading(ref, translation) {
       // its name as the list says it, "John 4"; a book with one chapter is just its name ("Jude", not "Jude 1-25")
       const name = link => escapeHtml(refFromLink(link.replace(/^.*&r-/, '').replace(/\?.*$/, '')).replace(/ 1-\d+$/, ''));
       box.insertAdjacentHTML('beforeend', `<nav class="reading-near" aria-label="Chapters">
-        ${near.before ? `<a class="btn btn-small" href="${escapeHtml(near.before)}" title="The chapter before">‹ ${name(near.before)}</a>` : '<span></span>'}
-        ${near.after ? `<a class="btn btn-small" href="${escapeHtml(near.after)}" title="The chapter after">${name(near.after)} ›</a>` : ''}
+        ${near.before ? `<a class="btn reading-before" href="${escapeHtml(near.before)}" title="${name(near.before)}, the chapter before" aria-label="${name(near.before)}, the chapter before">${icon('chevron-right')}</a>` : '<span></span>'}
+        ${near.after ? `<a class="btn" href="${escapeHtml(near.after)}" title="${name(near.after)}, the chapter after" aria-label="${name(near.after)}, the chapter after">${icon('chevron-right')}</a>` : ''}
       </nav>`);
       floatNear(content.closest('.subcolumn'));
     }
