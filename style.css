@@ -1628,9 +1628,7 @@ li[data-song-id="reading"] > a {
 .buttonsRight > .reading-translations { /* the Bible's BSB, WEB, KJV in a chapter's header, beside full width (#160, #173) */
   width: auto; /* not one icon's width, as the header's other buttons are */
   gap: .25rem;
-  vertical-align: top;
-}
-.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
+}.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
   display: flex;
   justify-content: space-between;
   margin-bottom: 4.5rem; /* scrolled to the end on a phone, the next one sits above the round + button, not under it */
@@ -2070,18 +2068,23 @@ info:after {
   display: flex;
 }
 .sidebar .column_header .title,
-#export .column_header .title {
+#export .column_header .title,
+.reading-card .column_header .title { /* a chapter's BSB, WEB, KJV level with its name (#173) */
   align-items: center;
 }
 .title > * {
   flex: auto;
 }
 .sidebar .column_header .buttonsRight, /* a side panel's buttons, in line with its title */
-#export .column_header .buttonsRight { /* and the export's × */
+#export .column_header .buttonsRight, /* and the export's × */
+.reading-card .column_header .buttonsRight { /* and a chapter's BSB, WEB, KJV and full width */
   display: flex;
   align-items: center;
   gap: .5rem;
   padding-top: 0;
+}
+.reading-card .column_header .buttonsRight {
+  gap: .25rem; /* full width as close as the translations are to each other, so "1 Thessalonians 5" fits a phone's row */
 }
 .buttonsRight > .btn, /* a button with words (an old version's Restore) is as wide as they are */
 .buttonsRight > #downloadPDF { /* the export Preview's Download button */
@@ -2091,7 +2094,8 @@ info:after {
 .buttonsRight > #downloadPDF .btn {
   margin: 0;
 }
-.sidebar .buttonsRight > .fsButton { /* the Preview's full screen, in line with Download */
+.sidebar .buttonsRight > .fsButton, /* the Preview's full screen, in line with Download */
+.reading-card .buttonsRight > .fsButton { /* a chapter's, in line with its translation buttons */
   height: 1.5rem;
 }
 /* Each song shown (db.js loadSong): its header, then <song>. Old versions and other versions (#117) open as more
