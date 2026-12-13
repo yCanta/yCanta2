@@ -5700,7 +5700,6 @@ function setPlayerLook(look, side) {
   if (look === 'pill') placePill(true);
   dock.dataset.look = look;
   if (look === 'pill') dock.landTimer = setTimeout(() => { dock.dataset.landed = ''; }, 200); // after the .18s rise
-  document.body.classList.toggle('player-pill', !dock.hidden && look === 'pill');
   if (look === 'dialog') {
     // back on screen: where it was, pulled in from any edge it was flung past
     const m = new DOMMatrixReadOnly(getComputedStyle(dock).transform);
@@ -5765,7 +5764,6 @@ function closePlayer() {
   pauseVideo();
   const dock = document.getElementById('playerDock');
   dock.hidden = true;
-  document.body.classList.remove('player-pill');
 }
 
 // a sideways swipe on the pill tucks it into a tab on that side, low on the screen

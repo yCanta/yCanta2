@@ -1362,9 +1362,12 @@ button.inline-icon:focus-visible {
     width: 22rem;
   }
 }
-/* at the end of the part that scrolls (the subcolumn), not the column around it: there it made the whole
-   column 5rem taller than the screen, so scrolling past the end of a list moved the column, + and all */
-body.player-pill .subcolumn:not(.sidebar)::after {
+/* Room at the end of every page, so its last lines scroll clear of the round + button and of the docked
+   player (1.5rem up, 3rem tall). It's always there, player or not: tied to the player, a song opened after
+   it docked could end under it (#173). It's at the end of the part that scrolls (the subcolumn), not the
+   column around it: there it made the whole column 5rem taller than the screen, so scrolling past the end
+   of a list moved the column, + and all */
+.subcolumn:not(.sidebar)::after {
   content: '';
   display: block;
   height: 5rem;
@@ -1632,7 +1635,7 @@ li[data-song-id="reading"] > a {
 .reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
   display: flex;
   justify-content: space-between;
-  margin-bottom: 4.5rem; /* scrolled to the end on a phone, the next one sits above the round + button, not under it */
+  margin-bottom: 1rem; /* the page's own room at the end keeps them clear of the + button and the player */
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */
