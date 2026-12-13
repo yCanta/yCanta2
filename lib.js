@@ -3191,8 +3191,8 @@ function newBookRow(adderRow) {
 // A reading opens in the song column, as a song does (#157): its verses in the church's translation, under
 // its reference. Its link is #<book>&r-<reference>.
 // translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
-// in the KJV, #160). In the Bible songbook small buttons in its header, right of the title, switch between them
-// and the lit one says which is showing (#173); anywhere else the heading says which when it isn't the church's.
+// in the KJV, #160). In the Bible songbook a chip in its header, right of the title, says which is showing and opens
+// a menu of the others (#173); anywhere else the heading says which when it isn't the church's.
 // Switching a chapter to another translation (or to the next chapter) keeps the one on screen until the new
 // verses are ready, and only then swaps them in, so there's no flash of "Loading…" with the buttons gone. If
 // they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
@@ -3269,25 +3269,33 @@ async function showReading(ref, translation) {
       </nav>`);
     }
     if (buttons) {
-      // the same chapter in the other translations (the shared .seg buttons), in the header so they stay in reach
-      // while a long chapter is read (#173); the church's adds nothing to the link
-      const seg = document.createElement('div');
-      seg.className = 'seg reading-translations';
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Translation');
-      Bible.translations().forEach(other => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = other.id;
-        b.title = other.name;
-        b.setAttribute('aria-pressed', String(other.id === t.id));
-        b.onclick = () => {
-          BibleList.pick(other.id === church ? null : other.id); // and the next chapter opens in it too
-          location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id);
-        };
-        seg.append(b);
-      });
-      right.prepend(seg); // before full width
+      // the same chapter in another translation: a chip in the header saying which is showing, "BSB ▾", in reach
+      // while a long chapter is read (#173). It opens a menu like a song's versions (db.js openChipMenu); the
+      // church's adds nothing to the link.
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'filter-chip reading-translation';
+      chip.title = `${t.name}. Read it in another translation`;
+      chip.setAttribute('aria-haspopup', 'menu');
+      chip.setAttribute('aria-expanded', 'false');
+      chip.setAttribute('aria-controls', 'version_menu');
+      chip.innerHTML = `${escapeHtml(t.id)}<span class="chevron" aria-hidden="true"></span>`;
+      chip.onclick = () => {
+        if (versionMenu?.pill === chip) { closeVersionMenu(true); return; }
+        openChipMenu(chip, {
+          label: 'Translation',
+          fill: menu => {
+            menu.innerHTML = Bible.translations().map(other => `<button type="button" role="menuitemradio" tabindex="-1"
+                aria-checked="${other.id === t.id}" data-version="${escapeHtml(other.id)}">
+                <span class="am-icon" aria-hidden="true">${other.id === t.id ? icon('check') : ''}</span>${escapeHtml(other.id)} · ${escapeHtml(other.name)}</button>`).join('');
+          },
+          pick: id => {
+            BibleList.pick(id === church ? null : id); // and the next chapter opens in it too
+            location.hash = readingLink(ref) + (id === church ? '' : '?' + id);
+          },
+        });
+      };
+      right.prepend(chip); // before full width
     }
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {

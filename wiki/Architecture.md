@@ -31,7 +31,8 @@ Three HTML entry points, all served as static files straight from the repo root:
     left plain (`refInLink`, read back by `refFromLink`, issue #173). In the Bible list (`#sb-bible`, issue #160), a verse its search
     found opens its chapter with `?v<verse>` (`#sb-bible&r-John_3?v16`), scrolled to that verse (`showVerse`).
     A translation other than the church's rides along as `?KJV` or `?v16.KJV`; `showReading(ref, translation)`
-    reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's buttons
+    reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's translation chip
+    (a menu opened by `openChipMenu` in `db.js`, shared with a song's versions)
     stays for the next chapters (`BibleList.pick`/`picked`). The buttons under a chapter and the swipe on a phone
     go to the chapter before or after (`BibleList.nearChapter`, kept in `window.readingShown.near`, issue #173);
     in songbooks the swipe follows the list's rows by their links (`neighborLink`)

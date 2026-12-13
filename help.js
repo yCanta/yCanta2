@@ -47,7 +47,7 @@ Amazing grace, how sweet the sound</pre>
     ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks
       through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
       same rules as song search, and each verse shows under its book. Click a verse to read its chapter, in the translation
-      it was found in. The BSB, WEB and KJV buttons at the top right of a chapter switch between them, the next chapters
+      it was found in. The chip at the top right of a chapter (BSB ▾) switches between the BSB, WEB and KJV, the next chapters
       you open stay in the one you picked, and Export prints the one on screen. The buttons under a chapter go to the
       chapter before or after it (so does a swipe on a phone); the verses a search found stay listed, and when you clear
       the search the list shows the chapter you're on.

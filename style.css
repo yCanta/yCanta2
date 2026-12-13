@@ -143,6 +143,7 @@
 li[data-song-id="reading"] > a::before,
 #keyToggle .chevron::after,
 .version-pill .chevron::after,
+.reading-translation .chevron::after,
 .star:after,
 info:after,
 .fsButton:after,
@@ -1625,17 +1626,13 @@ li[data-song-id="reading"] > a {
 #songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
   position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
 }
-.buttonsRight > .reading-translations { /* the Bible's BSB, WEB, KJV in a chapter's header, beside full width (#160, #173) */
-  width: auto; /* not one icon's width, as the header's other buttons are */
-  gap: .25rem;
-}.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
+.buttonsRight > .reading-translation { /* a chapter's "BSB ▾" in its header, beside full width (#160, #173) */
+  width: auto; /* as wide as its words, not one icon's width as the header's other buttons are */
+}
+.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
   display: flex;
   justify-content: space-between;
   margin-bottom: 4.5rem; /* scrolled to the end on a phone, the next one sits above the round + button, not under it */
-}
-.buttonsRight > .reading-translations button { /* small, as a word button in a header is (.btn-tiny); over .seg's size */
-  padding: .125rem .4375rem;
-  font-size: .875rem;
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */
@@ -1783,13 +1780,15 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   background: rgba(var(--edit-color-rgb), .9);
 }
 #keyToggle .chevron::after,
-.version-pill .chevron::after {
+.version-pill .chevron::after,
+.reading-translation .chevron::after { /* a chapter's translation chip, the same (#173) */
   --ico: var(--i-chevron-down);
   margin-left: .35rem;
   font-size: .85em;
 }
 #keyToggleContainer.active #keyToggle .chevron::after,
-.version-pill[aria-expanded="true"] .chevron::after {
+.version-pill[aria-expanded="true"] .chevron::after,
+.reading-translation[aria-expanded="true"] .chevron::after {
   --ico: var(--i-chevron-up);
 }
 /* the one switch (#159): a small track, blue when on, with its words beside it; the keyboard reaches it */

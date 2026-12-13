@@ -3787,7 +3787,9 @@ async function joinVersionGroups(songId) {
 
 // The menu of versions, under the title. Esc, a click outside it or a scroll closes it; the arrow keys move
 // through it. Its rows look like the menu under your name.
-let versionMenu = null; // { menu, pill }
+// A chapter's translation chip in the Bible ("BSB ▾", lib.js showReading, #173) opens the same menu with its
+// own rows: openChipMenu is the part they share.
+let versionMenu = null; // { menu, pill, fill(menu), pick(value), title (its click opens and closes it too) }
 function versionTitleKey(event) { // the title is a link: Space opens the menu too, as Enter does
   if (event.key === ' ' && versionsOfOpenSong()) { event.preventDefault(); toggleVersionMenu(); }
 }
@@ -3805,13 +3807,28 @@ function toggleVersionMenu() {
   if (versionMenu) { closeVersionMenu(true); return; }
   const pill = versionsOfOpenSong();
   if (!pill) return;
+  openChipMenu(pill, {
+    label: 'Versions of this song',
+    fill: menu => {
+      const open = new Set([...document.querySelectorAll('#song .version-card')].map(el => el.dataset.id));
+      menu.innerHTML = pill.versions.map(doc => `<button type="button" role="menuitemcheckbox" tabindex="-1"
+          aria-checked="${open.has(doc._id)}" data-version="${escapeHtml(doc._id)}" title="${open.has(doc._id) ? 'Close this version' : 'Show this version beside the song'}">
+          <span class="am-icon" aria-hidden="true">${open.has(doc._id) ? icon('check') : ''}</span>${escapeHtml(songLangLabel(doc))} · ${escapeHtml(doc.title)}</button>`).join('');
+    },
+    pick: toggleVersionBeside,
+    title: '#song .song-card:not(.version-card) .title_link',
+  });
+}
+// A chip's menu under it: rows made by fill, each a button with data-version (its value), handed to pick
+function openChipMenu(pill, { label, fill, pick, title = null }) {
+  if (versionMenu) closeVersionMenu();
   const menu = document.createElement('div');
   menu.className = 'version-menu';
   menu.id = 'version_menu';
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Versions of this song');
+  menu.setAttribute('aria-label', label);
   document.body.append(menu);
-  versionMenu = { menu, pill };
+  versionMenu = { menu, pill, fill, pick, title };
   fillVersionMenu();
   pill.setAttribute('aria-expanded', 'true');
   placeVersionMenu();
@@ -3819,7 +3836,7 @@ function toggleVersionMenu() {
     const row = event.target.closest('[data-version]');
     if (!row) return;
     closeVersionMenu(event.detail === 0); // picked with a key: the keyboard goes on from the pill
-    toggleVersionBeside(row.dataset.version);
+    pick(row.dataset.version);
   });
   menu.addEventListener('keydown', event => {
     const rows = [...menu.querySelectorAll('[data-version]')];
@@ -3843,11 +3860,7 @@ function toggleVersionMenu() {
   menu.querySelector('[data-version]')?.focus();
 }
 function fillVersionMenu() {
-  if (!versionMenu) return;
-  const open = new Set([...document.querySelectorAll('#song .version-card')].map(el => el.dataset.id));
-  versionMenu.menu.innerHTML = versionMenu.pill.versions.map(doc => `<button type="button" role="menuitemcheckbox" tabindex="-1"
-      aria-checked="${open.has(doc._id)}" data-version="${escapeHtml(doc._id)}" title="${open.has(doc._id) ? 'Close this version' : 'Show this version beside the song'}">
-      <span class="am-icon" aria-hidden="true">${open.has(doc._id) ? icon('check') : ''}</span>${escapeHtml(songLangLabel(doc))} · ${escapeHtml(doc.title)}</button>`).join('');
+  if (versionMenu) versionMenu.fill(versionMenu.menu);
 }
 // Just under the pill, kept on the screen (it's fixed to the screen, so the song's header doesn't cut it off)
 function placeVersionMenu() {
@@ -3871,7 +3884,7 @@ function closeVersionMenu(focusPill = false) {
 }
 function versionMenuOutside(event) {
   if (!versionMenu || versionMenu.menu.contains(event.target)) return;
-  if (versionMenu.pill.contains(event.target) || event.target.closest?.('#song .song-card:not(.version-card) .title_link')) return; // its own click toggles it
+  if (versionMenu.pill.contains(event.target) || (versionMenu.title && event.target.closest?.(versionMenu.title))) return; // its own click toggles it
   closeVersionMenu();
 }
 // The page scrolled: the menu moves with the pill, and closes once the pill is off the screen
