@@ -1632,10 +1632,27 @@ li[data-song-id="reading"] > a {
 .buttonsRight > .reading-translation { /* a chapter's "BSB ▾" in its header, beside full width (#160, #173) */
   width: auto; /* as wide as its words, not one icon's width as the header's other buttons are */
 }
-.reading-near { /* the chapter before on the left, the one after on the right, under a chapter's verses (#173) */
+/* The chapter before on the left, the one after on the right (#173). While the chapter is read they float at
+   the bottom, above the round + button and the docked player (each 4.5rem up); at its end they sit under its
+   verses. They step away while you scroll down and come back when you scroll up or stop (lib.js floatNear). */
+.reading-near {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 1rem; /* the page's own room at the end keeps them clear of the + button and the player */
+  margin-bottom: 1rem;
+  position: sticky;
+  bottom: 5.5rem;
+  pointer-events: none; /* between the two buttons, the verses under them can still be tapped and selected */
+  transition: opacity .2s, translate .2s;
+}
+.reading-near a {
+  pointer-events: auto;
+}
+.reading-near.away:not(:focus-within) {
+  opacity: 0;
+  translate: 0 1rem;
+}
+.reading-near.away:not(:focus-within) a {
+  pointer-events: none;
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */

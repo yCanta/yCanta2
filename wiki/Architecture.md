@@ -33,8 +33,8 @@ Three HTML entry points, all served as static files straight from the repo root:
     A translation other than the church's rides along as `?KJV` or `?v16.KJV`; `showReading(ref, translation)`
     reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's translation chip
     (a menu opened by `openChipMenu` in `db.js`, shared with a song's versions)
-    stays for the next chapters (`BibleList.pick`/`picked`). The buttons under a chapter and the swipe on a phone
-    go to the chapter before or after (`BibleList.nearChapter`, kept in `window.readingShown.near`, issue #173);
+    stays for the next chapters (`BibleList.pick`/`picked`). The buttons at the bottom of a chapter (floating while it's
+    read, stepping away on a scroll down: `floatNear`) and the swipe on a phone go to the chapter before or after (`BibleList.nearChapter`, kept in `window.readingShown.near`, issue #173);
     in songbooks the swipe follows the list's rows by their links (`neighborLink`)
   - `?edit`, `?export`, `?present`, `?present+new` — mode suffix on a song, reading, or
     songbook segment (e.g. `#sb-allSongs&s-123?edit`, `#sb-123?export`)

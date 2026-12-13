@@ -3198,6 +3198,26 @@ function newBookRow(adderRow) {
 // they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
 const READING_WAIT_MS = 300;
 let readingRuns = 0;
+
+// A chapter's buttons to the chapter before and after float at the bottom while it's read (#173, style.css
+// .reading-near). So they don't sit on the verses you're reading, they step away while you scroll down and
+// come back as soon as you scroll up, or a moment after you stop. Set up once on the song's column.
+const NEAR_BACK_MS = 700;
+function floatNear(scroller) {
+  if (!scroller || scroller.dataset.floatNear) return;
+  scroller.dataset.floatNear = '1';
+  let last = scroller.scrollTop, timer = null;
+  scroller.addEventListener('scroll', () => {
+    const nav = scroller.querySelector('.reading-near');
+    const down = scroller.scrollTop - last;
+    last = scroller.scrollTop;
+    if (!nav) return;
+    if (down > 2) nav.classList.add('away');
+    else if (down < -2) nav.classList.remove('away');
+    clearTimeout(timer);
+    timer = setTimeout(() => nav.classList.remove('away'), NEAR_BACK_MS);
+  }, { passive: true });
+}
 async function showReading(ref, translation) {
   const content = document.querySelector('#song .content');
   const mine = ++readingRuns;
@@ -3267,6 +3287,7 @@ async function showReading(ref, translation) {
         ${near.before ? `<a class="btn btn-small" href="${escapeHtml(near.before)}" title="The chapter before">‹ ${name(near.before)}</a>` : '<span></span>'}
         ${near.after ? `<a class="btn btn-small" href="${escapeHtml(near.after)}" title="The chapter after">${name(near.after)} ›</a>` : ''}
       </nav>`);
+      floatNear(content.closest('.subcolumn'));
     }
     if (buttons) {
       // the same chapter in another translation: a chip in the header saying which is showing, "BSB ▾", in reach
