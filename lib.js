@@ -3058,7 +3058,7 @@ function editHash(e) {
   if (extra === 'reading') { // its verses open on the right, as a song's editor does; its pencil and box still change it
     // not "New Reading" in "Add songs" (a click there adds it), nor a new row whose verses aren't typed yet
     const href = this.querySelector('a')?.getAttribute('href');
-    const ref = href ? decodeURIComponent(href.replace(/^.*&r-/, '')).trim() : '';
+    const ref = href ? refFromLink(href.replace(/^.*&r-/, '')) : '';
     if (this.closest('#songbook_edit_togglesongs') || !ref || ref === 'New Reading') return;
     if (!e.target.closest('button, input, textarea')) location.hash = href.replace(/^.*#/, '').replace(window.songbook._id, window.songbook._id + '?edit');
     return;
@@ -3191,8 +3191,8 @@ function newBookRow(adderRow) {
 // A reading opens in the song column, as a song does (#157): its verses in the church's translation, under
 // its reference. Its link is #<book>&r-<reference>.
 // translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
-// in the KJV, #160). When it isn't the church's the heading says which, and in the Bible songbook a row of
-// buttons switches between them.
+// in the KJV, #160). In the Bible songbook small buttons in its header, right of the title, switch between them
+// and the lit one says which is showing (#173); anywhere else the heading says which when it isn't the church's.
 // Switching a chapter to another translation (or to the next chapter) keeps the one on screen until the new
 // verses are ready, and only then swaps them in, so there's no flash of "Loading…" with the buttons gone. If
 // they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
@@ -3218,6 +3218,7 @@ async function showReading(ref, translation) {
       <song><div class="reading-text">Loading…</div></song>
     </section>`;
   const box = card.querySelector('.reading-text');
+  const right = card.querySelector('.buttonsRight'); // its header's buttons, kept a hold of: putIn moves them
   // Still this reading's turn: no other reading opened since, and no song took the column (this reading is
   // still on the page, or before it's put in, the one it replaces is)
   let placed = false;
@@ -3241,7 +3242,8 @@ async function showReading(ref, translation) {
     putIn();
     const t = passage.translation;
     window.readingShown = { ref, translation: t.id };
-    if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
+    const buttons = window.songbook?._id === 'sb-bible' && Bible.translations().length > 1;
+    if (t.id !== church && !buttons) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
     const vs = passage.verses;
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
@@ -3249,8 +3251,9 @@ async function showReading(ref, translation) {
       return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
       + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
-    if (window.songbook?._id === 'sb-bible' && Bible.translations().length > 1) {
-      // the same chapter in the other translations (the shared .seg buttons); the church's adds nothing to the link
+    if (buttons) {
+      // the same chapter in the other translations (the shared .seg buttons), in the header so they stay in reach
+      // while a long chapter is read (#173); the church's adds nothing to the link
       const seg = document.createElement('div');
       seg.className = 'seg reading-translations';
       seg.setAttribute('role', 'group');
@@ -3267,7 +3270,7 @@ async function showReading(ref, translation) {
         };
         seg.append(b);
       });
-      box.before(seg);
+      right.prepend(seg); // before full width
     }
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
@@ -3294,15 +3297,25 @@ function showVerse(verse) {
   setTimeout(() => p.classList.remove('verse-picked'), 2500);
 }
 function readingLink(ref) {
-  return '#' + window.songbook._id + '&r-' + encodeURIComponent(ref);
+  return '#' + window.songbook._id + '&r-' + refInLink(ref);
 }
-// Which rows' links are the open reading's, to light them: the page's own link, or when no row has exactly
-// that, the same reading with something else after its ?, like a translation picked or a verse found (#160).
+// A reference as a link writes it (#173): spaces as underscores, and : , ; as they are, so the address reads
+// like the reference: #sb-bible&r-John_3:16. Anything else is coded as usual (an & or a ? would split the link).
+function refInLink(ref) {
+  return encodeURIComponent(String(ref).trim()).replace(/%20/g, '_').replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';');
+}
+// ...and back: the reference a link names
+function refFromLink(text) {
+  return decodeURIComponent(String(text).replace(/_/g, ' ')).trim();
+}
+// Which rows' links are the open reading's (or song's: the swipe finds its place this way too, #173), to light
+// them: the page's own link, or when no row has exactly that, the same reading with something else after its ?,
+// like a translation picked or a verse found (#160).
 // links: the list's row links. Gives a test for one link.
 function openReadingMatch(links) {
-  const open = decodeURIComponent(location.hash);
+  const plain = link => decodeURIComponent(link || '').replace(/_/g, ' '); // a space typed in the address is the same reference
+  const open = plain(location.hash);
   const bare = link => link.replace(/\?[^&]*$/, '');
-  const plain = link => decodeURIComponent(link || '');
   const exact = links.some(link => plain(link) === open);
   return link => (exact ? plain(link) === open : bare(plain(link)) === bare(open));
 }
@@ -5058,8 +5071,22 @@ function read_config_form(){
   }
   return new_opts;
 }
-// The id of the row before or after the open one in a list (a songbook's songs, or the songbooks), as the
-// list shows it now; section headings and readings are skipped. null at either end.
+// The link of the row before or after the open one in the songbook's list, as the list shows it now (#173): a
+// song, a reading, a chapter of the Bible or a verse its search found. Rows are found by their links, not their
+// ids, since a reading has no id of its own: it's a line in a songbook, and a chapter of the Bible isn't saved
+// anywhere. Its link is all it has. A song's link ends in its id, so songs go just as they did before.
+// Section headings and notes are skipped (nothing to open). null at either end.
+function neighborLink(before) {
+  const links = [...document.querySelectorAll('#songbook_content ul.list > li')]
+    .filter(li => li.dataset.songId !== 'section')
+    .map(li => li.querySelector('a')?.getAttribute('href'))
+    .filter(Boolean);
+  const at = links.findIndex(openReadingMatch(links)); // the open row, found as it's lit
+  if (at < 0) return null;
+  return links[before ? at - 1 : at + 1] || null;
+}
+// The id of the songbook before or after the open one in the Songbooks list, as the list shows it now. null
+// at either end.
 function neighborRow(listSel, idKey, currentId, before) {
   const ids = [...document.querySelectorAll(`${listSel} > li`)].map(li => li.dataset[idKey]).filter(id => id && !isBookExtra(id));
   const at = ids.indexOf(currentId);
@@ -5269,11 +5296,12 @@ function makeDraggable(dragEl, dragAction, dragSide='right') {
         // a swipe right goes back (the one before), a swipe left goes on (the one after); past either end, up
         const back = dx > 0;
         const songView = dragEl.id === 'song';
-        const neighbor = songView ? neighborRow('#songbook_content ul.list', 'songId', window.song._id, back)
+        // a song or a reading: the next row's own link (#173); a songbook: the next songbook
+        const neighbor = songView ? neighborLink(back)
                                   : neighborRow('#songbooks_container ul.list', 'songbookId', window.songbook._id, back);
         if (neighbor) {
           row.style.transform = back ? 'translate3d(-100%, 0, 0)' : 'translate3d(100%, 0, 0)';
-          location.hash = songView ? '#' + formatSbID(window.songbook._id) + '&' + neighbor : '#' + neighbor;
+          location.hash = songView ? neighbor : '#' + neighbor;
         } else {
           location.hash = songView ? '#' + formatSbID(window.songbook._id) : '#songbooks';
         }

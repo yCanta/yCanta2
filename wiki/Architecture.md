@@ -26,9 +26,10 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **Hash router (`hashchanged()` in `index.html`)**: URLs split on `&` into `route?mode`
   segments (`_parseHashSection`):
   - `#<songbookId>&<songId>` — view a song inside a songbook (e.g. `#sb-allSongs&s-123`)
-  - `#<songbookId>&r-<encodedRef>` — view a Bible reading inside a songbook (issue #157,
-    e.g. `#sb-allSongs&r-Ps%2095%3A1`). In the Bible list (`#sb-bible`, issue #160), a verse its search
-    found opens its chapter with `?v<verse>` (`#sb-bible&r-John%203?v16`), scrolled to that verse (`showVerse`).
+  - `#<songbookId>&r-<ref>` — view a Bible reading inside a songbook (issue #157,
+    e.g. `#sb-allSongs&r-Ps_95:1,2`). The reference is written with spaces as underscores and `:` `,` `;`
+    left plain (`refInLink`, read back by `refFromLink`, issue #173). In the Bible list (`#sb-bible`, issue #160), a verse its search
+    found opens its chapter with `?v<verse>` (`#sb-bible&r-John_3?v16`), scrolled to that verse (`showVerse`).
     A translation other than the church's rides along as `?KJV` or `?v16.KJV`; `showReading(ref, translation)`
     reads it, and the reading's Export keeps it (`window.readingShown`). One picked with the chapter's buttons
     stays for the next chapters (`BibleList.pick`/`picked`)

@@ -931,7 +931,7 @@
       } else if (route.startsWith('sb-')) {
         routeHandledAndStop = await _handleSongbookRoute(piece, context.oldHashOb);
       } else if (route.startsWith('r-')) { // a reading in the book (#157)
-        const ref = decodeURIComponent(route.slice(2));
+        const ref = refFromLink(route.slice(2)); // John_3:16 in the link is John 3:16 (#173)
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
         // after the ?: a verse the Bible's search found (v18), a translation (KJV), or both (v18.KJV) (#160);
         // going to its Export, and back, keeps the translation that was on screen; in the Bible, one picked with

@@ -38,7 +38,7 @@ const BibleList = (() => {
   const row = (id, link, name) => ({ 'song-id': id, 'song-rev': '', 'song-search': '', 'song-status': '', 'song-deleted': false, link, name, facts: null });
   const header = book => row('section', `#${ID}&section`, escapeHtml(book.name));
   const note = text => row('section', `#${ID}&section`, `<span class="bible-note">${escapeHtml(text)}</span>`);
-  const readingHash = ref => `#${ID}&r-${encodeURIComponent(ref)}`;
+  const readingHash = ref => `#${ID}&r-${refInLink(ref)}`;
 
   // A chapter as a reading's reference: "Psalm 23", "John 3". A book with one chapter is all its verses, since
   // "Jude 1" means its first verse.

@@ -1625,8 +1625,14 @@ li[data-song-id="reading"] > a {
 #songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
   position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
 }
-.reading-translations {
-  margin-top: .75rem; /* the Bible's BSB, WEB, KJV buttons above a chapter (#160) */
+.buttonsRight > .reading-translations { /* the Bible's BSB, WEB, KJV in a chapter's header, beside full width (#160, #173) */
+  width: auto; /* not one icon's width, as the header's other buttons are */
+  gap: .25rem;
+  vertical-align: top;
+}
+.buttonsRight > .reading-translations button { /* small, as a word button in a header is (.btn-tiny); over .seg's size */
+  padding: .125rem .4375rem;
+  font-size: .875rem;
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */
