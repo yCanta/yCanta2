@@ -127,6 +127,7 @@
   --i-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5'/%3E%3Ccircle fill='black' stroke='none' cx='12' cy='7.8' r='1.2'/%3E%3C/svg%3E");
   --i-fullscreen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5'/%3E%3C/svg%3E");
   --i-shrink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4v6h6M10 20v-6H4M14 10l6.5-6.5M10 14l-6.5 6.5'/%3E%3C/svg%3E");
+  --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7'/%3E%3C/svg%3E");
   --i-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='white'/%3E%3Cpath d='M9.5 9.5l5 5M14.5 9.5l-5 5' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='8' fill='black' stroke='none' mask='url(%23m)'/%3E%3C/svg%3E");
 }
 .icon {
@@ -140,6 +141,7 @@
 #songbook_content.showStatus li:is([data-song-status="n"], [data-song-status="a"], [data-song-status="r"]) a:before, /* only a real status has a mark: a section, or a song being dragged in, has none */
 #songbook_content.showStatus li > button.status-btn::before,
 .yt-play.yt-search::after,
+#songbook_content li[data-song-video]:not([data-song-video=""]) > a::after,
 li[data-song-id="reading"] > a::before,
 #keyToggle .chevron::after,
 .version-pill .chevron::after,
@@ -2810,6 +2812,78 @@ select:has(option[value=""]:checked) ~ :is(input) {
 }
 .edit #songbook_content li > .toggle_comment { /* editing: beside the trash can, not on it */
   right: 2.6em;
+}
+/* A songbook's videos (#152). Editing, each song's video button sits left of the trash (and of the comments,
+   when they show): a pin once a video is picked for this songbook, else how many the song has saved, else a
+   search. Not editing, a picked song has a small pin after its name. */
+.edit #songbook_content li > .video-chip {
+  right: 2.6em;
+  display: inline-flex;
+  align-items: center;
+  gap: .15em;
+  font-size: .85rem;
+  color: var(--light-text-color);
+}
+.edit #songbook_content.showComments li > .video-chip {
+  right: 4.6em;
+}
+.edit #songbook_content li > .video-chip.picked {
+  color: var(--text-color);
+}
+#songbook_content li[data-song-video]:not([data-song-video=""]) > a::after {
+  --ico: var(--i-pin);
+  margin-left: .3em;
+  font-size: .85em;
+  color: var(--light-text-color);
+}
+.edit #songbook_content li[data-song-video] > a::after { /* editing, its button says so */
+  display: none;
+}
+/* The songbook's ▶ in its header, before the star: plays its videos in order. Drawn as the star and ⓘ are (a
+   flat box with the icon hung from its top), so the three sit level and in the same grey. */
+.buttonsRight > .sb-play {
+  position: relative;
+  height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  vertical-align: baseline;
+  color: var(--light-text-color);
+  cursor: pointer;
+}
+.buttonsRight > .sb-play .icon {
+  position: absolute;
+  left: .3rem;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/* The video picker's rows: the choice on the left, Listen on the right */
+.task-dialog .video-pick li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .35rem;
+}
+.task-dialog .video-pick label {
+  flex: 1;
+  margin: 0;
+}
+.task-dialog .video-pick small {
+  color: var(--light-text-color);
+}
+.video-pick-source {
+  margin: .75rem 0 .25rem;
+}
+.video-pick-words {
+  display: flex;
+  flex-wrap: wrap; /* on a phone, the button goes under the words */
+  align-items: center;
+  gap: .5rem;
+}
+.video-pick-words input {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 .toggle_comment[aria-expanded="true"] { /* its drawer is open */
   background-color: var(--song-color);

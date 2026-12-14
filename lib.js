@@ -2483,6 +2483,7 @@ function mapSongRowToValue(row) {
     'song-search':              search, // folded already, by each kind of row above (a song's comes from its cache)
     'song-status':              status,
     'song-deleted':             deleted,
+    'song-video':               validVideoId(row.video), // picked in the songbook's Edit (#152)
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
     'name': escapeHtml(title), // List.js shows it as page code: make it text (a section's title too)
     'facts': (deleted || isBookExtra(row.id)) ? null : songFacts(row.doc), // for the song filter (#84)
@@ -2521,6 +2522,7 @@ function setSongbookInfo(songbook) {
   if (!isSpecial) {
     titleEl.closest('.title').insertAdjacentHTML('beforeend', 
       `<span class="buttonsRight" id="sb_buttonsRight">
+        <button type="button" class="sb-play" aria-label="Play this songbook" title="Play this songbook's videos, in order" onclick="event.stopPropagation(); playSongbook()">${icon('play')}</button>
         <span class="star" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Favorite songbook" title="Favorite" onclick="event.stopPropagation(); toggleFavorite('${songbook._id}','fav_sbs')"></span>
         <info role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Songbook info" title="Info" onclick="event.stopPropagation(); loadInfo(false);"></info>
       </span>`);
@@ -2582,6 +2584,7 @@ function buildSongbookList(songs, target_class='songbook_content',
       { data: ['song-search'] },
       { data: ['song-status'] },
       { data: ['song-deleted'] },
+      { data: ['song-video'] }, // the video this row plays when the songbook plays (#152)
       { name: 'link', attr: 'href'},
       'name'
     ],
@@ -3163,6 +3166,7 @@ function addBookRowButtons(row) {
     row.prepend(statusBtn);
     labelStatusButton(row);
   }
+  addVideoChip(row); // which video it plays when the songbook plays (#152)
   const deleteButton = document.createElement('button');
   deleteButton.innerHTML = icon('trash');
   deleteButton.title = 'Take out of the songbook';
@@ -6254,6 +6258,164 @@ async function keepFoundVideo() {
   } catch (err) {
     notyf.error(escapeHtml(err.message || String(err)));
   }
+}
+
+// A YouTube video id as a song or a songbook row keeps it: 11 letters, numbers, - or _. Anything else gives ''.
+function validVideoId(id) {
+  return typeof id === 'string' && /^[-\w]{11}$/.test(id) ? id : '';
+}
+
+// ---- A songbook's Play (#152) ----
+// ▶ in a songbook's title plays the songbook in its order, one video for each song: the one picked for its row in
+// Edit, else the song's first saved video. Never a YouTube search: a search's top result can be a poor pick, and a
+// list made ahead should play what someone chose. A song with neither shows in Up next as skipped.
+async function playSongbook() {
+  const book = window.songbook;
+  if (!book?.songrefs) return;
+  const refs = book.songrefs.filter(ref => ref && !isBookExtra(ref.id));
+  let rows;
+  try {
+    rows = (await db.allDocs({ include_docs: true, keys: refs.map(ref => ref.id) })).rows;
+  } catch (err) {
+    reportDbError(err, "read the songbook's songs");
+    return;
+  }
+  const items = [];
+  refs.forEach((ref, i) => {
+    const doc = rows[i]?.doc;
+    if (!doc) return; // a deleted song
+    const id = validVideoId(ref.video) || songLinkIds(doc)[0] || '';
+    const [item] = songQueueItems(doc, [id], { hash: `#${book._id}&${doc._id}`, book: book.title });
+    if (!id) item.none = true;
+    items.push(item);
+  });
+  const first = items.findIndex(playable);
+  if (first < 0) {
+    notyf.error("No song in this songbook has a video yet. Edit the songbook to find one for each song.");
+    return;
+  }
+  logData('songbook-play', book._id);
+  playerQueue.items = items;
+  playerQueue.index = first;
+  openPlayer();
+  playQueueAt(first, true); // the tap on ▶ is the go-ahead (a player still loading starts it ready to play)
+  document.querySelector('#playerDock .player-next').open = true; // what's coming
+  showPlayerQueue();
+}
+
+// ---- Picking a songbook row's video, in Edit (#152) ----
+// Each song row in the songbook's Edit gets a small button beside its trash: ▶ and how many videos the song has
+// saved, a search (a song with none saved), or a pin once a video is picked for this row. It opens the song's saved videos and YouTube's results, each with
+// Listen (it plays in the player, beside the editor) and a circle to pick it. The pick is kept on the row and saved
+// with the songbook's Save. It's this songbook's choice: the song itself doesn't change.
+function addVideoChip(row) {
+  if (isBookExtra(row.dataset.songId) || row.dataset.songDeleted === 'true' || row.querySelector(':scope > .video-chip')) return;
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'video-chip';
+  chip.addEventListener('click', event => {
+    event.stopPropagation(); // not the row's click, which opens the song
+    pickRowVideo(row);
+  });
+  row.appendChild(chip);
+  showVideoChip(row);
+}
+async function showVideoChip(row) {
+  const chip = row.querySelector(':scope > .video-chip');
+  if (!chip) return;
+  const say = (html, words) => {
+    chip.innerHTML = html;
+    chip.title = words;
+    chip.setAttribute('aria-label', words);
+  };
+  chip.classList.toggle('picked', !!validVideoId(row.dataset.songVideo));
+  if (chip.classList.contains('picked')) return say(icon('pin'), 'A video is picked for this song in this songbook. Change it');
+  let count = 0;
+  try {
+    count = songLinkIds(await db.get(row.dataset.songId)).length;
+  } catch (err) { /* a song that can't be read: offer a search */ }
+  // small, beside the trash: the icon and how many, with the words for a mouse's hover and a screen reader
+  if (count) say(`${icon('play')}${count}`, `${count} ${count === 1 ? 'video' : 'videos'} saved: pick which one plays when the songbook plays`);
+  else say(icon('search'), 'No video saved for this song: find one on YouTube for this songbook');
+}
+
+async function pickRowVideo(row) {
+  let song;
+  try {
+    song = await db.get(row.dataset.songId);
+  } catch (err) {
+    reportDbError(err, 'read the song');
+    return;
+  }
+  const own = songLinkIds(song);
+  const picked = validVideoId(row.dataset.songVideo);
+  const hash = `#${window.songbook?._id}&${song._id}`;
+  const shown = new Set(own);
+  const choice = (id, label, note = '') => `<li><label><input type="radio" name="video" value="${id}"${picked === id ? ' checked' : ''}>
+      <span class="video-pick-name"${id ? ` data-video="${id}"` : ''}>${escapeHtml(label)}</span>${note ? ` <small>${escapeHtml(note)}</small>` : ''}</label>
+      ${id ? `<button type="button" class="btn btn-tiny" data-listen="${id}">${icon('play')} Listen</button>` : ''}</li>`;
+  const dialog = new TaskDialog(`Video for "${song.title}"`, { movable: true });
+  const choosing = dialog.run({
+    html: `<p>Pick the video this song plays when "${escapeHtml(window.songbook?.title || 'this songbook')}" plays.
+      Listen plays it in the player, beside the songbook. The song itself doesn't change.</p>
+      <ul class="backup-list video-pick">
+        ${choice('', own.length ? 'Its first saved video' : 'None: skipped when the songbook plays', own.length ? 'the usual' : '')}
+        ${picked && !own.includes(picked) ? choice(picked, 'The video picked before') : ''}
+        ${own.map((id, i) => choice(id, `Saved video ${i + 1}`)).join('')}
+      </ul>
+      <p class="video-pick-source"><small>Results from YouTube &middot; <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Terms</a> &middot; <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a></small></p>
+      <div class="video-pick-words">
+        <input type="search" name="words" aria-label="Words to search YouTube for" value="${escapeHtml(songSearchWords(song))}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="button" class="btn btn-tiny" data-search>${icon('search')} Search YouTube</button>
+      </div>
+      <ul class="backup-list video-pick" data-found></ul>`,
+    submit: 'Use this video',
+    action: values => validVideoId(values.video), // '': the usual one
+  });
+  if (picked) shown.add(picked);
+  const body = dialog.body;
+  // the saved videos' titles, from YouTube (they're kept only as links)
+  const nameVideos = () => body.querySelectorAll('.video-pick-name[data-video]').forEach(el => {
+    if (el.dataset.named) return;
+    el.dataset.named = 'yes';
+    videoTitle(el.dataset.video).then(title => { if (title) el.textContent = title; });
+  });
+  nameVideos();
+  const words = body.querySelector('[name="words"]');
+  const searchButton = body.querySelector('[data-search]');
+  const search = async () => {
+    if (!words.value.trim()) return;
+    searchButton.disabled = true;
+    try {
+      const results = await searchYouTube(words.value.trim(), songSearchLang(song));
+      const fresh = results.filter(result => !shown.has(result.videoId));
+      fresh.forEach(result => shown.add(result.videoId));
+      body.querySelector('[data-found]').insertAdjacentHTML('beforeend', fresh.map(result => choice(result.videoId, result.title, 'from YouTube')).join(''));
+      if (!fresh.length) notyf.success('No new videos for those words.');
+    } catch (err) {
+      dialog.showError(err);
+    } finally {
+      searchButton.disabled = false;
+    }
+  };
+  searchButton.addEventListener('click', search);
+  words.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault(); // Enter searches; it doesn't pick yet
+    search();
+  });
+  body.addEventListener('click', event => {
+    const listen = event.target.closest('[data-listen]');
+    if (!listen) return;
+    const id = listen.dataset.listen;
+    playSongNow(songQueueItems(song, [id], { hash, found: !own.includes(id) }));
+  });
+  if (!own.length) search(); // a song with no saved video: YouTube's results right away (one search, kept a month)
+  const id = await choosing;
+  dialog.close();
+  if (id === null) return; // cancelled
+  row.dataset.songVideo = id;
+  showVideoChip(row);
 }
 
 function makeUserNameDraggable() {

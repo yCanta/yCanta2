@@ -3089,6 +3089,10 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
         } else {
           const row = { id: songId, status: item.dataset.songStatus || 'n' };
           if (rowKeys.has(songId)) row.key = rowKeys.get(songId);
+          // the video this row plays when the songbook plays (#152), picked in Edit. Kept by the row itself, not
+          // by song (as the key is), so a song in the book twice can play two different videos.
+          const video = validVideoId(item.dataset.songVideo);
+          if (video) row.video = video;
           songbook.songrefs.push(row);
         }
       });
@@ -3281,7 +3285,7 @@ async function loadSongbook(songbook_id, forceReload=false) {
 
       const songDoc = songResult.rows.find(row => row.id === item.id);
       if (songDoc) {
-        return {...songDoc, status: item.status}; // a copy, so a song in the book twice keeps both statuses
+        return {...songDoc, status: item.status, video: item.video}; // a copy, so a song in the book twice keeps both statuses (and videos, #152)
       }
       return null;
     }).filter(Boolean);
