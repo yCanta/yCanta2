@@ -5858,37 +5858,72 @@ function openPlayingSong() {
   if (hash && location.hash !== hash) location.hash = hash;
 }
 
-// A song's own YouTube links; or, for a song with none, the top results of a YouTube search for its title
-// and authors (#151), done by the analytics Apps Script (analytics-backend/Youtube.gs), which keeps them a
-// month. Here they're kept for the visit, so ▶ again doesn't ask again.
+// A song's own YouTube links, from the song itself (#152: a song in a songbook or in Up next isn't the one on
+// screen, so it can't go by window.youtube_links). Each video once, in the order they're written.
+function songLinkIds(doc) {
+  const text = JSON.stringify(Array.isArray(doc?.content) ? doc.content : []);
+  const ids = [...text.matchAll(/youtu(?:\.be\/|be\.com\/(?:watch\?(?:[^\s"&]*&)*v=|embed\/|shorts\/))([-\w]{11})/g)].map(m => m[1]);
+  return [...new Set(ids)];
+}
+
+// The words a YouTube search sends for a song (#152): its title without notes in brackets ("(CH 642)"), its
+// first author only, and "lyrics". All the authors, word for word ("Dallan Forgaill (6th century) ..."), found
+// hymn-history talks and sheet music more than videos a group can sing along to.
+function songSearchWords(song, lyrics = true) {
+  const plain = text => String(text ?? '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const author = Array.isArray(song?.authors) ? song.authors.map(plain).find(Boolean) || '' : '';
+  return [plain(song?.title), author, lyrics ? 'lyrics' : ''].filter(Boolean).join(' ');
+}
+// The language YouTube should favor for a song: its own first language, else the church's usual one (#90)
+function songSearchLang(song) {
+  return songLangs(song)[0] || churchLang();
+}
+
+// A YouTube search (#151), done by the analytics Apps Script (analytics-backend/Youtube.gs), which keeps the
+// answers a month and counts the day's searches. Here answers are kept for the visit too, so asking again is free.
+// Gives back [{ videoId, title }].
 const youtubeSearches = {};
-async function songVideoIds(song, button) {
-  const own = youtubeIds(window.youtube_links || []);
-  if (own.length) return { ids: own, found: false };
-  if (youtubeSearches[song._id]) return youtubeSearches[song._id];
+async function searchYouTube(words, lang, button) {
+  const key = `${words.toLowerCase()}|${lang || ''}`;
+  if (youtubeSearches[key]) return youtubeSearches[key];
   if (!navigator.onLine) throw new Error("You're offline, so YouTube can't be searched.");
-  const authors = Array.isArray(song.authors) ? song.authors.join(' ') : '';
   button?.classList.add('searching');
   try {
     const response = await fetch(window.analyticsURL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // no CORS preflight, which Apps Script can't answer
-      body: JSON.stringify({ action: 'search', query: `${String(song.title || '')} ${authors}`.trim() }),
+      body: JSON.stringify({ action: 'search', query: words, lang }),
     });
     const answer = await response.json();
     if (answer.error) throw new Error(answer.error);
     const results = (answer.results || []).filter(result => /^[-\w]{11}$/.test(result.videoId));
-    if (!results.length) throw new Error('YouTube found no videos for this song.');
-    return youtubeSearches[song._id] = {
-      ids: results.map(result => result.videoId),
-      titles: Object.fromEntries(results.map(result => [result.videoId, result.title])), // shown before play
-      found: true,
-    };
+    if (!results.length) throw new Error('YouTube found no videos for that.');
+    results.forEach(result => { videoTitles[result.videoId] ||= Promise.resolve(result.title); });
+    return youtubeSearches[key] = results;
   } catch (err) {
     throw err instanceof TypeError || err instanceof SyntaxError ? new Error("Couldn't reach YouTube search. Try again later.") : err;
   } finally {
     button?.classList.remove('searching');
   }
+}
+
+// A song's videos: its own links; or, for a song with none, the top results of a YouTube search (#151). found:
+// they came from the search (the player says so, as YouTube's rules want, and offers Keep this video).
+async function songVideoIds(song, button) {
+  const own = songLinkIds(song);
+  if (own.length) return { ids: own, found: false };
+  const results = (await searchYouTube(songSearchWords(song), songSearchLang(song), button)).slice(0, 5);
+  return { ids: results.map(result => result.videoId), found: true };
+}
+
+// A video's title, for the ones a song saves only as a link: YouTube's oEmbed answers any page, with no key and
+// no daily limit. Kept for the visit. An empty title if it can't be had (offline, or the video is gone).
+const videoTitles = {};
+function videoTitle(id) {
+  return videoTitles[id] ||= fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`)
+    .then(response => (response.ok ? response.json() : {}))
+    .then(answer => String(answer.title || ''))
+    .catch(() => { delete videoTitles[id]; return ''; }); // try again another time
 }
 
 // "Keep this video" (the player, on found videos): the song gets the playing video as a comment line, the

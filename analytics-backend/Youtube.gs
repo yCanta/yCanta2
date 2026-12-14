@@ -1,13 +1,15 @@
 /**
  * yCanta - YouTube search for songs without video links (#151).
  *
- * The app sends { action: "search", query: "<title> <authors>" } (Server.gs routes it here) and gets back
- * { results: [{ videoId, title, channel }] }, or { error, limit: true } when today's searches are used up.
+ * The app sends { action: "search", query: "<title> <first author> lyrics", lang: "en" } (Server.gs routes it
+ * here) and gets back { results: [{ videoId, title, channel }] }, or { error, limit: true } when today's searches
+ * are used up. lang (the song's language, else the church's) asks YouTube to favor videos in it (#152).
  *
  * - No API key: Apps Script's built-in YouTube service (Resources > YouTube Data API v3, in appsscript.json)
  *   runs as the yCanta account that deploys the web app. Its first deploy asks that account for a YouTube
  *   permission.
- * - Each new search costs 100 of the 10,000 daily units (about 100 a day), so answers are kept: in the cache
+ * - Each new search costs 100 of the 10,000 daily units (about 100 a day), however many results it asks for (10,
+ *   so a songbook's editor has some to pick from, #152). So answers are kept: in the cache
  *   for 6 hours (fast), and in this sheet's "YouTube" tab for up to 30 days. YouTube's rules say kept results
  *   must be refreshed or deleted within 30 days, so older rows are searched again, and deleted when a new
  *   search is saved.
@@ -20,12 +22,15 @@ const YT_KEEP_DAYS = 30;
 const YT_DAILY_CAP = 90;
 const YT_TAB = 'YouTube';
 
-function getSearchResults(query) {
+function getSearchResults(query, lang) {
   query = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 200);
   if (!query) return { error: 'No query provided' };
+  lang = /^[a-z]{2}$/.test(String(lang || '')) ? String(lang) : ''; // YouTube takes two-letter codes; others search any language
 
   const cache = CacheService.getScriptCache();
-  const key = 'yt:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, query, Utilities.Charset.UTF_8));
+  // the language is part of what's kept: the same words in Spanish and in English are two searches
+  const asked = lang ? query + '|' + lang : query;
+  const key = 'yt:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, asked, Utilities.Charset.UTF_8));
   const cached = cache.get(key);
   if (cached) return JSON.parse(cached);
 
@@ -43,13 +48,15 @@ function getSearchResults(query) {
 
     if (!ytCountSearch()) return { error: "Today's YouTube searches are used up. Try again tomorrow.", limit: true };
 
-    const answer = YouTube.Search.list('snippet', {
+    const options = {
       q: query,
       type: 'video',
       videoEmbeddable: 'true', // only videos that can play inside yCanta
       safeSearch: 'strict',
-      maxResults: 5,
-    });
+      maxResults: 10, // the same cost as 5
+    };
+    if (lang) options.relevanceLanguage = lang;
+    const answer = YouTube.Search.list('snippet', options);
     const results = { results: (answer.items || []).map(item => ({
       videoId: item.id.videoId,
       title: ytText(item.snippet.title),
@@ -59,7 +66,7 @@ function getSearchResults(query) {
 
     // keep it: drop this query's old row and any row past 30 days, then add the new one
     const keep = rows.filter(row => row[0] !== key && new Date(row[3]).getTime() > fresh);
-    keep.push([key, query, json, new Date()]);
+    keep.push([key, asked, json, new Date()]);
     if (rows.length) sheet.getRange(2, 1, rows.length, 4).clearContent();
     sheet.getRange(2, 1, keep.length, 4).setValues(keep);
     cache.put(key, json, 21600);
