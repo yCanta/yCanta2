@@ -471,8 +471,11 @@ function dbChanges() {
         window.songbook_list.get('song-id', change.doc._id)
           .forEach(song => {
             // the row keeps its own status and its picked video (#152): those belong to the songbook, not the song
-            // (read from the row on the page: the Edit picker sets it there, and the list's own copy may be older)
-            const newValues = {...songData, 'song-status': song.values()['song-status'], 'song-video': song.elm?.dataset.songVideo || ''};
+            // (read from the row on the page: Edit's status button and video picker set them there, and the list's
+            // own copy may be older. A row the list hasn't drawn yet, hidden by a search, has only the list's copy.)
+            const kept = song.elm ? { 'song-status': song.elm.dataset.songStatus || '', 'song-video': song.elm.dataset.songVideo || '' }
+              : { 'song-status': song.values()['song-status'], 'song-video': song.values()['song-video'] };
+            const newValues = {...songData, ...kept};
             song.values(newValues);
           });
       }

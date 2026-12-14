@@ -6012,7 +6012,7 @@ async function loadSongPlayer(event) {
   const dock = document.getElementById('playerDock');
   // already on: just show the player
   if (!dock.hidden && queueItem()?.songId === song._id) return openPlayer();
-  const wasOpen = !dock.hidden, closes = playerQueue.closes;
+  const closes = playerQueue.closes;
   let videos;
   try {
     videos = await songVideoIds(song, event?.currentTarget);
@@ -6021,7 +6021,7 @@ async function loadSongPlayer(event) {
     notyf.error(escapeHtml(err.message));
     return;
   }
-  if (wasOpen && playerQueue.closes !== closes) return; // the player was closed while YouTube was searched: it stays closed
+  if (playerQueue.closes !== closes) return; // the player was closed while YouTube was searched: it stays closed
   logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
   playSongNow(songQueueItems(song, videos.ids, { found: videos.found, hash }));
 }
@@ -6069,7 +6069,7 @@ async function addSongToQueue(event) {
   playerQueue.items.push(...songQueueItems(song, ids, { found, hash }));
   logData('video-queue', song._id);
   // the list had played to its end: this one starts (the tap is the go-ahead)
-  if (window.player?.getPlayerState?.() === 0 && atEnd) {
+  if ((window.player?.getPlayerState?.() === 0 || queueItem()?.broken) && atEnd) { // ended, or stopped on one that can't play
     playQueueAt(nextPlayable(at - 1, 1, false), true);
   } else {
     showPlayerQueue();
@@ -6129,6 +6129,12 @@ function showPlayerQueue() {
   drawUpNext();
 }
 
+// What Up next holds right now (which one is on, and the videos after it, in order), to tell if rows drawn
+// earlier still match it
+function upNextKey() {
+  const { items, index } = playerQueue;
+  return `${index}:${items.slice(index + 1).map(item => item.id || '-').join(',')}`;
+}
 // Up next, in the window: each video after the one that's on, with its song's name. A tap plays it, ✕ takes it
 // out, and a drag (with a finger, after holding a moment) moves it.
 function drawUpNext() {
@@ -6139,7 +6145,8 @@ function drawUpNext() {
   fold.hidden = !next.length;
   fold.querySelector('.export-more-summary').textContent = `${next.length} ${next.length === 1 ? 'video' : 'videos'}`;
   const list = fold.querySelector('.player-next-list');
-  list.dataset.from = index; // the rows come after this one: a tap or drag checks the list hasn't moved on since
+  list.dataset.drawn = upNextKey(); // what the rows show: a tap or drag first checks the list is still that
+  delete list.dataset.stale;
   list.innerHTML = next.map(item => `<li${item.none ? ' class="none"' : ''}>
       <span class="player-next-text" role="button" tabindex="0" title="${item.none ? 'No video: it will be skipped' : 'Play this now'}">
         <span>${escapeHtml(item.none ? item.songTitle : item.title || 'A video of this song')}</span>
@@ -6158,13 +6165,19 @@ function drawUpNext() {
       ...SORTABLE_DRAG,
       filter: '.player-next-x',
       preventOnFilter: false,
+      // While a row is held the list isn't redrawn, so a video ending or Search more's results can change the list
+      // under it. Then the rows on screen are old: the drop or tap is ignored and the list is drawn as it is now.
+      // (Sortable lets go of the row before it ends the drag, so the redraw waits until the drag's end has looked.)
       onUnchoose() {
         window.sortableHolding = false;
-        if (+list.dataset.from !== playerQueue.index) drawUpNext(); // a video ended while a row was held
+        if (list.dataset.drawn !== upNextKey()) {
+          list.dataset.stale = 'yes';
+          setTimeout(drawUpNext);
+        }
       },
       onEnd(evt) {
         drawUpNext.movedAt = Date.now(); // the click a drag ends with doesn't play the row
-        if (+list.dataset.from !== playerQueue.index) return drawUpNext(); // the rows were old: show the list as it is
+        if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext();
         const from = playerQueue.index + 1 + evt.oldIndex, to = playerQueue.index + 1 + evt.newIndex;
         if (from !== to) playerQueue.items.splice(to, 0, ...playerQueue.items.splice(from, 1));
         drawUpNext();
@@ -6173,7 +6186,7 @@ function drawUpNext() {
     list.addEventListener('click', event => {
       const row = event.target.closest('li');
       if (!row || Date.now() - (drawUpNext.movedAt || 0) < 300) return;
-      if (+list.dataset.from !== playerQueue.index) return drawUpNext(); // old rows: show the list as it is now
+      if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext(); // old rows: show the list as it is now
       const at = playerQueue.index + 1 + [...list.children].indexOf(row);
       if (event.target.closest('.player-next-x')) {
         playerQueue.items.splice(at, 1);
@@ -6198,7 +6211,7 @@ function toggleSearchMore() {
   const item = queueItem();
   form.hidden = !form.hidden;
   if (form.hidden) return;
-  form.elements.words.value = item ? `${item.words} lyrics`.trim() : '';
+  form.elements.words.value = item?.words ? `${item.words} lyrics` : ''; // a song with no title starts empty, not "lyrics"
   form.elements.words.focus();
 }
 async function searchMoreVideos(event) {
@@ -6230,12 +6243,13 @@ async function searchMoreVideos(event) {
     notyf.success('No new videos: those are in the list already.');
     return;
   }
-  // after that song's videos, wherever they are now (another video may have started during the search), and
-  // never before the one on
+  // after that song's videos, wherever they are now (another video may have started during the search). If its
+  // song has already played, they go after the song that's on now, not in the middle of it.
+  const groupEnd = (at, group) => { while (at + 1 < items.length && items[at + 1].group === group) at++; return at; };
   let end = items.indexOf(item);
   if (end < 0) return; // its song was taken out of the list meanwhile
-  while (end + 1 < items.length && items[end + 1].group === item.group) end++;
-  end = Math.max(end, playerQueue.index);
+  end = groupEnd(end, item.group);
+  if (end < playerQueue.index) end = groupEnd(playerQueue.index, queueItem().group);
   items.splice(end + 1, 0, ...fresh.map(result => ({ ...item, id: result.videoId, title: result.title, found: true, none: false })));
   form.hidden = true;
   document.querySelector('#playerDock .player-next').open = true;
@@ -6266,6 +6280,7 @@ function onPlayerError() {
 
 function onPlayerStateChange(event){
   const state = window.player.getPlayerState();
+  if (state === 1) playerQueue.started = true; // playing (YouTube's own ▶ too): if it then fails, the next one plays on
   // a video ended: on to the next in the list; after the last, back to the first only when repeating
   if (state === 0) {
     const next = nextPlayable(playerQueue.index, 1, playerQueue.loop);
@@ -6466,7 +6481,7 @@ async function pickRowVideo(row) {
   if (id === null) return; // cancelled
   // The window doesn't block the page, so the edit may have ended (Save, Cancel, Reset) or the song been taken
   // out while it was open: then the row is gone, and the pick would be lost without a word.
-  if (!row.isConnected) {
+  if (!row.isConnected || !window.songbookEditing) {
     notyf.error(`The songbook's edit ended before you picked, so the video wasn't kept. Edit it again to pick one for "${escapeHtml(song.title || '')}".`);
     return;
   }
