@@ -5786,9 +5786,11 @@ function playerDockFlung(x) {
 // ✕ stops it, and the list is gone: it was for listening now (#152)
 function closePlayer() {
   pauseVideo();
+  // stop too: a pause that comes while a video is still starting up can be ignored, and it would play on with the
+  // window gone
+  try { window.player?.stopVideo?.(); } catch (error) { /* not ready yet: nothing is playing */ }
   const dock = document.getElementById('playerDock');
   dock.hidden = true;
-  document.body.classList.remove('player-open');
   playerQueue.items = [];
   playerQueue.index = 0;
   playerQueue.closes++; // a search still running for the list just closed adds nothing when it comes back
@@ -5984,11 +5986,25 @@ function openPlayer() {
     dock.dataset.look = 'dialog';
     dock.style.transform = `translate3d(calc(50vw - 50%), 4rem, 0)`;
   }
-  document.body.classList.add('player-open'); // a song's "+ Up next" shows only while the player is open
   setPlayerLook('dialog');
   // window.player is the page's <div id="player"> until YouTube's player takes its place: only that one has getPlayerState
   if (window.player?.getPlayerState || window.playerStarting) return;
   window.playerStarting = true; // a second ▶ while YouTube's code loads doesn't make a second player
+  // If YouTube's code only half loads (a weak connection), the player never gets ready. After a while we give up,
+  // so the next ▶ tries again instead of waiting forever.
+  const tries = openPlayer.tries = (openPlayer.tries || 0) + 1;
+  const giveUp = () => {
+    if (!window.playerStarting || openPlayer.tries !== tries) return;
+    window.playerStarting = false;
+    document.getElementById('yt_script')?.remove();
+    if (!window.YT?.Player) window.YT = undefined; // YouTube's code only loads again once its half-made YT is gone
+    // a player that never got ready: put back the empty spot it takes, for the next one
+    const spot = document.getElementById('player');
+    if (spot && spot.tagName !== 'DIV') spot.replaceWith(Object.assign(document.createElement('div'), { id: 'player' }));
+    window.player = undefined;
+    notyf.error("Couldn't load YouTube's player. Check the internet and try again.");
+  };
+  setTimeout(giveUp, 20000);
   const make = () => {
     window.player = new YT.Player('player', {
       height: '',
@@ -6007,7 +6023,10 @@ function openPlayer() {
   script.id = 'yt_script';
   script.src = "https://www.youtube.com/iframe_api";
   script.onload = () => {
-    const ready = () => (window.YT?.Player ? make() : setTimeout(ready, 100));
+    const ready = () => {
+      if (!window.playerStarting || openPlayer.tries !== tries) return; // given up
+      window.YT?.Player ? make() : setTimeout(ready, 100);
+    };
     ready();
   };
   script.onerror = () => {
@@ -6197,6 +6216,7 @@ function drawUpNext() {
         }
       },
       onEnd(evt) {
+        releasePress(); // a drag is over: the list is drawn as it is now
         drawUpNext.movedAt = Date.now(); // the click a drag ends with doesn't play the row
         if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext();
         const from = playerQueue.index + 1 + evt.oldIndex, to = playerQueue.index + 1 + evt.newIndex;
@@ -6205,6 +6225,7 @@ function drawUpNext() {
       },
     });
     list.addEventListener('click', event => {
+      releasePress(); // the tap's click is here: the list may be drawn again once it has looked
       const row = event.target.closest('li');
       if (!row || Date.now() - (drawUpNext.movedAt || 0) < 300) return;
       if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext(); // old rows: show the list as it is now
@@ -6217,11 +6238,22 @@ function drawUpNext() {
         playQueueAt(at, true);
       }
     });
-    list.addEventListener('pointerdown', () => { drawUpNext.pressed = true; });
-    const letGo = () => {
+    // On a phone the tap's click comes a little after the finger lifts, so the list stays as it is until that
+    // click (or, for a press that never makes one, a moment later)
+    const releasePress = () => {
+      clearTimeout(drawUpNext.letGoLater);
       if (!drawUpNext.pressed) return;
       drawUpNext.pressed = false;
-      setTimeout(() => { if (drawUpNext.skipped) drawUpNext(); }); // after the tap's click has had its turn
+      setTimeout(() => { if (drawUpNext.skipped) drawUpNext(); }); // after the click has had its turn
+    };
+    list.addEventListener('pointerdown', () => {
+      clearTimeout(drawUpNext.letGoLater);
+      drawUpNext.pressed = true;
+    });
+    const letGo = () => {
+      if (!drawUpNext.pressed) return;
+      clearTimeout(drawUpNext.letGoLater);
+      drawUpNext.letGoLater = setTimeout(releasePress, 400);
     };
     document.addEventListener('pointerup', letGo, true);
     document.addEventListener('pointercancel', letGo, true);
@@ -6241,15 +6273,21 @@ function toggleSearchMore() {
   const item = queueItem();
   form.hidden = !form.hidden;
   if (form.hidden) return;
+  form.forItem = item; // the search is for this song, even if the next one starts before Search is pressed
   form.elements.words.value = item?.words ? `${item.words} lyrics` : ''; // a song with no title starts empty, not "lyrics"
   form.elements.words.focus();
 }
 async function searchMoreVideos(event) {
   event.preventDefault();
   const form = event.currentTarget;
-  const item = queueItem();
+  const item = form.forItem || queueItem();
   const words = form.elements.words.value.trim();
   if (!item || !words) return;
+  if (!playerQueue.items.includes(item)) { // its song was taken out of the list: no search spent on it
+    notyf.error('That song is not in the list anymore.');
+    form.hidden = true;
+    return;
+  }
   const button = form.querySelector('button');
   const closes = playerQueue.closes;
   let results;
@@ -6311,6 +6349,7 @@ function onPlayerError(event) {
 }
 
 function onPlayerStateChange(event){
+  if (event.target !== window.player) return; // an old player that was given up on and put away
   const state = window.player.getPlayerState();
   if (state === 1) playerQueue.started = true; // playing (YouTube's own ▶ too): if it then fails, the next one plays on
   // a video ended: on to the next in the list; after the last, back to the first only when repeating
@@ -6370,7 +6409,7 @@ async function playSongbook() {
   const book = window.songbook;
   if (!book?.songrefs) return;
   const refs = book.songrefs.filter(ref => ref && !isBookExtra(ref.id));
-  playerQueue.choices++; // a song's ▶ still searching doesn't take over from the songbook
+  const closes = playerQueue.closes, choice = playerQueue.choices;
   let rows;
   try {
     rows = (await db.allDocs({ include_docs: true, keys: refs.map(ref => ref.id) })).rows;
@@ -6378,6 +6417,8 @@ async function playSongbook() {
     reportDbError(err, "read the songbook's songs");
     return;
   }
+  // while its songs were read, the player was closed or something else was picked to play: that stays
+  if (playerQueue.closes !== closes || playerQueue.choices !== choice) return;
   const items = [];
   refs.forEach((ref, i) => {
     const doc = rows[i]?.doc;
@@ -6390,8 +6431,9 @@ async function playSongbook() {
   const first = items.findIndex(playable);
   if (first < 0) {
     notyf.error("No song in this songbook has a video yet. Edit the songbook to find one for each song.");
-    return;
+    return; // nothing to play: a song's ▶ still searching plays when it comes back
   }
+  playerQueue.choices++; // a song's ▶ still searching doesn't take over from the songbook
   logData('songbook-play', book._id);
   playerQueue.items = items;
   playerQueue.index = first;
@@ -6447,7 +6489,8 @@ async function pickRowVideo(row) {
   }
   const own = songLinkIds(song);
   const picked = validVideoId(row.dataset.songVideo);
-  const hash = `#${window.songbook?._id}&${song._id}`;
+  // a songbook not saved yet has no address of its own: the player's song title then opens it in All Songs
+  const hash = window.songbook?._id === 'sb-new-songbook' ? '' : `#${window.songbook?._id}&${song._id}`;
   const shown = new Set(own);
   const choice = (id, label, note = '') => `<li><label><input type="radio" name="video" value="${id}"${picked === id ? ' checked' : ''}>
       <span class="video-pick-name"${id ? ` data-video="${id}"` : ''}>${escapeHtml(label)}</span>${note ? ` <small>${escapeHtml(note)}</small>` : ''}</label>

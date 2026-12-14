@@ -1279,7 +1279,9 @@ button.inline-icon:focus-visible {
 #song .yt-queue {
   font-size: .8em;
 }
-body:not(.player-open) .yt-queue { /* only while the player is open: with nothing on, ▶ plays it */
+/* only while the player is open: with nothing on, ▶ plays it. (It looks at the player itself, not a class on the
+   page: opening another song resets the page's classes.) */
+body:not(:has(#playerDock:not([hidden]))) .yt-queue {
   display: none;
 }
 .yt-queue.searching {
