@@ -470,7 +470,9 @@ function dbChanges() {
       if (window.songbook_list) {
         window.songbook_list.get('song-id', change.doc._id)
           .forEach(song => {
-            const newValues = {...songData, 'song-status': song.values()['song-status']};
+            // the row keeps its own status and its picked video (#152): those belong to the songbook, not the song
+            // (read from the row on the page: the Edit picker sets it there, and the list's own copy may be older)
+            const newValues = {...songData, 'song-status': song.values()['song-status'], 'song-video': song.elm?.dataset.songVideo || ''};
             song.values(newValues);
           });
       }
@@ -2283,13 +2285,12 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
       });
 
       // Set YouTube links
-      let regex = /(https?:\/\/)?(?:www\.)?(youtu(?:\.be\/([-\w]+)|be\.com\/watch\?v=([-\w]+)))\w/g;
-      const textContent = songEl.textContent;
       if (beside) { // the open song keeps its videos, Key and Chords; this card just shows the other version
         resolve('song_loaded');
         return;
       }
-      window.youtube_links = textContent.match(regex) || [];
+      // the same videos ▶ plays (lib.js songLinkIds, #152), so the search badge shows only when ▶ will search
+      window.youtube_links = songLinkIds(song);
       // Every song gets ▶ (#151): one with links plays them; one without searches YouTube, marked with a badge
       if (!song_rev) {
         const keyElement = songEl.querySelector('key');

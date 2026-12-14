@@ -5791,6 +5791,7 @@ function closePlayer() {
   document.body.classList.remove('player-open');
   playerQueue.items = [];
   playerQueue.index = 0;
+  playerQueue.closes++; // a search still running for the list just closed adds nothing when it comes back
   dock.querySelector('.player-search').hidden = true;
 }
 
@@ -5863,7 +5864,9 @@ function closePlayer() {
 // screen, so it can't go by window.youtube_links). Each video once, in the order they're written.
 function songLinkIds(doc) {
   const text = JSON.stringify(Array.isArray(doc?.content) ? doc.content : []);
-  const ids = [...text.matchAll(/youtu(?:\.be\/|be\.com\/(?:watch\?(?:[^\s"&]*&)*v=|embed\/|shorts\/))([-\w]{11})/g)].map(m => m[1]);
+  // A song's lines are saved as page code, so a typed & is kept as &amp; (in ?app=desktop&v=…). "videoseries"
+  // (in a playlist's embed link) is eleven letters long but not a video. Capitals don't matter in the address.
+  const ids = [...text.matchAll(/youtu(?:\.be\/|be\.com\/(?:watch\?(?:[^\s"&]*&(?:amp;)?)*v=|embed\/|shorts\/))(?!videoseries)([-\w]{11})/gi)].map(m => m[1]);
   return [...new Set(ids)];
 }
 
@@ -5872,8 +5875,12 @@ function songLinkIds(doc) {
 // hymn-history talks and sheet music more than videos a group can sing along to.
 function songSearchWords(song, lyrics = true) {
   const plain = text => String(text ?? '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-  const author = Array.isArray(song?.authors) ? song.authors.map(plain).find(Boolean) || '' : '';
-  return [plain(song?.title), author, lyrics ? 'lyrics' : ''].filter(Boolean).join(' ');
+  const authors = Array.isArray(song?.authors) ? song.authors : String(song?.authors ?? '').split(/[;\n]/); // old imports keep one string (a comma may be "Wesley, Charles")
+  const author = authors.map(plain).find(Boolean) || '';
+  const title = plain(song?.title);
+  // a song with no title or author words gives none: "lyrics" alone would spend a search on random videos
+  if (!title && !author) return '';
+  return [title, author, lyrics ? 'lyrics' : ''].filter(Boolean).join(' ');
 }
 // The language YouTube should favor for a song: its own first language, else the church's usual one (#90)
 function songSearchLang(song) {
@@ -5885,6 +5892,7 @@ function songSearchLang(song) {
 // Gives back [{ videoId, title }].
 const youtubeSearches = {};
 async function searchYouTube(words, lang, button) {
+  if (!String(words || '').trim()) throw new Error("This song has no title to search YouTube for.");
   const key = `${words.toLowerCase()}|${lang || ''}`;
   if (youtubeSearches[key]) return youtubeSearches[key];
   if (!navigator.onLine) throw new Error("You're offline, so YouTube can't be searched.");
@@ -5936,10 +5944,14 @@ function videoTitle(id) {
 // none (a songbook's song with no video: listed, and skipped) }.
 // index: the one on. Before it: the ones played (⏮ goes back to them). After it: Up next.
 // Closing the player empties it: it's for listening now, not a saved list.
-const playerQueue = { items: [], index: 0, loop: false };
+// closes: how many times the player was closed (a search that took a while checks it wasn't closed meanwhile).
+// started: whether the video on was asked to play, or only made ready. startWhenReady: a video asked to play
+// before YouTube's player was ready; it plays once it is.
+const playerQueue = { items: [], index: 0, loop: false, closes: 0, started: false, startWhenReady: false };
 let playerGroup = 0;
 const queueItem = () => playerQueue.items[playerQueue.index];
-const playable = item => !!(item && item.id && !item.none);
+// broken: YouTube said it can't play here (taken down, private, not allowed on other sites)
+const playable = item => !!(item && item.id && !item.none && !item.broken);
 
 // A song's videos, as items for the list. hash: the address that opens the song (in the songbook it was played from)
 function songQueueItems(song, ids, { found = false, hash = '', book = '' } = {}) {
@@ -5973,7 +5985,8 @@ function openPlayer() {
       playerVars: { 'autoplay': 0, 'controls': 1 },
       events: {
         'onReady': onPlayerReady,
-        'onStateChange': onPlayerStateChange
+        'onStateChange': onPlayerStateChange,
+        'onError': onPlayerError,
       }
     });
   };
@@ -5999,6 +6012,7 @@ async function loadSongPlayer(event) {
   const dock = document.getElementById('playerDock');
   // already on: just show the player
   if (!dock.hidden && queueItem()?.songId === song._id) return openPlayer();
+  const wasOpen = !dock.hidden, closes = playerQueue.closes;
   let videos;
   try {
     videos = await songVideoIds(song, event?.currentTarget);
@@ -6007,15 +6021,18 @@ async function loadSongPlayer(event) {
     notyf.error(escapeHtml(err.message));
     return;
   }
+  if (wasOpen && playerQueue.closes !== closes) return; // the player was closed while YouTube was searched: it stays closed
   logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
   playSongNow(songQueueItems(song, videos.ids, { found: videos.found, hash }));
 }
 
 // Play these now (a song's ▶, or Listen in a songbook's video picker), in place of the rest of the song that's
 // on. The ones played before it and Up next stay. With the player closed, they're the whole list.
-function playSongNow(items) {
+// start: play it right away (Listen's tap). Otherwise it plays straight on only if a video was playing; if not,
+// it waits for ▶ in the player, as a song's ▶ always has.
+function playSongNow(items, start = false) {
   const dock = document.getElementById('playerDock');
-  const wasPlaying = !dock.hidden && window.player?.getPlayerState?.() === 1; // a playing one goes straight on
+  const wasPlaying = start || (!dock.hidden && window.player?.getPlayerState?.() === 1);
   if (dock.hidden || !playerQueue.items.length) {
     playerQueue.items = items;
     playerQueue.index = 0;
@@ -6035,6 +6052,7 @@ async function addSongToQueue(event) {
   const song = window.song, hash = location.hash;
   const dock = document.getElementById('playerDock');
   if (dock.hidden || !playerQueue.items.length) return loadSongPlayer(event); // nothing on: it just plays
+  const closes = playerQueue.closes;
   let ids = songLinkIds(song), found = false;
   if (!ids.length) {
     try {
@@ -6045,12 +6063,14 @@ async function addSongToQueue(event) {
       return;
     }
   }
+  if (playerQueue.closes !== closes) return; // the player was closed while YouTube was searched
   const at = playerQueue.items.length;
+  const atEnd = nextPlayable(playerQueue.index, 1, false) < 0; // nothing left to play (skipped songs don't count)
   playerQueue.items.push(...songQueueItems(song, ids, { found, hash }));
   logData('video-queue', song._id);
   // the list had played to its end: this one starts (the tap is the go-ahead)
-  if (window.player?.getPlayerState?.() === 0 && playerQueue.index === at - 1) {
-    playQueueAt(at, true);
+  if (window.player?.getPlayerState?.() === 0 && atEnd) {
+    playQueueAt(nextPlayable(at - 1, 1, false), true);
   } else {
     showPlayerQueue();
   }
@@ -6063,7 +6083,9 @@ function playQueueAt(index, start) {
   if (!items.length) return;
   playerQueue.index = Math.min(Math.max(index, 0), items.length - 1);
   const item = queueItem();
-  if (playable(item) && window.player?.cueVideoById) {
+  playerQueue.started = !!start;
+  if (!window.player?.cueVideoById) playerQueue.startWhenReady = !!start; // YouTube's player is still loading
+  else if (playable(item)) {
     if (start) window.player.loadVideoById(item.id);
     else window.player.cueVideoById(item.id);
   }
@@ -6117,6 +6139,7 @@ function drawUpNext() {
   fold.hidden = !next.length;
   fold.querySelector('.export-more-summary').textContent = `${next.length} ${next.length === 1 ? 'video' : 'videos'}`;
   const list = fold.querySelector('.player-next-list');
+  list.dataset.from = index; // the rows come after this one: a tap or drag checks the list hasn't moved on since
   list.innerHTML = next.map(item => `<li${item.none ? ' class="none"' : ''}>
       <span class="player-next-text" role="button" tabindex="0" title="${item.none ? 'No video: it will be skipped' : 'Play this now'}">
         <span>${escapeHtml(item.none ? item.songTitle : item.title || 'A video of this song')}</span>
@@ -6135,8 +6158,13 @@ function drawUpNext() {
       ...SORTABLE_DRAG,
       filter: '.player-next-x',
       preventOnFilter: false,
+      onUnchoose() {
+        window.sortableHolding = false;
+        if (+list.dataset.from !== playerQueue.index) drawUpNext(); // a video ended while a row was held
+      },
       onEnd(evt) {
         drawUpNext.movedAt = Date.now(); // the click a drag ends with doesn't play the row
+        if (+list.dataset.from !== playerQueue.index) return drawUpNext(); // the rows were old: show the list as it is
         const from = playerQueue.index + 1 + evt.oldIndex, to = playerQueue.index + 1 + evt.newIndex;
         if (from !== to) playerQueue.items.splice(to, 0, ...playerQueue.items.splice(from, 1));
         drawUpNext();
@@ -6145,6 +6173,7 @@ function drawUpNext() {
     list.addEventListener('click', event => {
       const row = event.target.closest('li');
       if (!row || Date.now() - (drawUpNext.movedAt || 0) < 300) return;
+      if (+list.dataset.from !== playerQueue.index) return drawUpNext(); // old rows: show the list as it is now
       const at = playerQueue.index + 1 + [...list.children].indexOf(row);
       if (event.target.closest('.player-next-x')) {
         playerQueue.items.splice(at, 1);
@@ -6179,6 +6208,7 @@ async function searchMoreVideos(event) {
   const words = form.elements.words.value.trim();
   if (!item || !words) return;
   const button = form.querySelector('button');
+  const closes = playerQueue.closes;
   let results;
   button.disabled = true;
   button.textContent = 'Searching…';
@@ -6191,6 +6221,7 @@ async function searchMoreVideos(event) {
     button.disabled = false;
     button.textContent = 'Search';
   }
+  if (playerQueue.closes !== closes) return; // the player was closed meanwhile
   logData('video-search', `${item.songId} more`);
   const items = playerQueue.items;
   const have = new Set(items.filter(other => other.group === item.group).map(other => other.id));
@@ -6199,8 +6230,12 @@ async function searchMoreVideos(event) {
     notyf.success('No new videos: those are in the list already.');
     return;
   }
-  let end = playerQueue.index;
+  // after that song's videos, wherever they are now (another video may have started during the search), and
+  // never before the one on
+  let end = items.indexOf(item);
+  if (end < 0) return; // its song was taken out of the list meanwhile
   while (end + 1 < items.length && items[end + 1].group === item.group) end++;
+  end = Math.max(end, playerQueue.index);
   items.splice(end + 1, 0, ...fresh.map(result => ({ ...item, id: result.videoId, title: result.title, found: true, none: false })));
   form.hidden = true;
   document.querySelector('#playerDock .player-next').open = true;
@@ -6210,8 +6245,23 @@ async function searchMoreVideos(event) {
 
 function onPlayerReady(event) {
   window.playerStarting = false;
-  // the list as it is now (it may have changed while YouTube's code loaded): its video ready to play
-  playQueueAt(playerQueue.index, false);
+  // the list as it is now (it may have changed while YouTube's code loaded): its video ready to play, or playing
+  // when it was asked to play (a songbook's ▶, Listen)
+  const start = playerQueue.startWhenReady;
+  playerQueue.startWhenReady = false;
+  playQueueAt(playerQueue.index, start);
+}
+
+// A video YouTube can't play here: it's passed over, so a songbook with one dead link plays on to its next song
+// instead of stopping there.
+function onPlayerError() {
+  const item = queueItem();
+  if (!item || item.broken) return;
+  item.broken = true;
+  notyf.error(`This video can't play here: ${escapeHtml(item.songTitle)}`);
+  const next = nextPlayable(playerQueue.index, 1, playerQueue.loop);
+  if (next >= 0) playQueueAt(next, playerQueue.started);
+  else showPlayerQueue();
 }
 
 function onPlayerStateChange(event){
@@ -6408,12 +6458,18 @@ async function pickRowVideo(row) {
     const listen = event.target.closest('[data-listen]');
     if (!listen) return;
     const id = listen.dataset.listen;
-    playSongNow(songQueueItems(song, [id], { hash, found: !own.includes(id) }));
+    playSongNow(songQueueItems(song, [id], { hash, found: !own.includes(id) }), true); // the tap is the go-ahead
   });
   if (!own.length) search(); // a song with no saved video: YouTube's results right away (one search, kept a month)
   const id = await choosing;
   dialog.close();
   if (id === null) return; // cancelled
+  // The window doesn't block the page, so the edit may have ended (Save, Cancel, Reset) or the song been taken
+  // out while it was open: then the row is gone, and the pick would be lost without a word.
+  if (!row.isConnected) {
+    notyf.error(`The songbook's edit ended before you picked, so the video wasn't kept. Edit it again to pick one for "${escapeHtml(song.title || '')}".`);
+    return;
+  }
   row.dataset.songVideo = id;
   showVideoChip(row);
 }
