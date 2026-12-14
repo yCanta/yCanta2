@@ -2859,6 +2859,7 @@ select:has(option[value=""]:checked) ~ :is(input) {
   top: 0;
   width: 1.5rem;
   height: 1.5rem;
+  pointer-events: auto; /* the button's own box is flat, so the icon is what takes the tap (it passes it to the button) */
 }
 /* The video picker's rows: the choice on the left, Listen on the right */
 .task-dialog .video-pick li {

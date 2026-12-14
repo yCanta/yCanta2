@@ -2522,7 +2522,7 @@ function setSongbookInfo(songbook) {
   if (!isSpecial) {
     titleEl.closest('.title').insertAdjacentHTML('beforeend', 
       `<span class="buttonsRight" id="sb_buttonsRight">
-        <button type="button" class="sb-play" aria-label="Play this songbook" title="Play this songbook's videos, in order" onclick="event.stopPropagation(); playSongbook()">${icon('play')}</button>
+        <button type="button" class="sb-play" hidden aria-label="Play this songbook" title="Play this songbook's videos, in order" onclick="event.stopPropagation(); playSongbook()">${icon('play')}</button>
         <span class="star" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Favorite songbook" title="Favorite" onclick="event.stopPropagation(); toggleFavorite('${songbook._id}','fav_sbs')"></span>
         <info role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Songbook info" title="Info" onclick="event.stopPropagation(); loadInfo(false);"></info>
       </span>`);
@@ -6405,6 +6405,15 @@ function validVideoId(id) {
 // ▶ in a songbook's title plays the songbook in its order, one video for each song: the one picked for its row in
 // Edit, else the song's first saved video. Never a YouTube search: a search's top result can be a poor pick, and a
 // list made ahead should play what someone chose. A song with neither shows in Up next as skipped.
+// The songbook's ▶ shows only when there is something to play: a row with a picked video, or a song with a saved
+// link. It starts hidden; songs: the songbook's song records, as it opens.
+function showSongbookPlay(songs) {
+  const button = document.querySelector('#sb_buttonsRight .sb-play');
+  if (!button) return;
+  const picked = (window.songbook?.songrefs || []).some(ref => validVideoId(ref?.video));
+  button.hidden = !(picked || songs.some(doc => doc && !doc._deleted && songLinkIds(doc).length));
+}
+
 async function playSongbook() {
   const book = window.songbook;
   if (!book?.songrefs) return;

@@ -73,7 +73,8 @@ Amazing grace, how sweet the sound</pre>
       puts them next in line. "Open in YouTube" searches for the song on YouTube's own site.</p>`],
     ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
       order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
-      is skipped, and Up next says so. A songbook never plays a search result on its own.</p>
+      is skipped, and Up next says so. A songbook never plays a search result on its own, so its ${icon('play')} only
+      shows once at least one of its songs has a video.</p>
       <p>To pick, Edit the songbook. The small button beside a song's ${icon('trash')} shows how many videos it has
       (${icon('search')} if none). It lists them, and you can search YouTube for more. Listen plays one while you keep
       editing; pick one and Save. A ${icon('pin')} marks a song with a picked video. The pick belongs to this songbook only:

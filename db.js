@@ -478,6 +478,9 @@ function dbChanges() {
             const newValues = {...songData, ...kept};
             song.values(newValues);
           });
+        // a song in this songbook that now has a video link: the songbook's ▶ shows, if it wasn't there (#152)
+        const play = document.querySelector('#sb_buttonsRight .sb-play');
+        if (play?.hidden && window.songbook_list.get('song-id', change.doc._id).length && songLinkIds(change.doc).length) play.hidden = false;
       }
 
       // Update edit toggle songs list if exists
@@ -3306,7 +3309,8 @@ async function loadSongbook(songbook_id, forceReload=false) {
     }
     
     setSongbookInfo(result);
-    
+    showSongbookPlay(songResult.rows.map(row => row.doc)); // its ▶, if it has videos to play (#152)
+
     const titleEl = document.querySelector('#songbook_header .title');
     if (titleEl) {
       titleEl.dataset.userFav = window.user.fav_sbs.includes(result._id) ? 'true' : 'false';
