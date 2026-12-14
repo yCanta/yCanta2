@@ -5691,8 +5691,6 @@ function nextSongRev() { stepSongRev(-1); }
 // both can be open, and it keeps playing while you move between songs. It has three looks: a floating
 // window ('dialog'), a pill beside the floating button ('pill'), and a tab tucked on the screen's edge
 // ('tab'). Only CSS changes between them: YouTube's iframe is never moved, so it never reloads.
-const youtubeIds = links => links.map(link => link.match(/(be\/|v\=)([-\w]+)\S/)[0].replace('be/','').replace('v=',''));
-
 function setPlayerLook(look, side) {
   const dock = document.getElementById('playerDock');
   if (look === 'tab') {
@@ -5781,10 +5779,15 @@ function playerDockFlung(x) {
   return false;
 }
 
+// ✕ stops it, and the list is gone: it was for listening now (#152)
 function closePlayer() {
   pauseVideo();
   const dock = document.getElementById('playerDock');
   dock.hidden = true;
+  document.body.classList.remove('player-open');
+  playerQueue.items = [];
+  playerQueue.index = 0;
+  dock.querySelector('.player-search').hidden = true;
 }
 
 // a sideways swipe on the pill tucks it into a tab on that side, low on the screen
@@ -5851,12 +5854,6 @@ function closePlayer() {
     e.preventDefault();
   }, true);
 })();
-
-// the title in the player opens the song that's playing
-function openPlayingSong() {
-  const hash = document.getElementById('playerDock').dataset.songHash;
-  if (hash && location.hash !== hash) location.hash = hash;
-}
 
 // A song's own YouTube links, from the song itself (#152: a song in a songbook or in Up next isn't the one on
 // screen, so it can't go by window.youtube_links). Each video once, in the order they're written.
@@ -5926,66 +5923,46 @@ function videoTitle(id) {
     .catch(() => { delete videoTitles[id]; return ''; }); // try again another time
 }
 
-// "Keep this video" (the player, on found videos): the song gets the playing video as a comment line, the
-// way links are written in songs, so it plays that from now on without a search
-async function keepFoundVideo() {
-  const dock = document.getElementById('playerDock');
-  const videoId = window.player?.getVideoData?.()?.video_id;
-  if (!videoId) return;
-  try {
-    const doc = await db.get(dock.dataset.songId);
-    if (!canEdit(doc)) throw new Error("You're not allowed to change this song.");
-    if (!Array.isArray(doc.content)) throw new Error("This song can't take a link here. Add it in the editor.");
-    doc.content.push([{ type: 'comment' }, ['https://www.youtube.com/watch?v=' + videoId]]);
-    await saveWithHistory(savedByMe(doc));
-    logData('video-keep', `${doc._id} ${videoId}`);
-    delete youtubeSearches[doc._id];
-    dock.classList.remove('found');
-    notyf.success('Kept: this song now plays that video.');
-  } catch (err) {
-    notyf.error(err.message || String(err));
-  }
+// ---- The player's list: the song that's on, and Up next (#152) ----
+// yCanta keeps the list and loads one video at a time, rather than handing YouTube a playlist: once a video had
+// played, a new playlist (loadPlaylist/cuePlaylist) often kept showing the old video, or failed ("invalid parameter").
+// Each video in it is { id (YouTube's), title, songId, songTitle, songHash (the address that opens the song),
+// words (the song's title and first author, for Open in YouTube and Search more), lang, found (from a YouTube
+// search), canEdit (the song), group (the videos added together, one song's), book (the songbook being played),
+// none (a songbook's song with no video: listed, and skipped) }.
+// index: the one on. Before it: the ones played (⏮ goes back to them). After it: Up next.
+// Closing the player empties it: it's for listening now, not a saved list.
+const playerQueue = { items: [], index: 0, loop: false };
+let playerGroup = 0;
+const queueItem = () => playerQueue.items[playerQueue.index];
+const playable = item => !!(item && item.id && !item.none);
+
+// A song's videos, as items for the list. hash: the address that opens the song (in the songbook it was played from)
+function songQueueItems(song, ids, { found = false, hash = '', book = '' } = {}) {
+  const group = ++playerGroup;
+  const base = {
+    songId: song._id, songTitle: String(song.title || '(no title)'), songHash: hash || `#sb-allSongs&${song._id}`,
+    words: songSearchWords(song, false), lang: songSearchLang(song), canEdit: canEdit(song), group, book,
+  };
+  return ids.map(id => ({ ...base, id, found, title: '' }));
 }
 
-async function loadSongPlayer(event) {
+// The player on screen, as the floating window. It's made the first time: YouTube's code loads only then.
+function openPlayer() {
   const dock = document.getElementById('playerDock');
-  const song = window.song, hash = location.hash; // as when ▶ was pressed, even if a search takes a moment
-  let videos;
-  try {
-    videos = await songVideoIds(song, event?.currentTarget);
-  } catch (err) {
-    logData('video-search', `${song._id}: ${err.message}`); // analytics: searches that found nothing too
-    notyf.error(err.message);
-    return;
-  }
-  logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
-  const ids = videos.ids;
-  const sameSong = dock.dataset.songId === song._id && dock.dataset.ids === ids.join(' ');
-  dock.dataset.songId = song._id;
-  dock.dataset.ids = ids.join(' ');
-  dock.dataset.songHash = hash;
-  dock.classList.toggle('found', videos.found); // "Results from YouTube", and Keep for those who can edit
-  dock.classList.toggle('can-keep', videos.found && canEdit(song));
-  dock.querySelector('.player-title').textContent = song.title;
-  const wasHidden = dock.hidden;
-  dock.hidden = false;
-  if (wasHidden) {
+  if (dock.hidden) {
+    dock.hidden = false;
     // a fresh start: the floating window, at the top middle like the Info window
     dock.dataset.look = 'dialog';
     dock.style.transform = `translate3d(calc(50vw - 50%), 4rem, 0)`;
   }
+  document.body.classList.add('player-open'); // a song's "+ Up next" shows only while the player is open
   setPlayerLook('dialog');
-
-  // Already a player: swap this song's videos in. A playing one goes straight on to the new song.
-  if (window.player?.cueVideoById) {
-    if (!sameSong) setPlayerQueue(ids, videos.titles, window.player.getPlayerState?.() === 1);
-    return;
-  }
-  setPlayerQueue(ids, videos.titles, false, false); // the player starts it when it's ready (onPlayerReady)
-
-  // Helper function to create YouTube player
-  const createYouTubePlayer = () => {
-    return new YT.Player('player', {
+  // window.player is the page's <div id="player"> until YouTube's player takes its place: only that one has getPlayerState
+  if (window.player?.getPlayerState || window.playerStarting) return;
+  window.playerStarting = true; // a second ▶ while YouTube's code loads doesn't make a second player
+  const make = () => {
+    window.player = new YT.Player('player', {
       height: '',
       width: '100%',
       host: 'http://www.youtube-nocookie.com',
@@ -5996,39 +5973,287 @@ async function loadSongPlayer(event) {
       }
     });
   };
+  if (window.YT?.Player) return make();
+  const script = document.createElement('script');
+  script.id = 'yt_script';
+  script.src = "https://www.youtube.com/iframe_api";
+  script.onload = () => {
+    const ready = () => (window.YT?.Player ? make() : setTimeout(ready, 100));
+    ready();
+  };
+  script.onerror = () => {
+    window.playerStarting = false;
+    script.remove();
+    notyf.error("Couldn't load YouTube's player. Check the internet and try again.");
+  };
+  document.head.appendChild(script);
+}
 
-  // Load YouTube API if not already loaded
-  const loadYouTubeAPI = () => {
-    return new Promise((resolve) => {
-      if (!document.getElementById('yt_script')) {
-        const script = document.createElement('script');
-        script.id = 'yt_script';
-        script.src = "https://www.youtube.com/iframe_api";
-        document.head.appendChild(script);
+// ▶ under a song's title: this song, now. Up next stays as it was.
+async function loadSongPlayer(event) {
+  const song = window.song, hash = location.hash; // as when ▶ was pressed, even if a search takes a moment
+  const dock = document.getElementById('playerDock');
+  // already on: just show the player
+  if (!dock.hidden && queueItem()?.songId === song._id) return openPlayer();
+  let videos;
+  try {
+    videos = await songVideoIds(song, event?.currentTarget);
+  } catch (err) {
+    logData('video-search', `${song._id}: ${err.message}`); // analytics: searches that found nothing too
+    notyf.error(escapeHtml(err.message));
+    return;
+  }
+  logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
+  playSongNow(songQueueItems(song, videos.ids, { found: videos.found, hash }));
+}
 
-        script.onload = () => {
-          // Wait for YT.Player to be available
-          const checkYT = () => {
-            if (typeof YT !== 'undefined' && YT.Player) {
-              resolve();
-            } else {
-              setTimeout(checkYT, 100);
-            }
-          };
-          checkYT();
-        };
-      } else {
-        resolve();
+// Play these now (a song's ▶, or Listen in a songbook's video picker), in place of the rest of the song that's
+// on. The ones played before it and Up next stay. With the player closed, they're the whole list.
+function playSongNow(items) {
+  const dock = document.getElementById('playerDock');
+  const wasPlaying = !dock.hidden && window.player?.getPlayerState?.() === 1; // a playing one goes straight on
+  if (dock.hidden || !playerQueue.items.length) {
+    playerQueue.items = items;
+    playerQueue.index = 0;
+  } else {
+    const at = playerQueue.index, group = queueItem()?.group;
+    let end = at;
+    while (end < playerQueue.items.length && playerQueue.items[end].group === group) end++;
+    playerQueue.items.splice(at, end - at, ...items);
+  }
+  openPlayer();
+  playQueueAt(playerQueue.index, wasPlaying);
+}
+
+// "+ Up next" under a song's title, while the player is open: the song goes at the end of the list. All of its
+// own videos (take out the ones you don't want), or, for a song with none, YouTube's top result.
+async function addSongToQueue(event) {
+  const song = window.song, hash = location.hash;
+  const dock = document.getElementById('playerDock');
+  if (dock.hidden || !playerQueue.items.length) return loadSongPlayer(event); // nothing on: it just plays
+  let ids = songLinkIds(song), found = false;
+  if (!ids.length) {
+    try {
+      ids = [(await searchYouTube(songSearchWords(song), songSearchLang(song), event?.currentTarget))[0].videoId];
+      found = true;
+    } catch (err) {
+      notyf.error(escapeHtml(err.message));
+      return;
+    }
+  }
+  const at = playerQueue.items.length;
+  playerQueue.items.push(...songQueueItems(song, ids, { found, hash }));
+  logData('video-queue', song._id);
+  // the list had played to its end: this one starts (the tap is the go-ahead)
+  if (window.player?.getPlayerState?.() === 0 && playerQueue.index === at - 1) {
+    playQueueAt(at, true);
+  } else {
+    showPlayerQueue();
+  }
+  notyf.success(`Added to Up next: ${escapeHtml(song.title)}`);
+}
+
+// The video at index on screen: playing it (start) or ready to play
+function playQueueAt(index, start) {
+  const items = playerQueue.items;
+  if (!items.length) return;
+  playerQueue.index = Math.min(Math.max(index, 0), items.length - 1);
+  const item = queueItem();
+  if (playable(item) && window.player?.cueVideoById) {
+    if (start) window.player.loadVideoById(item.id);
+    else window.player.cueVideoById(item.id);
+  }
+  showPlayerQueue();
+}
+// The next video that can play after i (step 1) or before it (step -1), or -1. Past the list's end it goes
+// around to the other end only when wrap is on. A songbook's song with no video is passed over.
+function nextPlayable(i, step, wrap) {
+  const items = playerQueue.items, n = items.length;
+  for (let k = 1; k <= n; k++) {
+    const raw = i + step * k;
+    if ((raw < 0 || raw >= n) && !wrap) return -1;
+    const j = ((raw % n) + n) % n;
+    if (playable(items[j])) return j;
+  }
+  return -1;
+}
+// ⏮ ⏭ go around the ends of the list; a video that ends goes on to the next only up to the end, unless 🔁 is on
+function playerPrev() { const j = nextPlayable(playerQueue.index, -1, true); if (j >= 0) playQueueAt(j, true); }
+function playerNext() { const j = nextPlayable(playerQueue.index, 1, true); if (j >= 0) playQueueAt(j, true); }
+
+// What the player shows for the video that's on, and Up next
+function showPlayerQueue() {
+  const dock = document.getElementById('playerDock');
+  const { items, index } = playerQueue;
+  const item = queueItem();
+  const count = dock.querySelector('.player-count');
+  if (count) count.textContent = items.length > 1 ? `${index + 1}/${items.length}` : '';
+  dock.querySelector('.player-head').textContent = item?.book ? `Playing ${item.book}` : 'Playing';
+  dock.querySelector('.player-title').textContent = item?.songTitle || '';
+  // the video's title: from the search or YouTube's oEmbed (known before it plays), else from YouTube once it's loaded
+  const fromYouTube = window.player?.getVideoData?.();
+  const title = item?.title || (item && fromYouTube?.video_id === item.id ? fromYouTube.title : '') || '';
+  // two places: under the video in the window, beside the song's title in the pill
+  dock.querySelectorAll('.player-video-title').forEach(el => { el.textContent = title; });
+  if (item && !item.title && playable(item)) videoTitle(item.id).then(found => { if (found && !item.title) { item.title = found; showPlayerQueue(); } });
+  dock.classList.toggle('found', !!item?.found); // "Results from YouTube", and Keep for those who can edit
+  dock.classList.toggle('can-keep', !!(item?.found && item.canEdit));
+  const open = dock.querySelector('.player-open');
+  if (open) open.href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(item?.words || '');
+  drawUpNext();
+}
+
+// Up next, in the window: each video after the one that's on, with its song's name. A tap plays it, ✕ takes it
+// out, and a drag (with a finger, after holding a moment) moves it.
+function drawUpNext() {
+  const fold = document.querySelector('#playerDock .player-next');
+  if (!fold || window.sortableHolding) return; // not under a finger that's moving a row (it's drawn when it's let go)
+  const { items, index } = playerQueue;
+  const next = items.slice(index + 1);
+  fold.hidden = !next.length;
+  fold.querySelector('.export-more-summary').textContent = `${next.length} ${next.length === 1 ? 'video' : 'videos'}`;
+  const list = fold.querySelector('.player-next-list');
+  list.innerHTML = next.map(item => `<li${item.none ? ' class="none"' : ''}>
+      <span class="player-next-text" role="button" tabindex="0" title="${item.none ? 'No video: it will be skipped' : 'Play this now'}">
+        <span>${escapeHtml(item.none ? item.songTitle : item.title || 'A video of this song')}</span>
+        <small>${item.none ? 'No video, skipped' : escapeHtml(item.songTitle) + (item.found ? ', from YouTube' : '')}</small>
+      </span>
+      <button type="button" class="player-next-x" aria-label="Take it out of Up next" title="Take it out of Up next">${icon('close')}</button>
+    </li>`).join('');
+  next.filter(item => playable(item) && !item.title).forEach(item => videoTitle(item.id).then(found => {
+    if (!found || item.title) return;
+    item.title = found;
+    clearTimeout(drawUpNext.later);
+    drawUpNext.later = setTimeout(drawUpNext, 50); // many titles come back together: draw once
+  }));
+  if (!Sortable.get(list)) {
+    Sortable.create(list, {
+      ...SORTABLE_DRAG,
+      filter: '.player-next-x',
+      preventOnFilter: false,
+      onEnd(evt) {
+        drawUpNext.movedAt = Date.now(); // the click a drag ends with doesn't play the row
+        const from = playerQueue.index + 1 + evt.oldIndex, to = playerQueue.index + 1 + evt.newIndex;
+        if (from !== to) playerQueue.items.splice(to, 0, ...playerQueue.items.splice(from, 1));
+        drawUpNext();
+      },
+    });
+    list.addEventListener('click', event => {
+      const row = event.target.closest('li');
+      if (!row || Date.now() - (drawUpNext.movedAt || 0) < 300) return;
+      const at = playerQueue.index + 1 + [...list.children].indexOf(row);
+      if (event.target.closest('.player-next-x')) {
+        playerQueue.items.splice(at, 1);
+        showPlayerQueue();
+      } else if (playable(playerQueue.items[at])) {
+        playQueueAt(at, true);
       }
     });
-  };
+    list.addEventListener('keydown', event => {
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('.player-next-text')) {
+        event.preventDefault();
+        event.target.click();
+      }
+    });
+  }
+}
 
-  // Main function logic
-  loadYouTubeAPI().then(() => {
-    window.player = createYouTubePlayer();
-  }).catch(error => {
-    console.error('Error loading YouTube player:', error);
-  });
+// Search more (in the window): YouTube's results for the words in the box (the song's title and first author,
+// and "lyrics"), which can be changed. The new ones go right after the song that's on.
+function toggleSearchMore() {
+  const form = document.querySelector('#playerDock .player-search');
+  const item = queueItem();
+  form.hidden = !form.hidden;
+  if (form.hidden) return;
+  form.elements.words.value = item ? `${item.words} lyrics`.trim() : '';
+  form.elements.words.focus();
+}
+async function searchMoreVideos(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const item = queueItem();
+  const words = form.elements.words.value.trim();
+  if (!item || !words) return;
+  const button = form.querySelector('button');
+  let results;
+  button.disabled = true;
+  button.textContent = 'Searching…';
+  try {
+    results = await searchYouTube(words, item.lang);
+  } catch (err) {
+    notyf.error(escapeHtml(err.message));
+    return;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Search';
+  }
+  logData('video-search', `${item.songId} more`);
+  const items = playerQueue.items;
+  const have = new Set(items.filter(other => other.group === item.group).map(other => other.id));
+  const fresh = results.filter(result => !have.has(result.videoId));
+  if (!fresh.length) {
+    notyf.success('No new videos: those are in the list already.');
+    return;
+  }
+  let end = playerQueue.index;
+  while (end + 1 < items.length && items[end + 1].group === item.group) end++;
+  items.splice(end + 1, 0, ...fresh.map(result => ({ ...item, id: result.videoId, title: result.title, found: true, none: false })));
+  form.hidden = true;
+  document.querySelector('#playerDock .player-next').open = true;
+  showPlayerQueue();
+  notyf.success(`${fresh.length} ${fresh.length === 1 ? 'video' : 'videos'} from YouTube are next.`);
+}
+
+function onPlayerReady(event) {
+  window.playerStarting = false;
+  // the list as it is now (it may have changed while YouTube's code loaded): its video ready to play
+  playQueueAt(playerQueue.index, false);
+}
+
+function onPlayerStateChange(event){
+  const state = window.player.getPlayerState();
+  // a video ended: on to the next in the list; after the last, back to the first only when repeating
+  if (state === 0) {
+    const next = nextPlayable(playerQueue.index, 1, playerQueue.loop);
+    if (next >= 0) return playQueueAt(next, true);
+  }
+  showPlayerQueue();
+  // every play button of the player (the window's and the tab's) shows play or pause
+  const playing = state === 1;
+  document.querySelectorAll('#playerDock .player-play').forEach(button => { button.innerHTML = icon(playing ? 'pause' : 'play'); });
+  document.getElementById('playerDock').classList.toggle('playing', playing);
+}
+
+// 🔁: the list starts over after its last video (a single video plays again)
+function toggleLoop(){
+  playerQueue.loop = !playerQueue.loop;
+  document.getElementById('loop')?.classList.toggle('looping', playerQueue.loop);
+}
+
+// the title in the player opens the song that's playing
+function openPlayingSong() {
+  const hash = queueItem()?.songHash;
+  if (hash && location.hash !== hash) location.hash = hash;
+}
+
+// "Keep this video" (the player, on found videos): the song gets the playing video as a comment line, the
+// way links are written in songs, so it plays that from now on without a search
+async function keepFoundVideo() {
+  const item = queueItem();
+  if (!playable(item)) return;
+  try {
+    const doc = await db.get(item.songId);
+    if (!canEdit(doc)) throw new Error("You're not allowed to change this song.");
+    if (!Array.isArray(doc.content)) throw new Error("This song can't take a link here. Add it in the editor.");
+    doc.content.push([{ type: 'comment' }, ['https://www.youtube.com/watch?v=' + item.id]]);
+    await saveWithHistory(savedByMe(doc));
+    logData('video-keep', `${doc._id} ${item.id}`);
+    playerQueue.items.forEach(other => { if (other.songId === item.songId && other.id === item.id) other.found = false; });
+    showPlayerQueue();
+    notyf.success('Kept: this song now plays that video.');
+  } catch (err) {
+    notyf.error(escapeHtml(err.message || String(err)));
+  }
 }
 
 function makeUserNameDraggable() {
@@ -6087,68 +6312,6 @@ function makeUserNameDraggable() {
   container.addEventListener('touchmove', handleDrag, { passive: false });
 }
 makeUserNameDraggable();
-
-// The player's list: the song's videos, which one is on, and whether the list repeats. yCanta keeps it and
-// loads one video at a time, rather than handing YouTube a playlist: once a video had played, a new
-// playlist (loadPlaylist/cuePlaylist) often kept showing the old video, or failed ("invalid parameter").
-const playerQueue = { ids: [], titles: {}, index: 0, loop: false };
-
-// a new list: cued at its first video, or playing it (start), and on screen if the player is ready (load)
-function setPlayerQueue(ids, titles = {}, start = false, load = true) {
-  playerQueue.ids = ids;
-  playerQueue.titles = titles || {};
-  playerQueue.index = 0;
-  if (load) playQueueAt(0, start);
-  else showPlayerQueue();
-}
-function playQueueAt(index, start) {
-  const n = playerQueue.ids.length;
-  if (!n || !window.player?.cueVideoById) return;
-  playerQueue.index = (index + n) % n;
-  const id = playerQueue.ids[playerQueue.index];
-  if (start) window.player.loadVideoById(id);
-  else window.player.cueVideoById(id);
-  showPlayerQueue();
-}
-function playerPrev() { playQueueAt(playerQueue.index - 1, true); }
-function playerNext() { playQueueAt(playerQueue.index + 1, true); }
-
-// "2/5", and the video's title: from the search (known before it plays), else from YouTube once it's loaded
-function showPlayerQueue() {
-  const n = playerQueue.ids.length;
-  const count = document.querySelector('#playerDock .player-count');
-  if (count) count.textContent = n > 1 ? `${playerQueue.index + 1}/${n}` : '';
-  const id = playerQueue.ids[playerQueue.index];
-  const fromYouTube = window.player?.getVideoData?.();
-  const title = playerQueue.titles[id] || (fromYouTube?.video_id === id ? fromYouTube.title : '') || '';
-  // two places: under the video in the window, beside the song's title in the pill
-  document.querySelectorAll('#playerDock .player-video-title').forEach(el => { el.textContent = title; });
-}
-
-function onPlayerReady(event) {
-  // the videos of the song whose ▶ was pressed last (it may have changed while YouTube's code loaded)
-  playQueueAt(0, false);
-}
-
-function onPlayerStateChange(event){
-  const state = window.player.getPlayerState();
-  // a video ended: on to the next in the list; after the last, back to the first only when repeating
-  if (state === 0) {
-    const last = playerQueue.index >= playerQueue.ids.length - 1;
-    if (!last || playerQueue.loop) return playQueueAt(playerQueue.index + 1, true);
-  }
-  showPlayerQueue();
-  // every play button of the player (the window's and the tab's) shows play or pause
-  const playing = state === 1;
-  document.querySelectorAll('#playerDock .player-play').forEach(button => { button.innerHTML = icon(playing ? 'pause' : 'play'); });
-  document.getElementById('playerDock').classList.toggle('playing', playing);
-}
-
-// 🔁: the list starts over after its last video (a single video plays again)
-function toggleLoop(){
-  playerQueue.loop = !playerQueue.loop;
-  document.getElementById('loop')?.classList.toggle('looping', playerQueue.loop);
-}
 
 function pauseVideo() {
   try {

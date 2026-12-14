@@ -1172,15 +1172,117 @@ button.inline-icon:focus-visible {
   display: inline-block;
   margin: .25rem 0 0;
 }
+/* #152: Search more and Open in YouTube, Search more's box, and Up next: only in the window, not docked */
+#playerDock .player-more,
+#playerDock .player-search,
+#playerDock .player-next {
+  display: none;
+}
+#playerDock[data-look="dialog"] .player-more {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-top: .5rem;
+}
+#playerDock .player-more .btn {
+  margin: 0 !important;
+  font-size: .8rem;
+  text-decoration: none;
+  color: inherit;
+}
+#playerDock[data-look="dialog"] .player-search:not([hidden]) {
+  display: flex;
+  gap: .25rem;
+  margin-top: .5rem;
+}
+#playerDock .player-search input {
+  flex: 1;
+  min-width: 0;
+}
+#playerDock .player-search .btn {
+  margin: 0 !important;
+}
+#playerDock[data-look="dialog"] .player-next:not([hidden]) {
+  display: block;
+  margin: .75rem 0 0;
+  text-align: left;
+}
+#playerDock .player-next > summary {
+  padding: .4rem .9rem;
+  font-size: .9rem;
+}
+#playerDock .player-next-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(15rem, 35vh); /* longer lists scroll in it; the window stays on the screen */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#playerDock .player-next-list li {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .3rem .25rem .3rem .75rem;
+  border-top: 1px solid var(--line-color);
+  cursor: grab; /* a row drags to a new place */
+}
+#playerDock .player-next-list li:first-child {
+  border-top: 0;
+}
+#playerDock .player-next-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  line-height: 1.25;
+}
+#playerDock .player-next-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .85rem;
+}
+#playerDock .player-next-text small,
+#playerDock .player-next-list li.none .player-next-text span { /* a songbook's song with no video: grey, skipped */
+  color: var(--light-text-color);
+  font-size: .7rem;
+}
+#playerDock .player-next-list li.none .player-next-text span {
+  font-size: .85rem;
+}
+#playerDock .player-next-x {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+}
+/* Open, Up next makes the window taller: its round ends get more room, so the list stays inside the shape */
+#playerDock[data-look="dialog"]:has(.player-next[open]:not([hidden])) {
+  padding-bottom: 2.5rem;
+}
 /* ▶ under a song's title (#151): a song with no video links gets a search badge on its bottom right corner;
    it spins (the task dialog's spinner) while YouTube is searched */
 .yt-play {
   position: relative;
 }
-#song .yt-play { /* ▶ under a song's title: smaller than other buttons, in the song's color */
+#song .yt-play, /* ▶ under a song's title: smaller than other buttons, in the song's color */
+#song .yt-queue { /* and "+ Up next" beside it (#152) */
   padding: .3125rem .5rem;
   margin: 0 .5rem 0 0;
   background-color: var(--highlight-color);
+}
+#song .yt-queue {
+  font-size: .8em;
+}
+body:not(.player-open) .yt-queue { /* only while the player is open: with nothing on, ▶ plays it */
+  display: none;
+}
+.yt-queue.searching {
+  cursor: progress;
+  opacity: .6;
 }
 .yt-play.yt-search::after {
   --ico: var(--i-search);

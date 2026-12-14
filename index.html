@@ -684,6 +684,20 @@
         <small>Results from YouTube &middot; <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Terms</a> &middot; <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a></small>
         <button type="button" class="btn btn-small player-keep" onclick="keepFoundVideo()" title="Save this video's link in the song">Keep this video</button>
       </div>
+      <!-- #152: more videos of this song from YouTube (the words can be changed), or YouTube's own search page -->
+      <div class="player-more">
+        <button type="button" class="btn btn-tiny" onclick="toggleSearchMore()" title="Search YouTube for more videos of this song"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg> Search more</button>
+        <a class="btn btn-tiny player-open" href="https://www.youtube.com/" target="_blank" rel="noopener" onclick="pauseVideo()" title="Search for this song on YouTube's own site">Open in YouTube</a>
+      </div>
+      <form class="player-search" hidden onsubmit="searchMoreVideos(event)">
+        <input type="search" name="words" aria-label="Words to search YouTube for" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="btn btn-tiny">Search</button>
+      </form>
+      <!-- #152: the videos lined up after this one (lib.js drawUpNext) -->
+      <details class="export-more player-next" hidden>
+        <summary><span class="export-more-title">Up next</span> <small class="export-more-summary"></small></summary>
+        <ol class="player-next-list"></ol>
+      </details>
       <div class="player-foot">
         <button type="button" class="btn player-min" onclick="setPlayerLook('pill')" title="Minimize it to the bottom"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#chevron-down"/></svg> Minimize</span></button>
         <button type="button" class="btn" onclick="closePlayer()" title="Stop and close" aria-label="Stop and close"><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>

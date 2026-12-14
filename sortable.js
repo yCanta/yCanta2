@@ -143,8 +143,9 @@ function dragDialog(dialogEl = document.getElementById('dialog'), onSettle = nul
       if (this.el.dataset.look && this.el.dataset.look !== 'dialog') return;
       // a TaskDialog minimized to its bar: a tap there opens it again, it doesn't drag
       if (this.el.classList.contains('minimized')) return;
-      // its buttons and menus are controls, not handles (a tap that wobbles shouldn't fling it away)
-      if (this.el.id !== 'dialog' && e.target.closest('button, select, label')) return;
+      // its buttons, menus and boxes are controls, not handles (a tap that wobbles shouldn't fling it away), and the
+      // player's Up next list drags its own rows (#152)
+      if (this.el.id !== 'dialog' && e.target.closest('button, select, label, input, .player-next')) return;
 
       // did it start in a part of the dialog that scrolls (its text)? that part keeps scrolling by touch
       this.fromScroller = false;

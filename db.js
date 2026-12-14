@@ -2300,6 +2300,13 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
         youtubeButton.innerHTML = icon('play');
         youtubeButton.onclick = loadSongPlayer;
         keyElement.before(youtubeButton);
+        // and, while the player is open, "+ Up next": this song after what's lined up (#152)
+        const queueButton = document.createElement('button');
+        queueButton.className = 'btn yt-queue';
+        queueButton.title = 'Play this song after the videos lined up in the player';
+        queueButton.innerHTML = `${icon('plus')} Up next`;
+        queueButton.onclick = addSongToQueue;
+        keyElement.before(queueButton);
       }
 
       // Update song placement in songbook
