@@ -25,6 +25,7 @@ and [Testing](Testing.md).
 | "Importing songs" | `import.js` (`importSongV1`, `importSongV2`) |
 | "Bible readings / passages" | `bible.js` module `Bible`; text files in `bible/<translation>/`, rebuilt with `node bible/build.mjs` |
 | "The Bible in the Songbooks list, its chapters and its search" | `bible-list.js` module `BibleList` (`open`, `search`); `loadSongbook` opens it for `sb-bible`; its row is `showBibleRow` in `db.js`. The same search finds verses by their words in a reading's box in the songbook editor: `BibleList.verses`, shown by `readingChoices` in `lib.js` (`editReading`), and after `v:` in the presentation's search box (`searchVerses` in `presentation.js`, which reaches the app's `window.BibleList` from its frame) |
+| "The YouTube player, Up next, songbook Play" | `lib.js` player section: `loadSongPlayer` (a song's ▶), `addSongToQueue` ("+ Up next"), `playerQueue`/`drawUpNext`, `searchMoreVideos`; `playSongbook` and the Edit video picker `pickRowVideo` (a row's `video`, saved by `saveSongbook` in `db.js`). Searches go through `searchYouTube` → `analytics-backend/Youtube.gs` (#151, #152) |
 | "Analytics / stats" | `analytics.js` (client queue) → `analytics-backend/Analytics.gs` |
 | "Offline mode / install / updating the app" | `sw.js` (service worker; bump `CACHE_VERSION` per release). Offline state: `db.js` sets `html.offline`; the banner text and look are in `style.css` (`html.offline::after`) |
 | "Sync problems / conflicted copies" | `db.js` `setUpSyncHandler`, `reconnectSync`, `dbChanges()` |

@@ -61,6 +61,24 @@ Amazing grace, how sweet the sound</pre>
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
       button in front of a song's name to change it. Export can print only the ones you pick.</p>`],
   ]},
+  { id: 'listen', title: 'Listening', items: [
+    ['Playing a song', `<p>The ${icon('play')} under a song's title plays its videos in a window you can move around. A song
+      with no video saved plays the top YouTube results for it, and says so. If you can edit the song, "Keep this video"
+      saves the one playing in the song. ${icon('chevron-down')} Minimize shrinks the player to a bar at the bottom, and it
+      keeps playing while you look at other songs.</p>`],
+    ['Up next', `<p>While something plays, each song has "${icon('plus')} Up next". It adds that song's videos to the end of the
+      list, so you can line up songs as you find them. Open "Up next" in the player to see what's coming: ${icon('close')}
+      takes one out, a drag moves it, and a tap plays it. Closing the player clears the list.</p>`],
+    ['Other videos', `<p>"Search more" looks on YouTube for more videos of the song playing, with words you can change, and
+      puts them next in line. "Open in YouTube" searches for the song on YouTube's own site.</p>`],
+    ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
+      order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
+      is skipped, and Up next says so. A songbook never plays a search result on its own.</p>
+      <p>To pick, Edit the songbook. The small button beside a song's ${icon('trash')} shows how many videos it has
+      (${icon('search')} if none). It lists them, and you can search YouTube for more. Listen plays one while you keep
+      editing; pick one and Save. A ${icon('pin')} marks a song with a picked video. The pick belongs to this songbook only:
+      the song itself doesn't change, and a song listed twice can play two different videos.</p>`],
+  ]},
   { id: 'present', title: 'Presenting', items: [
     ['Starting', `<p>Open a songbook and choose Present (in its menu button). The words fill the screen. Press Space for the
       part people sing next, and h or the Menu button for Help & Settings. Esc twice, or ${icon('close')} Leave, goes back.</p>`],
