@@ -1789,6 +1789,9 @@ li[data-song-id="reading"] > a {
   background-color: var(--highlight-color);
   transition: background-color .5s;
 }
+html.listening .reading-text p[data-verse] { /* while a recording is on, a tap on a verse moves the reader there (#173) */
+  cursor: pointer;
+}
 /* A reading open in the song column: its verses, and the translation they're from (#157) */
 .reading-text {
   padding: .25rem 0 1rem;

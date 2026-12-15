@@ -83,8 +83,10 @@ Amazing grace, how sweet the sound</pre>
     ['Listening to the Bible', `<p>If your church has a Bible recording turned on, a chapter has "${icon('play')} Listen" at the
       top right, before the translation chip. It plays someone reading that chapter aloud, starting at its first verse. The
       verse being read is lit up and kept on screen, and when the chapter ends the page turns to the next one. Scroll
-      yourself and the page stops following; "${icon('play')} Follow along" at the bottom picks it up again. A reading in a
-      songbook has Listen too, and stops after its last verse. Listen isn't in presentations.</p>
+      yourself and the page stops following; "${icon('play')} Follow along" at the bottom picks it up again. Tap a verse
+      to have the reader go to it. Go to another chapter (its arrows, a swipe, or the list) and the reader comes along,
+      from its start; a paused reader stays paused. A reading in a songbook has Listen too, and stops after its last
+      verse. Listen isn't in presentations.</p>
       <p>The recording reads its own translation, so a word here and there may not match the one on screen. A church admin
       picks which recordings to show under Bible in the Admin panel; they're off until turned on.</p>`],
   ]},

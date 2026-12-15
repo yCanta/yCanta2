@@ -122,6 +122,9 @@ recording in the YouTube player at the reading's first verse.
 - While it plays, `followListen` in `lib.js` checks the time four times a second. It lights the verse, keeps it on
   screen unless you've scrolled away ("Follow along" brings it back), turns the page in the Bible when the chapter
   ends, and pauses after the last verse of a songbook reading.
+- It goes the other way too (`moveListen`): a tap on a verse moves the reader there (`Recordings.find`), and
+  opening another chapter in the Bible while a recording is on takes the reader to its start (`listenAlong`, called
+  by `showReading`). A page turn the player made itself is told apart because the reader is already in that chapter.
 - `node recordings/build.mjs <id> <captions folder> <playlist.tsv>` builds `recordings/<id>.json` by matching each
   video's captions to the verses' words. The caption files belong to the reader, so they stay out of this public
   repo. `playlist.tsv` is the video ids and titles, one video per line.

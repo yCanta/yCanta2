@@ -108,10 +108,23 @@ const Recordings = (() => {
     return null;
   }
 
+  // Where a recording reads one verse ("JHN 3:16"), for a verse tapped while listening: { video, at, i }. In the
+  // video playing (videoId) if it reads that verse, else the first one that does. Null if none does: a verse the
+  // reader left out, or one the matching found no time for.
+  async function find(id, ref, videoId) {
+    const rec = await load(id);
+    const videos = [rec.videos.find(x => x.v === videoId), ...rec.videos].filter(Boolean);
+    for (const video of videos) {
+      const i = video.refs.indexOf(ref);
+      if (i >= 0) return { video, at: video.t[i], i };
+    }
+    return null;
+  }
+
   return {
     list: all,
     get: async id => (await all()).find(r => r.id === id) || null,
     load,
-    start, verseAt, after,
+    start, verseAt, after, find,
   };
 })();
