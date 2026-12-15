@@ -85,6 +85,15 @@ const Recordings = (() => {
     return { book, chapter, verse, i: found, last: found === video.t.length - 1 };
   }
 
+  // The chapter being read at a second of a video, for ⏮ ⏭: { book, chapter }. Before the video's first verse
+  // (the day's opening words), its first chapter. Only from a recording already loaded.
+  function chapterAt(id, videoId, seconds) {
+    const video = loaded[id]?.videos.find(x => x.v === videoId);
+    if (!video) return null;
+    const [book, cv] = video.refs[verseAt(id, videoId, seconds)?.i ?? 0].split(' ');
+    return { book, chapter: Number(cv.split(':')[0]) };
+  }
+
   // The video after this one, for a chapter that goes on in the next day's reading: { video, at, i } at the next
   // verse, or null
   async function after(id, videoId) {
@@ -125,6 +134,6 @@ const Recordings = (() => {
     list: all,
     get: async id => (await all()).find(r => r.id === id) || null,
     load,
-    start, verseAt, after, find,
+    start, verseAt, chapterAt, after, find,
   };
 })();

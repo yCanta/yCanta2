@@ -125,6 +125,10 @@ recording in the YouTube player at the reading's first verse.
 - It goes the other way too (`moveListen`): a tap on a verse moves the reader there (`Recordings.find`), and
   opening another chapter in the Bible while a recording is on takes the reader to its start (`listenAlong`, called
   by `showReading`). A page turn the player made itself is told apart because the reader is already in that chapter.
+- The player's ⏮ ⏭ go by chapter for a Bible recording (`listenStep`, using `Recordings.chapterAt`): ⏭ to the next
+  chapter, ⏮ to this chapter's start, or the chapter before in its first few seconds. The page turns with them when
+  it's on the chapter being read (`bibleChapterShown`). For a songbook's reading, ⏮ starts it over and ⏭ is the
+  usual next video.
 - `node recordings/build.mjs <id> <captions folder> <playlist.tsv>` builds `recordings/<id>.json` by matching each
   video's captions to the verses' words. The caption files belong to the reader, so they stay out of this public
   repo. `playlist.tsv` is the video ids and titles, one video per line.

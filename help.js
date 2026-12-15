@@ -86,8 +86,10 @@ Amazing grace, how sweet the sound</pre>
       verse being read is lit up and kept on screen, and when the chapter ends the page turns to the next one. Scroll
       yourself and the page stops following; "${icon('play')} Follow along" at the bottom picks it up again. Tap a verse
       to have the reader go to it. Go to another chapter (its arrows, a swipe, or the list) and the reader comes along,
-      from its start; a paused reader stays paused. A reading in a songbook has Listen too, and stops after its last
-      verse. Listen isn't in presentations.</p>
+      from its start; a paused reader stays paused. The player's ${icon('next')} goes to the next chapter, and
+      ${icon('prev')} back to the start of this one (tap it again right away for the chapter before). A reading in a
+      songbook has Listen too, and stops after its last verse; there ${icon('prev')} starts it over. Listen isn't in
+      presentations.</p>
       <p>The recording reads its own translation, so a word here and there may not match the one on screen. A church admin
       picks which recordings to show under Bible in the Admin panel; they're off until turned on.</p>`],
   ]},
