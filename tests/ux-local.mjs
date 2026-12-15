@@ -217,7 +217,7 @@ try {
   await click('#username_legend');
   await click('#account_menu [data-open="help"]');
   await until(`document.getElementById('helpOverlay')?.open`, 'Help to open');
-  ok(await ev(`document.querySelectorAll('#helpOverlay .help-tab').length === 6 && !!document.querySelector('#helpOverlay .help-find')`), 'Help: opens from the menu, with six tabs and a find box');
+  ok(await ev(`document.querySelectorAll('#helpOverlay .help-tab').length === 7 && !!document.querySelector('#helpOverlay .help-find')`), 'Help: opens from the menu, with seven tabs (Listening came with the player, #152) and a find box');
   await key('Escape', 'Escape', 27);
   ok(await ev(`!document.getElementById('helpOverlay').open`), 'Help: Esc closes it');
   await ev(`document.activeElement?.blur(), 'ok'`);
