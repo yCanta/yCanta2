@@ -1333,8 +1333,8 @@ body:not(:has(#playerDock:not([hidden]))) .yt-queue {
 .task-dialog.movable .task-min { /* a window's Minimize: the same size in the player and in Find versions (#103) */
   padding: .3125rem .6rem;
 }
-#playerDock .player-foot .btn {
-  margin: .25rem 0 0;
+#playerDock .player-foot .btn { /* room above, apart from Open in YouTube (or Up next) */
+  margin: .75rem 0 0;
 }
 #playerDock .player-min span, /* only the word gets smaller; the button keeps the X button's size */
 .task-dialog.movable .task-min span {
