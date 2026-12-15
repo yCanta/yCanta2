@@ -71,7 +71,8 @@ Amazing grace, how sweet the sound</pre>
       list, so you can line up songs as you find them. Open "Up next" in the player to see what's coming: ${icon('close')}
       takes one out, a drag moves it, and a tap plays it. Closing the player clears the list.</p>`],
     ['Other videos', `<p>"Search more" looks on YouTube for more videos of the song playing, with words you can change, and
-      puts them next in line. "Open in YouTube" searches for the song on YouTube's own site.</p>`],
+      puts them next in line (not while a Bible recording plays). "Open in YouTube" searches for the song on YouTube's own
+      site.</p>`],
     ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
       order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
       is skipped, and Up next says so. A songbook never plays a search result on its own, so its ${icon('play')} only

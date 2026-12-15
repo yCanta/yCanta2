@@ -6441,6 +6441,10 @@ function showPlayerQueue() {
   dock.classList.toggle('can-keep', !!(item?.found && item.canEdit));
   const open = dock.querySelector('.player-open');
   if (open) open.href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(item?.words || '');
+  // A Bible recording (#173) has no "Search more": other videos of a day's reading aren't what you're after
+  const more = dock.querySelector('.player-more [onclick="toggleSearchMore()"]');
+  if (more) more.hidden = !!item?.recording;
+  if (item?.recording) dock.querySelector('.player-search').hidden = true;
   drawUpNext();
 }
 

@@ -1193,6 +1193,9 @@ button.inline-icon:focus-visible {
   text-decoration: none;
   color: inherit;
 }
+#playerDock .player-more .btn[hidden] { /* Search more, while a Bible recording plays (#173) */
+  display: none;
+}
 #playerDock[data-look="dialog"] .player-search:not([hidden]) {
   display: flex;
   gap: .25rem;
