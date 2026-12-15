@@ -2500,7 +2500,7 @@ function setSongbookInfo(songbook) {
   const searchInput = contentEl.querySelector('.search');
   searchInput.disabled = false; // editSongbook disables the input itself
   searchInput.parentElement.removeAttribute('disabled');
-  contentEl.querySelector('.edit-search-note')?.remove(); // the editor's note on why search was gone
+  contentEl.querySelectorAll('.edit-note').forEach(note => note.remove()); // the editor's notes: why search was gone, and a save made elsewhere (#174)
   contentEl.classList.remove('showStatus', 'showComments');
   contentEl.classList.toggle('all-songs', songbook._id === 'sb-allSongs'); // an empty All Songs offers Import (UX audit #18)
   
@@ -4171,7 +4171,7 @@ async function editSongbook() {
     document.querySelectorAll('#songbook_content .song-filter, #songbook_content .filter-chips, #songbook_content .search-tips').forEach(el => el.classList.add('disabled-hidden'));
     // say why the search went away (UX audit #25)
     if (!document.querySelector('#songbook_header .edit-search-note')) {
-      searchInput.parentElement.insertAdjacentHTML('afterend', '<p class="edit-search-note">While you edit, the book shows all its songs, so all of them are saved. To find songs to add, search in Add songs.</p>');
+      searchInput.parentElement.insertAdjacentHTML('afterend', '<p class="edit-note edit-search-note">While you edit, the book shows all its songs, so all of them are saved. To find songs to add, search in Add songs.</p>');
     }
   };
 
@@ -4752,8 +4752,51 @@ async function saveSongbookFromEditor() {
     clearStickyError('save the songbook'); // an earlier failed try's message
   } catch (err) {
     window.songbookEditing = true;
+    // Someone saved this songbook while it was open here (#174): ask before this save replaces theirs. It used to
+    // say "Reload and try again", and a reload throws away the changes made here.
+    if (err?.status === 409 || err?.name === 'conflict') {
+      if (!await okToSaveOver()) return; // keep editing, changes and all
+      const titleEl = document.getElementById('songbook_title');
+      try {
+        titleEl.dataset.rev = (await db.get(titleEl.dataset.songbookId))._rev; // save over the newest version
+      } catch (getErr) {
+        reportDbError(getErr, 'save the songbook', { stay: true });
+        return;
+      }
+      return saveSongbookFromEditor();
+    }
     reportDbError(err, 'save the songbook', { stay: true }); // the editor stays open with the changes
   }
+}
+// Asked when Save finds a newer version of the songbook than the one the edit started from (#174)
+async function okToSaveOver() {
+  const dialog = new TaskDialog('Save over their changes?');
+  const go = await dialog.run({
+    text: "This songbook was saved by someone else while you were editing. Save yours in its place? Theirs is kept in Old versions (in the songbook's Info), so it isn't lost.",
+    submit: 'Save mine', cancel: 'Keep editing',
+    action: () => true,
+  });
+  if (go === null) return false;
+  dialog.close();
+  return true;
+}
+// Someone saved the songbook that is open in Edit here (#174), on another device or in another tab. A sync
+// reloads a songbook you are only looking at, but here that would throw away your changes, so the editor stays
+// as it is and a note under the title says what happened. Save asks before it replaces their version, and
+// Reset starts over from it.
+function songbookChangedWhileEditing(doc) {
+  const who = doc.editedBy === window.user?._id ? 'You' : escapeHtml(personName(doc.editedBy));
+  const where = doc.editedBy === window.user?._id ? ' on another device or tab' : '';
+  const text = `${who} saved this songbook${where} while you were editing. Your changes here are kept. Save asks before it replaces that version, and Reset starts over from it.`;
+  let note = document.querySelector('#songbook_content .edit-changed-note');
+  if (!note) {
+    // on its own line under the search row (the note on why search is gone sits in that row)
+    const row = document.querySelector('#songbook_content .search')?.closest('.search-row');
+    row?.insertAdjacentHTML('afterend', '<p class="edit-note edit-changed-note" role="status"></p>');
+    note = document.querySelector('#songbook_content .edit-changed-note');
+  }
+  if (note) note.innerHTML = text;
+  notyf.info(`${who} saved this songbook. Your changes are kept.`, 'var(--songList-color)');
 }
 
 // A part being edited, as the song keeps it: <line>s, a chord line folded into the line under it as <c>s.

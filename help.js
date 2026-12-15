@@ -58,7 +58,10 @@ Amazing grace, how sweet the sound</pre>
       A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.
       To hear a chapter read aloud, see Listening to the Bible.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
-      back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
+      back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>
+      <p>If someone saves the same songbook while you are editing it, your changes stay, and a note says so. When you Save,
+      you choose whether yours replaces theirs. Theirs is kept in Old versions (in the songbook's Info), so nothing is
+      lost. Reset starts your edit over from their version.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
       button in front of a song's name to change it. Export can print only the ones you pick.</p>`],
   ]},

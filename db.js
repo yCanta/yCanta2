@@ -571,7 +571,11 @@ function dbChanges() {
                               (document.body.classList.contains('songList') || 
                                document.body.classList.contains('song'));
 
-      if (isCurrentSongbook) {
+      if (isCurrentSongbook && window.songbookEditing) {
+        // Open in Edit here (#174): reloading it would throw away the changes made here. The editor stays as it
+        // is and says so, unless this is the version it was opened from (nothing new to tell).
+        if (document.getElementById('songbook_title')?.dataset.rev !== change.doc._rev) songbookChangedWhileEditing(change.doc);
+      } else if (isCurrentSongbook) {
         window.songbook = '';
         loadSongbook(change.doc._id).catch(() => {}); // a failure is already reported
         notyf.info('Songbook updated', 'var(--songList-color)');

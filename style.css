@@ -2415,8 +2415,8 @@ li.sortable-drag > a {
 #songListEdit li[data-song-id="section"] a { /* on the section's orange: the full text color, which reads in dark mode */
   color: var(--text-color);
 }
-/* While a songbook is edited, why its search is gone */
-.edit-search-note {
+/* While a songbook is edited, notes under its title: why its search is gone, and a save made elsewhere (#174) */
+.edit-note {
   margin: .25rem 0 0;
   font-size: .8rem;
   font-style: italic;
