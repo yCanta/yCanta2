@@ -3281,7 +3281,7 @@ async function showReading(ref, translation) {
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
       const num = chapters && (i === 0 || v.chapter !== vs[i - 1].chapter) ? `${v.chapter}:${v.verse}` : v.verse;
-      return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
+      return `<p data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
       + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
     if (near.before || near.after) {
@@ -3322,6 +3322,12 @@ async function showReading(ref, translation) {
       };
       right.prepend(chip); // before full width
     }
+    // ▶ Listen, before the chip, when the church listens along with a recording that reads these verses (#173)
+    const place = ({ book, chapter, verse }) => ({ book, chapter, verse });
+    window.readingShown.first = vs.length ? place(vs[0]) : null;
+    window.readingShown.last = vs.length ? place(vs.at(-1)) : null;
+    window.readingShown.inBible = inBible;
+    showListen(right);
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
     if (!stillMine()) return;
@@ -3334,18 +3340,204 @@ async function showReading(ref, translation) {
 function showVerse(verse) {
   const p = document.querySelector(`#song .reading-text p[data-verse="${Number(verse)}"]`);
   if (!p) return;
+  centerVerse(p);
+  p.classList.add('verse-picked');
+  setTimeout(() => p.classList.remove('verse-picked'), 2500);
+}
+// A verse in the middle of the reading's own scroller (smooth: glide there, as listening moves from verse to verse)
+function centerVerse(p, smooth) {
   let scroller = p.parentElement;
   while (scroller && scroller !== document.body
     && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
     scroller = scroller.parentElement;
   }
-  if (scroller && scroller !== document.body) {
-    const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scroller.scrollTop = top - (scroller.clientHeight - p.offsetHeight) / 2;
-  }
-  p.classList.add('verse-picked');
-  setTimeout(() => p.classList.remove('verse-picked'), 2500);
+  if (!scroller || scroller === document.body) return;
+  const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  scroller.scrollTo({ top: top - (scroller.clientHeight - p.offsetHeight) / 2, behavior: smooth ? 'smooth' : 'instant' });
 }
+
+// ---- Listening along with a recorded reading (#173, recordings.js) ----
+// A church that turned on a recording in Admin gets ▶ Listen in a chapter's header (or a songbook reading's),
+// before the translation chip. It plays the reading in the player from where these verses start ("Chapter 3"),
+// and while it plays the verse being read is lit and kept in view. Scrolling yourself stops that, and "Follow
+// along" at the bottom starts it again. In the Bible, when the reader goes on to the next chapter the page turns
+// with her, if you're still on the chapter she was reading. A songbook's reading stops at its last verse.
+// More than one recording on: Listen opens a menu of them.
+const listen = { following: true, at: '', stopAfter: null, timer: null };
+
+// The Listen button for the reading on screen (window.readingShown), put before the header's other buttons
+async function showListen(right) {
+  const run = showListen.runs = (showListen.runs || 0) + 1; // asked again meanwhile (a setting changed): the newer one draws it
+  right.querySelector('.reading-listen')?.remove();
+  const shown = window.readingShown;
+  const ids = window.churchRecordingIds || await churchRecordings();
+  if (!ids.length || !shown?.first || window.readingShown !== shown) return;
+  const found = [];
+  for (const id of ids) {
+    try {
+      const rec = await Recordings.get(id);
+      const { book, chapter, verse } = shown.first;
+      if (rec && await Recordings.start(id, book, chapter, verse)) found.push(rec);
+    } catch (err) {} // offline, or a recording that's gone: no button for it
+  }
+  if (!found.length || run !== showListen.runs || window.readingShown !== shown || !right.isConnected) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'filter-chip reading-listen';
+  button.innerHTML = `${icon('play')} Listen`;
+  if (found.length === 1) {
+    button.title = `Listen: ${found[0].name}, read by ${found[0].by}`;
+    button.onclick = () => listenTo(found[0].id);
+  } else {
+    button.title = 'Listen to a recording of it';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', 'version_menu');
+    button.onclick = () => {
+      if (versionMenu?.pill === button) { closeVersionMenu(true); return; }
+      openChipMenu(button, {
+        label: 'Recording',
+        fill: menu => {
+          menu.innerHTML = found.map(rec => `<button type="button" role="menuitem" tabindex="-1" data-version="${escapeHtml(rec.id)}">
+              <span class="am-icon" aria-hidden="true">${icon('play')}</span>${escapeHtml(rec.name)} · ${escapeHtml(rec.by)}</button>`).join('');
+        },
+        pick: id => listenTo(id),
+      });
+    };
+  }
+  right.prepend(button);
+}
+// A recording turned on or off in Admin: the reading on screen gets its Listen button, or loses it
+function refreshListen() {
+  const right = document.querySelector('#song .reading-card .buttonsRight');
+  if (right && window.readingShown?.first) showListen(right);
+}
+
+// A chapter's name as the Bible list writes it ("Psalm 23", "Jude"), and its address there
+function chapterName(book, chapter) {
+  const b = Bible.books().find(x => x.id === book);
+  return b ? BibleList.chapterRef(b, chapter).replace(/ 1-\d+$/, '') : `${book} ${chapter}`;
+}
+function chapterLink(book, chapter) {
+  const b = Bible.books().find(x => x.id === book);
+  return `#${BibleList.ID}&r-${refInLink(BibleList.chapterRef(b, chapter))}`;
+}
+
+// ▶ Listen: the reading on screen, in the player. A chapter read across two days' videos goes on in the next one.
+async function listenTo(id) {
+  const shown = window.readingShown;
+  const { book, chapter, verse } = shown.first;
+  let rec, from;
+  try {
+    rec = await Recordings.get(id);
+    from = await Recordings.start(id, book, chapter, verse);
+  } catch (err) {
+    notyf.error("Couldn't load the recording. Check the internet and try again.");
+    return;
+  }
+  if (!rec || !from) return;
+  const group = ++playerGroup;
+  const item = ({ video, at }) => ({
+    id: video.v, start: at, recording: id, group, book: rec.name,
+    songTitle: chapterName(book, chapter), songHash: location.hash,
+    title: `${video.title}, read by ${rec.by}`, words: `${rec.by} ${video.title}`, found: false, canEdit: false,
+  });
+  const items = [item(from)];
+  const end = shown.inBible ? `${book} ${chapter}:${Bible.books().find(b => b.id === book).verses[chapter - 1]}`
+    : `${shown.last.book} ${shown.last.chapter}:${shown.last.verse}`;
+  if (!from.video.refs.includes(end)) { // the reading ends in the next day's video
+    const next = await Recordings.after(id, from.video.v);
+    if (next) items.push(item(next));
+  }
+  // a songbook's reading stops after its last verse; a chapter of the Bible plays on
+  listen.stopAfter = shown.inBible ? null : end;
+  listen.following = true;
+  listen.at = '';
+  logData('bible-listen', `${id} ${book} ${chapter}:${verse}`); // analytics: which chapters people listen to
+  playSongNow(items, true);
+  listen.timer ||= setInterval(followListen, 250);
+}
+
+// Four times a second while a recording plays: the verse being read, lit and in view
+function followListen() {
+  const item = queueItem();
+  const dock = document.getElementById('playerDock');
+  if (!item?.recording || dock.hidden || window.player?.getPlayerState?.() !== 1) return;
+  if (window.player.getVideoData?.().video_id !== item.id) return; // the next video still loading
+  const at = Recordings.verseAt(item.recording, item.id, window.player.getCurrentTime());
+  if (!at) return;
+  const key = `${at.book} ${at.chapter}:${at.verse}`;
+  if (key !== listen.at) {
+    const before = listen.at;
+    listen.at = key;
+    // a songbook's reading is over: the player stops there, ready to go on if ▶ is pressed again
+    if (listen.stopAfter && before === listen.stopAfter) {
+      listen.stopAfter = null;
+      window.player.pauseVideo();
+      return;
+    }
+    // the player's title says the chapter being read, and a tap on it opens that chapter
+    const name = chapterName(at.book, at.chapter);
+    if (item.songTitle !== name && !listen.stopAfter) {
+      item.songTitle = name;
+      item.songHash = chapterLink(at.book, at.chapter);
+      showPlayerQueue();
+    }
+    // In the Bible, on the chapter she just finished: the page turns with her, in the translation on screen
+    const shown = window.readingShown;
+    const [bookBefore, cvBefore] = before.split(' ');
+    const chapterBefore = Number(cvBefore?.split(':')[0]);
+    if (listen.following && shown?.inBible && before && (at.book !== bookBefore || at.chapter !== chapterBefore)
+      && shown.first?.book === bookBefore && shown.first?.chapter === chapterBefore) {
+      const translation = location.hash.match(/\?(\w+)$/)?.[1];
+      location.hash = chapterLink(at.book, at.chapter) + (translation ? '?' + translation : '');
+      return; // lit once the chapter is on screen
+    }
+  }
+  showListenVerse(at);
+}
+// The verse being read lit (only that one), and in view while following along
+function showListenVerse(at) {
+  const box = document.querySelector('#song .reading-text');
+  if (!box) return;
+  const p = box.querySelector(`p[data-book="${at.book}"][data-chapter="${at.chapter}"][data-verse="${at.verse}"]`);
+  box.querySelectorAll('p.verse-reading').forEach(other => { if (other !== p) other.classList.remove('verse-reading'); });
+  showFollowButton(box, !!p && !listen.following);
+  if (!p || p.classList.contains('verse-reading')) return;
+  p.classList.add('verse-reading');
+  if (listen.following) centerVerse(p, true); // a scroll of ours: only a finger, the wheel or a key stops following
+}
+// "Follow along", at the bottom with the chapter arrows: shown while listening once you've scrolled away
+function showFollowButton(box, show) {
+  let button = box.querySelector('.listen-follow');
+  if (!button && !show) return;
+  if (!button) {
+    let nav = box.querySelector('.reading-near');
+    if (!nav) { // a songbook's reading has no chapter arrows: the button gets the same floating row to itself
+      box.insertAdjacentHTML('beforeend', '<nav class="reading-near" aria-label="Listening"><span></span></nav>');
+      nav = box.querySelector('.reading-near');
+      floatNear(box.closest('.subcolumn'));
+    }
+    nav.firstElementChild.insertAdjacentHTML('afterend',
+      `<button type="button" class="btn btn-small listen-follow" onclick="followAlong()">${icon('play')} Follow along</button>`);
+    if (nav.children.length < 3) nav.insertAdjacentHTML('beforeend', '<span></span>'); // keeps it in the middle
+    button = box.querySelector('.listen-follow');
+  }
+  button.hidden = !show;
+}
+function followAlong() {
+  listen.following = true;
+  const p = document.querySelector('#song .reading-text p.verse-reading');
+  document.querySelector('#song .listen-follow')?.setAttribute('hidden', '');
+  if (p) centerVerse(p, true);
+}
+// Scrolling the reading yourself (a finger, the mouse wheel, the keys) stops following along
+['wheel', 'touchmove', 'keydown'].forEach(type => document.addEventListener(type, event => {
+  if (!listen.timer || !listen.following) return;
+  if (type === 'keydown' && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
+  if (!event.target.closest?.('#song')) return;
+  listen.following = false;
+}, { passive: true }));
 function readingLink(ref) {
   return '#' + window.songbook._id + '&r-' + refInLink(ref);
 }
@@ -5954,7 +6146,8 @@ function videoTitle(id) {
 // Each video in it is { id (YouTube's), title, songId, songTitle, songHash (the address that opens the song),
 // words (the song's title and first author, for Open in YouTube and Search more), lang, found (from a YouTube
 // search), canEdit (the song), group (the videos added together, one song's), book (the songbook being played),
-// none (a songbook's song with no video: listed, and skipped) }.
+// none (a songbook's song with no video: listed, and skipped), and for a Bible recording's chapter (#173,
+// listenTo) start (the second it starts at) and recording (the recording's id) }.
 // index: the one on. Before it: the ones played (⏮ goes back to them). After it: Up next.
 // Closing the player empties it: it's for listening now, not a saved list.
 // closes: how many times the player was closed (a search that took a while checks it wasn't closed meanwhile).
@@ -6121,8 +6314,10 @@ function playQueueAt(index, start) {
   playerQueue.started = !!start;
   if (!window.player?.cueVideoById) playerQueue.startWhenReady = !!start; // YouTube's player is still loading
   else if (playable(item)) {
-    if (start) window.player.loadVideoById(item.id);
-    else window.player.cueVideoById(item.id);
+    // a Bible recording's chapter starts part way into its video (#173)
+    const video = item.start ? { videoId: item.id, startSeconds: item.start } : item.id;
+    if (start) window.player.loadVideoById(video);
+    else window.player.cueVideoById(video);
   }
   showPlayerQueue();
 }

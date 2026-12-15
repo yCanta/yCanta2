@@ -1735,7 +1735,7 @@ li[data-song-id="reading"] > a {
 #songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
   position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
 }
-.buttonsRight > .reading-translation { /* a chapter's "BSB ▾" in its header, beside full width (#160, #173) */
+.buttonsRight > :is(.reading-translation, .reading-listen) { /* a chapter's "▶ Listen" and "BSB ▾" in its header, beside full width (#160, #173) */
   width: auto; /* as wide as its words, not one icon's width as the header's other buttons are */
 }
 /* The chapter before on the left, the one after on the right (#173). While the chapter is read they float at
@@ -1750,12 +1750,14 @@ li[data-song-id="reading"] > a {
   pointer-events: none; /* between the two buttons, the verses under them can still be tapped and selected */
   transition: opacity .2s, translate .2s;
 }
-.reading-near a { /* a round arrow, big enough for a thumb; its name ("John 3, the chapter before") is its tooltip */
+.reading-near :is(a, button) { /* its buttons can be tapped: the arrows, and "Follow along" while listening (lib.js listenTo) */
   pointer-events: auto;
+}
+.reading-near a { /* a round arrow, big enough for a thumb; its name ("John 3, the chapter before") is its tooltip */
   padding: .5rem;
   line-height: 0;
 }
-.reading-near .icon {
+.reading-near a .icon {
   width: 1.5rem;
   height: 1.5rem;
   vertical-align: 0;
@@ -1767,7 +1769,7 @@ li[data-song-id="reading"] > a {
   opacity: 0;
   translate: 0 1rem;
 }
-.reading-near.away:not(:focus-within) a {
+.reading-near.away:not(:focus-within) :is(a, button) {
   pointer-events: none;
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
@@ -1783,7 +1785,7 @@ li[data-song-id="reading"] > a {
 #songbook_content.bible-list :is(.song-filter, .filter-chips) {
   display: none; /* the song filter is for songs */
 }
-.reading-text p.verse-picked {
+.reading-text p:is(.verse-picked, .verse-reading) { /* a verse a search found, or the one being read aloud (#173) */
   background-color: var(--highlight-color);
   transition: background-color .5s;
 }

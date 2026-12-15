@@ -172,15 +172,28 @@
               <div class="content">
                 <div id="all_users"></div>
               </div>
-              <!-- The Bible translation presentations use for this church (#157) -->
-              <div class="content">
-                <label for="church_bible"><b>Bible for presentations</b></label>
-                <div><select id="church_bible" onchange="setChurchBible(this)"></select></div>
-              </div>
-              <!-- The Bible as a book in the Songbooks list, to read and search (#160) -->
-              <div class="content">
-                <label class="switch"><input type="checkbox" id="church_bible_list" checked onchange="setChurchBibleList(this)"><span class="switch-track" aria-hidden="true"></span><b>Bible in the Songbooks list</b></label>
-              </div>
+              <!-- The church's Bible settings together, folded shut like the others (#173); its bar says what's set
+                   (db.js showChurchBibleNote) -->
+              <details class="export-more bible-fold">
+                <summary><span class="export-more-title">Bible</span> <small class="export-more-summary" id="church_bible_note"></small></summary>
+                <div class="people-body">
+                  <!-- The Bible translation presentations use for this church (#157) -->
+                  <div class="content">
+                    <label for="church_bible"><b>Bible for presentations</b></label>
+                    <div><select id="church_bible" onchange="setChurchBible(this)"></select></div>
+                  </div>
+                  <!-- The Bible as a book in the Songbooks list, to read and search (#160) -->
+                  <div class="content">
+                    <label class="switch"><input type="checkbox" id="church_bible_list" checked onchange="setChurchBibleList(this)"><span class="switch-track" aria-hidden="true"></span><b>Bible in the Songbooks list</b></label>
+                  </div>
+                  <!-- Recorded readings a chapter can be listened to with (#173, recordings/recordings.json): each off
+                       until the church turns it on (db.js loadChurchRecordings) -->
+                  <div class="content">
+                    <b>Recordings to listen along with</b>
+                    <div id="church_recordings"></div>
+                  </div>
+                </div>
+              </details>
               <!-- The language a song is in when none is picked on it (#90) -->
               <div class="content">
                 <label for="church_lang"><b>Usual language of songs</b></label>
@@ -746,6 +759,7 @@
     <script src="help.js"></script>
     <script src="bible.js"></script>
     <script src="bible-list.js"></script>
+    <script src="recordings.js"></script>
     <script src="myTransposer.js"></script>
     <script src="toTextarea.js"></script>
     <script src="list.min.js"></script>

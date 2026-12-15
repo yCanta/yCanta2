@@ -36,6 +36,7 @@ var prefetchedURLs = [
   'qrcode.min.js',
   'bible.js',
   'bible-list.js',
+  'recordings.js', // the recordings to listen along with (#173); their timing files are fetched when used
   'sortable.js',
   'Sortable.min.js',
   'notyf.min.css',

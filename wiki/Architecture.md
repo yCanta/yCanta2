@@ -6,7 +6,7 @@ Three HTML entry points, all served as static files straight from the repo root:
 
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
   export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
-  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` →
+  `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` → `recordings.js` →
   `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
@@ -35,7 +35,9 @@ Three HTML entry points, all served as static files straight from the repo root:
     (a menu opened by `openChipMenu` in `db.js`, shared with a song's versions)
     stays for the next chapters (`BibleList.pick`/`picked`). The arrows at the bottom of a chapter (floating while it's
     read, stepping away on a scroll down: `floatNear`) and the swipe on a phone go to the chapter before or after (`BibleList.nearChapter`, kept in `window.readingShown.near`, issue #173);
-    in songbooks the swipe follows the list's rows by their links (`neighborLink`)
+    in songbooks the swipe follows the list's rows by their links (`neighborLink`).
+    "Listen" on a reading plays a recording of it read aloud (issue #173, the "Listening along" section of `lib.js`:
+    `showListen`, `listenTo`, `followListen`); see "Bible recordings" below
   - `?edit`, `?export`, `?present`, `?present+new` — mode suffix on a song, reading, or
     songbook segment (e.g. `#sb-allSongs&s-123?edit`, `#sb-123?export`)
   - `#songbooks`, `#login`, `#` (empty hash = header/settings cards)
@@ -59,7 +61,8 @@ the global scope. A few pieces are IIFEs that leave one name in that scope: `Liv
 (`live.js`, also assigned to `window.Live` so a presentation frame can reach the
 parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `BibleList`
 (`bible-list.js`, the Bible in the Songbooks list, also assigned to `window.BibleList` so
-the presentation frame can find verses by their words), `Transposer`
+the presentation frame can find verses by their words), `Recordings` (`recordings.js`,
+the Bible recordings to listen along with, #173), `Transposer`
 (`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over
@@ -103,3 +106,24 @@ receives every document change (local or synced) and dispatches by id prefix (se
    and `bible/translations.json`, which install fetches fresh (`precacheBibleList`) so the
    Bible opens offline on a new device. Add any new app-shell
    static file to `prefetchedURLs` (or `viewerURLs` if it belongs to the PDF viewer or PDF export).
+
+## Bible recordings (#173)
+
+A church admin can turn on recordings of the Bible read aloud (Admin → Bible → "Recordings to listen along with",
+saved as `recordings` in the church's `settings` doc, off by default). Then a reading has "Listen", which plays the
+recording in the YouTube player at the reading's first verse.
+
+- `recordings/recordings.json` lists the recordings (id, name, who reads it, a link).
+- `recordings/<id>.json` has one line per video: its YouTube id, its title, which verses it reads (`runs`: the first
+  verse and how many follow, in `bible/books.json` order) and the second each verse starts (`t`).
+- `recordings.js` (`Recordings`) loads those and answers "which video and second starts this chapter" (`start`) and
+  "which verse is being read now" (`verseAt`). A chapter split over two videos plays in the one that has more of it;
+  `after` gives the next video when a reading runs past the end of one.
+- While it plays, `followListen` in `lib.js` checks the time four times a second. It lights the verse, keeps it on
+  screen unless you've scrolled away ("Follow along" brings it back), turns the page in the Bible when the chapter
+  ends, and pauses after the last verse of a songbook reading.
+- `node recordings/build.mjs <id> <captions folder> <playlist.tsv>` builds `recordings/<id>.json` by matching each
+  video's captions to the verses' words. The caption files belong to the reader, so they stay out of this public
+  repo. `playlist.tsv` is the video ids and titles, one video per line.
+- These files are not in `bible/` on purpose: the service worker keeps `bible/` files forever, and the timings may be
+  fixed later. They load like any app file, cached and refreshed in the background.

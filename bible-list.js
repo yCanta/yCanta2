@@ -354,6 +354,6 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search, showOpen, prepare, verses, progress, nearChapter, pick(id) { picked = id; }, get picked() { return picked; } };
+  return { ID, open, leave, search, showOpen, prepare, verses, progress, nearChapter, chapterRef, pick(id) { picked = id; }, get picked() { return picked; } };
 })();
 window.BibleList = BibleList; // a top-level const isn't on window by itself: the presentation, in a frame, finds verses with it

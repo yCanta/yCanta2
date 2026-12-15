@@ -55,7 +55,8 @@ Amazing grace, how sweet the sound</pre>
       Type a reference, like John 3:16, to go straight to it. Opening the Bible gets it ready to search; the very first
       time on a device it loads the whole Bible, so a search right away may take a moment. The search box shows how far
       along that is, and says if part of it didn't load (a search tries it again).
-      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],
+      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.
+      To hear a chapter read aloud, see Listening to the Bible.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
       back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
@@ -79,6 +80,13 @@ Amazing grace, how sweet the sound</pre>
       (${icon('search')} if none). It lists them, and you can search YouTube for more. Listen plays one while you keep
       editing; pick one and Save. A ${icon('pin')} marks a song with a picked video. The pick belongs to this songbook only:
       the song itself doesn't change, and a song listed twice can play two different videos.</p>`],
+    ['Listening to the Bible', `<p>If your church has a Bible recording turned on, a chapter has "${icon('play')} Listen" at the
+      top right, before the translation chip. It plays someone reading that chapter aloud, starting at its first verse. The
+      verse being read is lit up and kept on screen, and when the chapter ends the page turns to the next one. Scroll
+      yourself and the page stops following; "${icon('play')} Follow along" at the bottom picks it up again. A reading in a
+      songbook has Listen too, and stops after its last verse. Listen isn't in presentations.</p>
+      <p>The recording reads its own translation, so a word here and there may not match the one on screen. A church admin
+      picks which recordings to show under Bible in the Admin panel; they're off until turned on.</p>`],
   ]},
   { id: 'present', title: 'Presenting', items: [
     ['Starting', `<p>Open a songbook and choose Present (in its menu button). The words fill the screen. Press Space for the

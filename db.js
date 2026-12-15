@@ -292,6 +292,7 @@ async function showBibleRow() {
   }
   const box = document.getElementById('church_bible_list');
   if (box) box.checked = window.bibleListShown;
+  showChurchBibleNote();
 }
 async function setChurchBibleList(box) {
   try {
@@ -303,9 +304,63 @@ async function setChurchBibleList(box) {
   showBibleRow();
 }
 
+// The recordings this church listens along with (#173, recordings.js): their ids, in its "settings" doc. None
+// until an admin turns one on: a recording is one church's reading, shared for any church that wants it.
+// Kept in window.churchRecordingIds too, for a chapter's Listen button (lib.js showListen).
+async function churchRecordings() {
+  let ids = [];
+  try {
+    ids = (await db.get('settings')).recordings || [];
+  } catch (err) {}
+  window.churchRecordingIds = ids;
+  return ids;
+}
+// The Admin panel's Bible card: a switch for each recording there is
+async function loadChurchRecordings() {
+  const box = document.getElementById('church_recordings');
+  if (!box) return;
+  const on = await churchRecordings();
+  let list;
+  try {
+    list = await Recordings.list();
+  } catch (err) {
+    box.innerHTML = '<small>Connect once to load the recordings.</small>';
+    return;
+  }
+  box.innerHTML = list.map(r => `<div><label class="switch"><input type="checkbox" data-recording="${escapeHtml(r.id)}"
+      ${on.includes(r.id) ? 'checked' : ''} onchange="setChurchRecording(this)"><span class="switch-track" aria-hidden="true"></span>
+      ${escapeHtml(r.name)}, read by ${escapeHtml(r.by)}</label>
+      <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener"><small>See it on YouTube</small></a></div>`).join('');
+  showChurchBibleNote();
+}
+async function setChurchRecording(box) {
+  const id = box.dataset.recording;
+  try {
+    await db.upsert('settings', doc => {
+      const ids = (doc.recordings || []).filter(other => other !== id);
+      return { ...doc, recordings: box.checked ? [...ids, id] : ids };
+    });
+    notyf.success(box.checked ? 'Chapters can be listened to with this recording.' : 'This recording is off.', 'var(--song-color)');
+  } catch (err) {
+    reportDbError(err, 'change the recordings');
+  }
+  await churchRecordings();
+  showChurchBibleNote();
+  refreshListen(); // a chapter open now gets its Listen button, or loses it
+}
+// The Bible card's bar, so it says what's set while folded shut: "BSB · in Songbooks · 1 recording"
+async function showChurchBibleNote() {
+  const note = document.getElementById('church_bible_note');
+  if (!note) return;
+  const n = (window.churchRecordingIds || await churchRecordings()).length;
+  note.textContent = [await churchBible(), window.bibleListShown === false ? 'hidden from Songbooks' : 'in Songbooks',
+    n ? `${n} ${n === 1 ? 'recording' : 'recordings'}` : 'no recordings'].join(' · ');
+}
+
 // The Admin panel's Bible menu: the translations there are, the church's picked
 async function loadChurchBible() {
   showBibleRow(); // and its "Show the Bible in Songbooks" box
+  loadChurchRecordings();
   const select = document.getElementById('church_bible');
   try {
     await Bible.ready();
@@ -325,6 +380,7 @@ async function setChurchBible(select) {
   try {
     await db.upsert('settings', doc => ({ ...doc, bible: select.value }));
     notyf.success('Presentations use the ' + select.selectedOptions[0].text + '.', 'var(--song-color)');
+    showChurchBibleNote();
   } catch (err) {
     reportDbError(err, 'change the Bible for presentations');
     loadChurchBible();
@@ -400,7 +456,10 @@ function dbChanges() {
       return;
     }
     updatePresentation(change);
-    if (change.id === 'settings') showBibleRow(); // an admin showed or hid the Bible's row (#160)
+    if (change.id === 'settings') { // an admin changed the church's Bible settings (#160, #173)
+      showBibleRow();
+      churchRecordings().then(refreshListen); // a recording turned on or off: a chapter open now follows
+    }
     // A song or songbook was deleted or restored: keep an open Trash current (#138)
     if (/^(s|sb)-/.test(change.id) && document.querySelector('#trash:not(.closed)')) {
       loadTrash();

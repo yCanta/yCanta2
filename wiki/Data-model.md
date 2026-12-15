@@ -5,8 +5,8 @@ in `db.js` is the change router** that dispatches on prefixes. When adding
 a new document kind, say what the server will accept in `database/validate.js`, add a
 branch in `dbChanges()` if the UI should react, and a label in `backupItemKind()`.
 `canEdit()` only covers songs and songbooks. `categories` is not special-cased in
-`dbChanges()` today (a change just logs); `settings` only redraws the Bible's row
-(`showBibleRow`).
+`dbChanges()` today (a change just logs); `settings` redraws the Bible's row
+(`showBibleRow`) and the Listen button (`refreshListen`).
 
 ## Document id prefixes & shapes
 
@@ -20,7 +20,7 @@ branch in `dbChanges()` if the UI should react, and a label in `backupItemKind()
 | `h-<doc id>\|<rev 6 digits>-<hash>` | Kept old version | history copy saved before replacing a song/songbook (#138). Upload-only: `SYNC_OPTIONS` selector in `db.js` excludes `^h-`; the "Old versions" window reads a doc's range from the server |
 | `c_<songbook>_<song>\|<when>` | Comment | per-comment doc (older legacy docs used `c_<songbook>_<song>` with a `comments` array); removed comments keep the doc with words cleared and `removed: {by, date}` |
 | `categories` | Category list | church-wide `{ _id: 'categories', categories: […] }` |
-| `settings` | Church settings | `{ lang, bible, bibleList }` — the usual language of songs, the church's Bible translation (presentations and the Bible list use it), and whether the Bible shows in the Songbooks list (`false` hides it; missing means shown). Church admins only, by the catch-all in `validate.js` (there is no named rule for this id). In `dbChanges()`, a change redraws the Bible's row (`showBibleRow`) |
+| `settings` | Church settings | `{ lang, bible, bibleList, recordings }` — the usual language of songs, the church's Bible translation (presentations and the Bible list use it), whether the Bible shows in the Songbooks list (`false` hides it; missing means shown), and the ids of the Bible recordings its readings can play (from `recordings/recordings.json`, #173; missing means none). Church admins only, by the catch-all in `validate.js` (there is no named rule for this id). In `dbChanges()`, a change redraws the Bible's row (`showBibleRow`) and the Listen button (`refreshListen`) |
 | live DB `ycanta_live`: `set:CODE`, `part:CODE:N`, `now:CODE`, `lead:CODE:name`, `sug:CODE:id` | Live sharing | each share = title/settings/order + songs split into <700 KB parts + current slide |
 
 ## Roles, permissions & sync
