@@ -55,8 +55,20 @@ function getSearchResults(query, lang) {
       safeSearch: 'strict',
       maxResults: 10, // the same cost as 5
     };
-    if (lang) options.relevanceLanguage = lang;
-    const answer = YouTube.Search.list('snippet', options);
+    // YouTube wants Chinese as zh-Hans or zh-Hant, not zh (#152). Songs only say "zh", so it's the simplified one,
+    // the one most songs are written in.
+    if (lang) options.relevanceLanguage = lang === 'zh' ? 'zh-Hans' : lang;
+    let answer;
+    try {
+      answer = YouTube.Search.list('snippet', options);
+    } catch (e) {
+      // YouTube charges for a search that fails too. Remember the failure for 2 hours, so the same search tapped
+      // again and again doesn't use up one of the day's searches each time (#152)
+      console.error('YouTube search failed for "' + asked + '": ' + e);
+      const failed = { error: 'YouTube search failed. Try again later.' };
+      cache.put(key, JSON.stringify(failed), 7200);
+      return failed;
+    }
     const results = { results: (answer.items || []).map(item => ({
       videoId: item.id.videoId,
       title: ytText(item.snippet.title),
@@ -68,7 +80,9 @@ function getSearchResults(query, lang) {
     const keep = rows.filter(row => row[0] !== key && new Date(row[3]).getTime() > fresh);
     keep.push([key, asked, json, new Date()]);
     if (rows.length) sheet.getRange(2, 1, rows.length, 4).clearContent();
-    sheet.getRange(2, 1, keep.length, 4).setValues(keep);
+    // The key and the words go in as plain text: a ' in front stops Sheets reading words like "=..." or a key like
+    // "-ab..." as a formula (#152). Sheets keeps the ' out of the value, so reading a row back still matches.
+    sheet.getRange(2, 1, keep.length, 4).setValues(keep.map(row => ["'" + row[0], "'" + row[1], row[2], row[3]]));
     cache.put(key, json, 21600);
     return results;
   } catch (e) {
