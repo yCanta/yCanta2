@@ -117,18 +117,22 @@ recording in the YouTube player at the reading's first verse.
 - `recordings/<id>.json` has one line per video: its YouTube id, its title, which verses it reads (`runs`: the first
   verse and how many follow, in `bible/books.json` order) and the second each verse starts (`t`).
 - `recordings.js` (`Recordings`) loads those and answers "which video and second starts this chapter" (`start`) and
-  "which verse is being read now" (`verseAt`). A chapter split over two videos plays in the one that has more of it;
-  `after` gives the next video when a reading runs past the end of one.
-- While it plays, `followListen` in `lib.js` checks the time four times a second. It lights the verse, keeps it on
-  screen unless you've scrolled away ("Follow along" brings it back), turns the page in the Bible when the chapter
-  ends, and pauses after the last verse of a songbook reading.
+  "which verse is being read now" (`verseAt`). A chapter split over two videos starts in the one that reads its
+  first verse; `after` gives the next video when a reading runs past the end of one.
+- Each recording in the player's list knows its reading: the Bible (`inBible`), or a songbook's, with its address
+  (`songHash`) and its first and last verses (`begin`, `end`).
+- While it plays, `followListen` in `lib.js` checks the time four times a second (and stops once no recording is in
+  the list). It lights the verse, keeps it on screen unless you've scrolled away ("Follow along" brings it back),
+  turns the page in the Bible when the chapter ends, puts the next day's video next in the list in the Bible
+  (`listenOnward`), and pauses after the last verse of a songbook reading.
 - It goes the other way too (`moveListen`): a tap on a verse moves the reader there (`Recordings.find`), and
-  opening another chapter in the Bible while a recording is on takes the reader to its start (`listenAlong`, called
-  by `showReading`). A page turn the player made itself is told apart because the reader is already in that chapter.
+  opening another chapter in the Bible while a Bible recording is on takes the reader to its start (`listenAlong`,
+  called by `showReading`; a songbook's reading stays). A page turn the player made itself is told apart because
+  the reader is already in that chapter.
 - The player's ⏮ ⏭ go by chapter for a Bible recording (`listenStep`, using `Recordings.chapterAt`): ⏭ to the next
-  chapter, ⏮ to this chapter's start, or the chapter before in its first few seconds. The page turns with them when
-  it's on the chapter being read (`bibleChapterShown`). For a songbook's reading, ⏮ starts it over and ⏭ is the
-  usual next video.
+  chapter, or to the songs lined up after it in Up next (`linedUpAfter`); ⏮ to this chapter's start, or the chapter
+  before in its first few seconds. The page turns with them when it's on the chapter being read
+  (`bibleChapterShown`). For a songbook's reading, ⏮ starts it over and ⏭ is the usual next video.
 - `node recordings/build.mjs <id> <captions folder> <playlist.tsv>` builds `recordings/<id>.json` by matching each
   video's captions to the verses' words. The caption files belong to the reader, so they stay out of this public
   repo. `playlist.tsv` is the video ids and titles, one video per line.

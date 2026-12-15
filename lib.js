@@ -3362,9 +3362,10 @@ function centerVerse(p, smooth) {
 // before the translation chip. It plays the reading in the player from where these verses start ("Chapter 3"),
 // and while it plays the verse being read is lit and kept in view. Scrolling yourself stops that, and "Follow
 // along" at the bottom starts it again. In the Bible, when the reader goes on to the next chapter the page turns
-// too, if you're still on the chapter being read. It works the other way as well: open another chapter (its
-// arrows, a swipe, the list) and the reader goes there with you, and a tap on a verse moves the reader to it.
-// A songbook's reading stops at its last verse. More than one recording on: Listen opens a menu of them.
+// too, if you're still on the chapter being read, and at the end of a day's video the player goes on into the next
+// day's. It works the other way as well: open another chapter (its arrows, a swipe, the list) and the reader goes
+// there with you, and a tap on a verse moves the reader to it. A songbook's reading stops at its last verse, and
+// opening the Bible to look something up doesn't take it away. More than one recording on: Listen opens a menu.
 const listen = { following: true, at: '', stopAfter: null, timer: null };
 
 // The Listen button for the reading on screen (window.readingShown), put before the header's other buttons
@@ -3453,16 +3454,17 @@ function lastVerse(book, chapter) {
 // The player's list for a recording from one spot on (from: Recordings.start or find): that video, and the next
 // day's too when the reading's last verse (end, "JHN 3:36") isn't in it. Null if the recording doesn't read it.
 // A tap on the player's title opens hash: the songbook's reading it was started from, or else the chapter.
-// Each item knows if it's the Bible's (⏮ ⏭ go by chapter) or a songbook's reading (begin and end: its verses).
-async function recordingItems(id, from, end, hash) {
+// Each item knows if it's the Bible's (⏮ ⏭ go by chapter) or a songbook's reading (begin and end: its first and
+// last verses, so ⏮ starts it over and it stops after its end).
+async function recordingItems(id, from, end, hash, begin) {
   const rec = await Recordings.get(id);
   if (!rec || !from) return null;
   const group = ++playerGroup;
   const [book, cv] = from.video.refs[from.i].split(' ');
   const chapter = Number(cv.split(':')[0]);
-  const inBible = !hash || hash.startsWith(`#${BibleList.ID}&`);
+  const inBible = isBibleHash(hash);
   const item = ({ video, at }) => ({
-    id: video.v, start: at, recording: id, group, book: rec.name, inBible, begin: from.video.refs[from.i], end,
+    id: video.v, start: at, recording: id, group, book: rec.name, inBible, begin: begin || from.video.refs[from.i], end,
     songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter),
     title: `${video.title}, read by ${rec.by}`, words: `${rec.by} ${video.title}`, found: false, canEdit: false,
   });
@@ -3473,6 +3475,10 @@ async function recordingItems(id, from, end, hash) {
   }
   return items;
 }
+// No address, or one in the Bible: a chapter of the Bible, not a songbook's reading
+function isBibleHash(hash) {
+  return !hash || hash.startsWith(`#${BibleList.ID}&`);
+}
 
 // The recording in the player, while it's open: its item in the list, or null (a song playing, or none)
 function listeningItem() {
@@ -3480,36 +3486,59 @@ function listeningItem() {
   return item?.recording && !document.getElementById('playerDock').hidden && window.player?.getPlayerState ? item : null;
 }
 // Moves the reader to a spot (from: Recordings.start or find) and keeps playing, or stays paused if it was.
-// The page follows along again from there.
-async function moveListen(from, end) {
+// The page follows along again from there. The reading it's for: the Bible (no hash), or a songbook's (hash: its
+// address there; begin and end: its first and last verses, and it stops after end).
+async function moveListen(from, { end, hash = null, begin } = {}) {
   const item = listeningItem();
   if (!item || !from) return;
   const state = window.player.getPlayerState(); // 1 playing, 2 paused, 3 loading more of it
-  const [book, cv] = from.video.refs[from.i].split(' ');
+  const ref = from.video.refs[from.i];
+  const [book, cv] = ref.split(' ');
   const [chapter, verse] = cv.split(':').map(Number);
+  listen.stopAfter = hash ? end : null; // a songbook's reading stops after its last verse (again, if it already did)
   listen.following = true;
   listen.at = '';
   if (from.video.v === item.id && [1, 2, 3].includes(state)) {
     window.player.seekTo(from.at, true); // the same video: just a jump (a paused one stays paused)
-    if (!listen.stopAfter) { // as followListen does: a songbook's reading keeps its own title and link
-      item.songTitle = chapterName(book, chapter);
-      item.songHash = chapterLink(book, chapter);
-      showPlayerQueue();
-    }
+    // the recording in the list now stands for this reading: its title and link, and how ⏮ ⏭ go
+    const reading = { inBible: isBibleHash(hash), begin: begin || ref, end, songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter) };
+    playerQueue.items.forEach(other => { if (other.group === item.group) Object.assign(other, reading); });
+    showPlayerQueue();
   } else {
     // another day's video (or one that hasn't started yet): it takes the recording's place in the list
-    const items = await recordingItems(item.recording, from, end, listen.stopAfter ? location.hash : null);
+    const items = await recordingItems(item.recording, from, end, hash, begin);
     if (!items || listeningItem() !== item) return; // closed, or something else put on, meanwhile
-    if (!items[0].inBible && !item.inBible) items.forEach(x => { x.begin = item.begin; }); // ⏮ still starts the reading over
     playSongNow(items, state === 1 || state === 3);
   }
   showListenVerse({ book, chapter, verse }); // lit now, even while paused
 }
-// In the Bible, another chapter opened while a recording plays (its arrows, a swipe, the list): the reader goes
-// there too, from the chapter's start. Not when the page turned because the reader got there first.
+// In the Bible the reader reads on into the next day's video: once a day's video plays, the next day's is put
+// after it in the list, so the player goes on to it when this one ends (and the page turns with it)
+async function listenOnward(item) {
+  if (!item.inBible || item.onward) return;
+  item.onward = true; // asked once
+  const at = playerQueue.items.indexOf(item);
+  if (playerQueue.items[at + 1]?.group === item.group) return; // already there (a chapter read over two days)
+  let added;
+  try {
+    const next = await Recordings.after(item.recording, item.id);
+    [added] = (next && await recordingItems(item.recording, next, next.video.refs.at(-1))) || [];
+  } catch (err) {
+    item.onward = false; // offline: asked again
+    return;
+  }
+  const now = playerQueue.items.indexOf(item);
+  if (!added || now < 0 || playerQueue.items[now + 1]?.group === item.group) return; // gone meanwhile, or put there
+  added.group = item.group; // one recording: moving the reader or Listen again takes both out together
+  playerQueue.items.splice(now + 1, 0, added);
+  showPlayerQueue();
+}
+// In the Bible, another chapter opened while a recording of the Bible plays (its arrows, a swipe, the list): the
+// reader goes there too, from the chapter's start. Not when the page turned because the reader got there first,
+// and not a songbook's reading that's playing (looking something up in the Bible doesn't take it away).
 async function listenAlong(shown) {
   const item = listeningItem();
-  if (!item || !shown?.inBible || !shown.first) return;
+  if (!item?.inBible || !shown?.inBible || !shown.first) return;
   const { book, chapter } = shown.first;
   const at = Recordings.verseAt(item.recording, item.id, window.player.getCurrentTime());
   const reading = at ? `${at.book} ${at.chapter}` : item.songTitle === chapterName(book, chapter) && `${book} ${chapter}`;
@@ -3519,8 +3548,7 @@ async function listenAlong(shown) {
     from = await Recordings.start(item.recording, book, chapter, 1);
   } catch (err) { return; } // offline: the reader stays where it was
   if (window.readingShown !== shown) return; // already on to another chapter
-  listen.stopAfter = null;
-  moveListen(from, lastVerse(book, chapter));
+  moveListen(from, { end: lastVerse(book, chapter) });
 }
 // The chapter of the Bible on screen, { book, chapter }, or null (a song open, or a songbook's reading)
 function bibleChapterShown() {
@@ -3538,22 +3566,38 @@ function stepChapter(book, chapter, step) {
 }
 // ⏮ ⏭ while a recording is on. In the Bible they go by chapter: ⏭ to the next one, and ⏮ back to the start of
 // this one, or to the chapter before when this one has only just started (the first few seconds). The page turns
-// too when it's on the chapter being read, like the chapter arrows. A songbook's reading: ⏮ starts it over, and
-// ⏭ goes on to what's next in the list, as for a song. A paused reader stays paused.
+// too when it's on the chapter being read, like the chapter arrows. But with songs lined up after it in Up next,
+// ⏭ goes on to them, as for any video. A songbook's reading: ⏮ starts it over, and ⏭ goes on to what's next in
+// the list, as for a song. A paused reader stays paused.
 // True when this took care of the button.
 function listenStep(step) {
   const item = listeningItem();
   if (!item || (!item.inBible && step > 0)) return false;
+  if (step > 0) {
+    const after = linedUpAfter(item);
+    if (after >= 0) { // past the recording's next days, to the first song lined up
+      playQueueAt(after, true);
+      return true;
+    }
+  }
   listenStepTo(item, step);
   return true;
+}
+// Where something lined up after a recording starts (a song in Up next, not the recording's own next day), or -1
+function linedUpAfter(item) {
+  const items = playerQueue.items;
+  for (let i = items.indexOf(item) + 1; i > 0 && i < items.length; i++) {
+    if (items[i].group !== item.group && playable(items[i])) return i;
+  }
+  return -1;
 }
 async function listenStepTo(item, step) {
   const id = item.recording;
   try {
     if (!item.inBible) { // a songbook's reading, from its first verse again, stopping after its last
-      const from = await Recordings.find(id, item.begin, item.id);
-      listen.stopAfter = item.end;
-      moveListen(from, item.end);
+      const [book, cv] = item.begin.split(' ');
+      const [chapter, verse] = cv.split(':').map(Number);
+      moveListen(await Recordings.start(id, book, chapter, verse), { end: item.end, hash: item.songHash, begin: item.begin });
       return;
     }
     const seconds = window.player.getCurrentTime();
@@ -3569,7 +3613,6 @@ async function listenStepTo(item, step) {
       return;
     }
     if (listeningItem() !== item) return; // closed, or something else put on, meanwhile
-    listen.stopAfter = null;
     const shown = bibleChapterShown();
     if (to !== here && shown?.book === here.book && shown?.chapter === here.chapter) {
       // the page turns, and listenAlong (when the chapter is on screen) has the reader start it
@@ -3577,7 +3620,7 @@ async function listenStepTo(item, step) {
       location.hash = chapterLink(to.book, to.chapter) + (translation ? '?' + translation : '');
       return;
     }
-    moveListen(from, lastVerse(to.book, to.chapter));
+    moveListen(from, { end: lastVerse(to.book, to.chapter) });
   } catch (err) {} // offline: the reader stays where it was
 }
 // A tap on a verse while a recording is on: the reader goes to that verse. Not a tap that ends selecting words
@@ -3595,12 +3638,11 @@ document.addEventListener('click', async event => {
     notyf.info(`The recording doesn't read ${chapterName(book, Number(chapter))}:${verse}.`);
     return;
   }
-  // a songbook's reading still stops after its last verse (again, if it already did); the Bible plays on
+  // the reading tapped in: a songbook's (it stops after its last verse, again if it already did), or the Bible's
   const shown = window.readingShown;
-  const end = shown?.inBible || !shown?.last ? lastVerse(book, Number(chapter))
-    : `${shown.last.book} ${shown.last.chapter}:${shown.last.verse}`;
-  listen.stopAfter = shown?.inBible ? null : end;
-  moveListen(from, end);
+  const ref = v => `${v.book} ${v.chapter}:${v.verse}`;
+  moveListen(from, shown?.inBible || !shown?.first ? { end: lastVerse(book, Number(chapter)) }
+    : { end: ref(shown.last), hash: location.hash, begin: ref(shown.first) });
 });
 
 // Four times a second while a recording plays: the verse being read, lit and in view
@@ -3608,23 +3650,36 @@ function followListen() {
   const item = queueItem();
   const dock = document.getElementById('playerDock');
   document.documentElement.classList.toggle('listening', !!listeningItem()); // verses can be tapped (a pointer)
+  if (!playerQueue.items.some(other => other.recording)) { // the player closed, or no recording in it now: stop asking
+    clearInterval(listen.timer);
+    listen.timer = null;
+    return;
+  }
   if (!item?.recording || dock.hidden || window.player?.getPlayerState?.() !== 1) return;
   if (window.player.getVideoData?.().video_id !== item.id) return; // the next video still loading
+  listenOnward(item);
   const at = Recordings.verseAt(item.recording, item.id, window.player.getCurrentTime());
   if (!at) return;
   const key = `${at.book} ${at.chapter}:${at.verse}`;
   if (key !== listen.at) {
     const before = listen.at;
     listen.at = key;
-    // a songbook's reading is over: the player stops there, ready to go on if ▶ is pressed again
-    if (listen.stopAfter && before === listen.stopAfter) {
-      listen.stopAfter = null;
-      window.player.pauseVideo();
-      return;
+    if (listen.stopAfter) {
+      // a songbook's reading is over: the player stops there, ready to go on if ▶ is pressed again
+      if (before === listen.stopAfter) {
+        listen.stopAfter = null;
+        window.player.pauseVideo();
+        return;
+      }
+      // moved past its end some other way (YouTube's own bar): it plays on from there, as the Bible
+      const last = Recordings.place(item.recording, item.id, listen.stopAfter);
+      if (last >= 0 && at.i > last) listen.stopAfter = null;
     }
-    // the player's title says the chapter being read, and a tap on it opens that chapter
+    // In the Bible the player's title says the chapter being read, and a tap on it opens that chapter. A
+    // songbook's reading keeps its own (a tap opens it in the songbook), even once it plays on past its end.
+    if (!item.inBible) return showListenVerse(at);
     const name = chapterName(at.book, at.chapter);
-    if (item.songTitle !== name && !listen.stopAfter) {
+    if (item.songTitle !== name) {
       item.songTitle = name;
       item.songHash = chapterLink(at.book, at.chapter);
       showPlayerQueue();
@@ -6569,10 +6624,10 @@ function showPlayerQueue() {
   const more = dock.querySelector('.player-more [onclick="toggleSearchMore()"]');
   if (more) more.hidden = !!item?.recording;
   if (item?.recording) dock.querySelector('.player-search').hidden = true;
-  // ...and its ⏮ ⏭ go by chapter in the Bible (listenStep)
+  // ...and its ⏮ ⏭ go by chapter in the Bible (listenStep), ⏭ only until a song is lined up after it
   const byChapter = !!(item?.recording && item.inBible);
   dock.querySelectorAll('[onclick="playerPrev()"]').forEach(b => { b.ariaLabel = byChapter ? 'Previous chapter' : 'Previous video'; });
-  dock.querySelectorAll('[onclick="playerNext()"]').forEach(b => { b.ariaLabel = byChapter ? 'Next chapter' : 'Next video'; });
+  dock.querySelectorAll('[onclick="playerNext()"]').forEach(b => { b.ariaLabel = byChapter && linedUpAfter(item) < 0 ? 'Next chapter' : 'Next video'; });
   drawUpNext();
 }
 

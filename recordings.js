@@ -56,15 +56,20 @@ const Recordings = (() => {
   }
 
   // Where to start listening to a passage that starts at book chapter:verse: { video, at (seconds), i (its
-  // verse's place in video.refs) }, or null when the recording doesn't read it. Its first verse, if the video
-  // reading most of its chapter has it; the chapter's start for a verse 1, which is where the reader says
-  // "Chapter 3".
+  // verse's place in video.refs) }, or null when the recording doesn't read it. Its first verse, in the video
+  // reading most of its chapter, or else in the other one: a chapter split over two days starts in the day that
+  // reads its first verses (the player goes on into the next day's). For a verse 1 that's where the reader says
+  // "Chapter 3". A verse the reader left out: the chapter's first verse that's read.
   async function start(id, book, chapter, verse) {
     const rec = await load(id);
     const video = rec.chapters[`${book} ${chapter}`]?.video;
     if (!video) return null;
-    let i = video.refs.indexOf(`${book} ${chapter}:${verse}`);
-    if (i < 0) i = video.refs.findIndex(ref => ref.startsWith(`${book} ${chapter}:`)); // that verse is in the other video
+    const ref = `${book} ${chapter}:${verse}`;
+    for (const other of [video, ...rec.videos]) {
+      const i = other.refs.indexOf(ref);
+      if (i >= 0) return { video: other, at: other.t[i], i };
+    }
+    const i = video.refs.findIndex(other => other.startsWith(`${book} ${chapter}:`));
     return { video, at: video.t[i], i };
   }
 
@@ -92,6 +97,12 @@ const Recordings = (() => {
     if (!video) return null;
     const [book, cv] = video.refs[verseAt(id, videoId, seconds)?.i ?? 0].split(' ');
     return { book, chapter: Number(cv.split(':')[0]) };
+  }
+
+  // A verse's place in a video's verses ("JHN 3:18"), or -1 when that video doesn't read it. Only from a recording
+  // already loaded.
+  function place(id, videoId, ref) {
+    return loaded[id]?.videos.find(x => x.v === videoId)?.refs.indexOf(ref) ?? -1;
   }
 
   // The video after this one, for a chapter that goes on in the next day's reading: { video, at, i } at the next
@@ -134,6 +145,6 @@ const Recordings = (() => {
     list: all,
     get: async id => (await all()).find(r => r.id === id) || null,
     load,
-    start, verseAt, chapterAt, after, find,
+    start, verseAt, chapterAt, place, after, find,
   };
 })();

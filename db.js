@@ -344,7 +344,7 @@ async function setChurchRecording(box) {
   } catch (err) {
     reportDbError(err, 'change the recordings');
   }
-  await churchRecordings();
+  box.checked = (await churchRecordings()).includes(id); // as saved: a save that failed puts the switch back
   showChurchBibleNote();
   refreshListen(); // a chapter open now gets its Listen button, or loses it
 }
