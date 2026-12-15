@@ -66,18 +66,21 @@ Amazing grace, how sweet the sound</pre>
       with no video saved plays the top YouTube results for it, and says so. If you can edit the song, "Keep this video"
       saves the one playing in the song. ${icon('chevron-down')} Minimize shrinks the player to a bar at the bottom, and it
       keeps playing while you look at other songs.</p>`],
-    ['Up next', `<p>While something plays, each song has "${icon('plus')} Up next". It adds that song's videos to the end of the
-      list, so you can line up songs as you find them. Open "Up next" in the player to see what's coming: ${icon('close')}
-      takes one out, a drag moves it, and a tap plays it. Closing the player clears the list.</p>`],
+    ['Up next', `<p>While something plays, each song has "${icon('plus')} Up next". It adds that song's saved videos to the end
+      of the list, or the top YouTube result if it has none, so you can line up songs as you find them. Open "Up next" in
+      the player to see what's coming: ${icon('close')} takes one out, a drag moves it, and a tap plays it. A grey one is
+      skipped, and a tap on it says why. Closing the player clears the list.</p>`],
     ['Other videos', `<p>"Search more" looks on YouTube for more videos of the song playing, with words you can change, and
       puts them next in line. "Open in YouTube" searches for the song on YouTube's own site.</p>`],
     ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
       order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
-      is skipped, and Up next says so. A songbook never plays a search result on its own, so its ${icon('play')} only
-      shows once at least one of its songs has a video.</p>
+      is skipped, and so is a song marked ${icon('close')} rejected or one that was deleted: Up next says so. A songbook
+      never plays a search result on its own, so its ${icon('play')} only shows once at least one of its songs has a
+      video.</p>
       <p>To pick, Edit the songbook. The small button beside a song's ${icon('trash')} shows how many videos it has
       (${icon('search')} if none). It lists them, and you can search YouTube for more. Listen plays one while you keep
-      editing; pick one and Save. A ${icon('pin')} marks a song with a picked video. The pick belongs to this songbook only:
+      editing; pick one and Save (the songbook's ${icon('play')} plays the saved picks). A ${icon('pin')} marks a song with a
+      picked video. The pick belongs to this songbook only:
       the song itself doesn't change, and a song listed twice can play two different videos.</p>`],
   ]},
   { id: 'present', title: 'Presenting', items: [

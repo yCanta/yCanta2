@@ -141,7 +141,7 @@
 #songbook_content.showStatus li:is([data-song-status="n"], [data-song-status="a"], [data-song-status="r"]) a:before, /* only a real status has a mark: a section, or a song being dragged in, has none */
 #songbook_content.showStatus li > button.status-btn::before,
 .yt-play.yt-search::after,
-#songbook_content li[data-song-video]:not([data-song-video=""]) > a::after,
+#songbook_content li[data-song-video]:not([data-song-video=""], [data-song-deleted="true"]) > a::after,
 li[data-song-id="reading"] > a::before,
 #keyToggle .chevron::after,
 .version-pill .chevron::after,
@@ -2839,7 +2839,7 @@ select:has(option[value=""]:checked) ~ :is(input) {
 .edit #songbook_content li > .video-chip.picked {
   color: var(--text-color);
 }
-#songbook_content li[data-song-video]:not([data-song-video=""]) > a::after {
+#songbook_content li[data-song-video]:not([data-song-video=""], [data-song-deleted="true"]) > a::after {
   --ico: var(--i-pin);
   margin-left: .3em;
   font-size: .85em;
