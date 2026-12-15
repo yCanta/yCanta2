@@ -87,7 +87,8 @@ Amazing grace, how sweet the sound</pre>
     ['Listening to the Bible', `<p>If your church has a Bible recording turned on, a chapter has "${icon('play')} Listen" at the
       top right, before the translation chip. It plays someone reading that chapter aloud, starting at its first verse. The
       verse being read is lit up and kept on screen, and when the chapter ends the page turns to the next one. It keeps
-      going from one day's reading into the next. Scroll yourself and the page stops following; "${icon('play')} Follow
+      going from one day's reading into the next, unless you've lined up songs in Up next: they play when the day's
+      reading ends. Scroll yourself and the page stops following; "${icon('play')} Follow
       along" at the bottom picks it up again. Tap a verse to have the reader go to it. Go to another chapter (its
       arrows, a swipe, or the list) and the reader comes along, from its start; a paused reader stays paused. The
       player's ${icon('next')} goes to the next chapter (or, with songs lined up in Up next, on to them), and

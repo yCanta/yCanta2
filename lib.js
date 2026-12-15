@@ -3500,9 +3500,11 @@ async function moveListen(from, { end, hash = null, begin } = {}) {
   listen.at = '';
   if (from.video.v === item.id && [1, 2, 3].includes(state)) {
     window.player.seekTo(from.at, true); // the same video: just a jump (a paused one stays paused)
-    // the recording in the list now stands for this reading: its title and link, and how ⏮ ⏭ go
-    const reading = { inBible: isBibleHash(hash), begin: begin || ref, end, songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter) };
+    // the recording in the list now stands for this reading: how ⏮ ⏭ go (its next day's video too), and the title
+    // and link of the one that's on (a next day's video waiting in Up next keeps its own chapter's)
+    const reading = { inBible: isBibleHash(hash), begin: begin || ref, end, ...(hash ? { songHash: hash } : {}) };
     playerQueue.items.forEach(other => { if (other.group === item.group) Object.assign(other, reading); });
+    Object.assign(item, { songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter) });
     showPlayerQueue();
   } else {
     // another day's video (or one that hasn't started yet): it takes the recording's place in the list
@@ -3513,11 +3515,20 @@ async function moveListen(from, { end, hash = null, begin } = {}) {
   showListenVerse({ book, chapter, verse }); // lit now, even while paused
 }
 // In the Bible the reader reads on into the next day's video: once a day's video plays, the next day's is put
-// after it in the list, so the player goes on to it when this one ends (and the page turns with it)
+// after it in the list, so the player goes on to it when this one ends (and the page turns with it). Not with
+// songs lined up after it in Up next: they play when this day's video ends.
 async function listenOnward(item) {
-  if (!item.inBible || item.onward) return;
-  item.onward = true; // asked once
+  if (!item.inBible) return;
   const at = playerQueue.items.indexOf(item);
+  if (linedUpAfter(item) >= 0) { // songs lined up since: a next day put in already makes way for them
+    if (playerQueue.items[at + 1]?.nextDay && playerQueue.items[at + 1].group === item.group) {
+      playerQueue.items.splice(at + 1, 1);
+      showPlayerQueue();
+    }
+    return;
+  }
+  if (item.onward) return;
+  item.onward = true; // asked once
   if (playerQueue.items[at + 1]?.group === item.group) return; // already there (a chapter read over two days)
   let added;
   try {
@@ -3530,6 +3541,7 @@ async function listenOnward(item) {
   const now = playerQueue.items.indexOf(item);
   if (!added || now < 0 || playerQueue.items[now + 1]?.group === item.group) return; // gone meanwhile, or put there
   added.group = item.group; // one recording: moving the reader or Listen again takes both out together
+  added.nextDay = true; // put in only to read on: it makes way for songs lined up later
   playerQueue.items.splice(now + 1, 0, added);
   showPlayerQueue();
 }
@@ -3574,8 +3586,13 @@ function listenStep(step) {
   const item = listeningItem();
   if (!item || (!item.inBible && step > 0)) return false;
   if (step > 0) {
-    const after = linedUpAfter(item);
-    if (after >= 0) { // past the recording's next days, to the first song lined up
+    let after = linedUpAfter(item);
+    if (after >= 0) {
+      // to the first song lined up. The recording's videos after this one, not played, are taken out, so ⏮ from the
+      // song comes back to this one, not to a day nobody heard.
+      for (let i = after - 1, at = playerQueue.items.indexOf(item); i > at; i--) {
+        if (playerQueue.items[i].group === item.group) { playerQueue.items.splice(i, 1); after--; }
+      }
       playQueueAt(after, true);
       return true;
     }
@@ -6935,9 +6952,11 @@ async function playSongbook() {
   // while its songs were read, the player was closed or something else was picked to play: that stays
   if (playerQueue.closes !== closes || playerQueue.choices !== choice) return;
   // Every row is listed: a song with no video, a rejected one (✕ in Edit) and a deleted one show in Up next as
-  // skipped, and say why
+  // skipped, and say why. A song that isn't on this device at all (not synced here) is left out, as the songbook's
+  // list leaves it out.
   const items = refs.map((ref, i) => {
     const doc = rows[i]?.doc;
+    if (!doc && !rows[i]?.value?.deleted) return null;
     if (!doc) {
       return { id: '', none: true, skip: 'Deleted', songId: ref.id, songTitle: gone.get(ref.id) || 'A deleted song',
         songHash: `#${book._id}&${ref.id}`, words: '', lang: '', canEdit: false, group: ++playerGroup, book: book.title, found: false, title: '' };
@@ -6947,7 +6966,7 @@ async function playSongbook() {
     if (ref.status === 'r') Object.assign(item, { none: true, skip: 'Rejected' });
     else if (!id) Object.assign(item, { none: true, skip: 'No video' });
     return item;
-  });
+  }).filter(Boolean);
   let first = items.findIndex(playable);
   if (first < 0) {
     notyf.error("No song in this songbook has a video yet. Edit the songbook to find one for each song.");

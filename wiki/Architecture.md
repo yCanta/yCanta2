@@ -124,7 +124,8 @@ recording in the YouTube player at the reading's first verse.
 - While it plays, `followListen` in `lib.js` checks the time four times a second (and stops once no recording is in
   the list). It lights the verse, keeps it on screen unless you've scrolled away ("Follow along" brings it back),
   turns the page in the Bible when the chapter ends, puts the next day's video next in the list in the Bible
-  (`listenOnward`), and pauses after the last verse of a songbook reading.
+  (`listenOnward`; not with songs lined up after it, which then play when the day's video ends), and pauses after
+  the last verse of a songbook reading.
 - It goes the other way too (`moveListen`): a tap on a verse moves the reader there (`Recordings.find`), and
   opening another chapter in the Bible while a Bible recording is on takes the reader to its start (`listenAlong`,
   called by `showReading`; a songbook's reading stays). A page turn the player made itself is told apart because
