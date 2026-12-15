@@ -5126,14 +5126,16 @@ function read_config_form(){
 // ids, since a reading has no id of its own: it's a line in a songbook, and a chapter of the Bible isn't saved
 // anywhere. Its link is all it has. A song's link ends in its id, so songs go just as they did before.
 // Section headings and notes are skipped (nothing to open). null at either end.
+// It starts from the open row, which is already lit (updateAllLinks), and steps to the one beside it, so a
+// list of 1,400 songs is no slower than a list of 10.
 function neighborLink(before) {
-  const links = [...document.querySelectorAll('#songbook_content ul.list > li')]
-    .filter(li => li.dataset.songId !== 'section')
-    .map(li => li.querySelector('a')?.getAttribute('href'))
-    .filter(Boolean);
-  const at = links.findIndex(openReadingMatch(links)); // the open row, found as it's lit
-  if (at < 0) return null;
-  return links[before ? at - 1 : at + 1] || null;
+  let li = document.querySelector('#songbook_content ul.list > li.song-highlight');
+  while (li && (li = before ? li.previousElementSibling : li.nextElementSibling)) {
+    if (li.dataset.songId === 'section') continue;
+    const link = li.querySelector('a')?.getAttribute('href');
+    if (link) return link;
+  }
+  return null;
 }
 // The id of the songbook before or after the open one in the Songbooks list, as the list shows it now. null
 // at either end.
