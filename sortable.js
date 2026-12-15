@@ -25,9 +25,9 @@ target.addEventListener("drop", (e) => {
 // when it comes to rest after a drag or a fling (the player tucks into a tab when flung off the side).
 // onFling(x, y), if given, is called as a fling starts with where it would come to rest; if it returns
 // true, it has handled the fling (the player tucks right away instead of coasting to the edge first).
-// handle, if given, is the only part that starts a drag (a TaskDialog's grab bar, so its boxes and search still
-// work). Returns a function that unhooks it, for a window that goes away.
-function dragDialog(dialogEl = document.getElementById('dialog'), onSettle = null, onFling = null, handle = null) {
+// Each window drags from anywhere on it except its controls (see start). Returns a function that unhooks
+// it, for a window that goes away.
+function dragDialog(dialogEl = document.getElementById('dialog'), onSettle = null, onFling = null) {
   function AnimationLoop(){
     var animations = [],
         animating = true,
@@ -143,9 +143,14 @@ function dragDialog(dialogEl = document.getElementById('dialog'), onSettle = nul
       if (this.el.dataset.look && this.el.dataset.look !== 'dialog') return;
       // a TaskDialog minimized to its bar: a tap there opens it again, it doesn't drag
       if (this.el.classList.contains('minimized')) return;
-      // its buttons, menus and boxes are controls, not handles (a tap that wobbles shouldn't fling it away), and the
-      // player's Up next list drags its own rows (#152)
-      if (this.el.id !== 'dialog' && e.target.closest('button, select, label, input, .player-next')) return;
+      // only the main mouse button drags (a right click opens the browser's menu)
+      if (e.type === 'mousedown' && e.button !== 0) return;
+      // its buttons, menus, boxes and links are controls, not handles (a tap that wobbles shouldn't fling it away),
+      // and the player's Up next list drags its own rows (#152)
+      if (this.el.id !== 'dialog' && e.target.closest('button, select, label, input, textarea, a, .player-next')) return;
+      // a mouse on a scroll bar scrolls the list; it doesn't move the window too (the scroll bar sits past the
+      // list's inside width, so a press out there is on the bar)
+      if (e.type === 'mousedown' && e.target !== this.el && e.offsetX >= e.target.clientWidth && e.target.scrollHeight > e.target.clientHeight) return;
 
       // did it start in a part of the dialog that scrolls (its text)? that part keeps scrolling by touch
       this.fromScroller = false;
@@ -259,10 +264,9 @@ function dragDialog(dialogEl = document.getElementById('dialog'), onSettle = nul
       
       if ( this.el ) {
         //this.start();           //I don't want this running to start.
-        const grab = handle || this.el;
         const start = this.start.bind(this), move = this.move.bind(this), end = this.end.bind(this);
-        grab.addEventListener('mousedown', start);
-        grab.addEventListener('touchstart', start);
+        this.el.addEventListener('mousedown', start);
+        this.el.addEventListener('touchstart', start);
         document.addEventListener('mousemove', move);
         document.addEventListener('touchmove', move, { passive: false }); // so move() can stop the page scrolling
         document.addEventListener('mouseup', end);

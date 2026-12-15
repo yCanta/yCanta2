@@ -540,6 +540,7 @@ function dbChanges() {
         // a song in this songbook that now has a video link: the songbook's ▶ shows, if it wasn't there (#152)
         const play = document.querySelector('#sb_buttonsRight .sb-play');
         if (play?.hidden && window.songbook_list.get('song-id', change.doc._id).length && songLinkIds(change.doc).length) play.hidden = false;
+        refreshVideoChips(change.doc._id); // while editing, its rows count its saved videos again
       }
 
       // Update edit toggle songs list if exists
@@ -2604,16 +2605,28 @@ function versionSummary(id, v, titles) {
     return `<p><b>${escapeHtml(v.title || '')}</b>${v.key ? ` <small>Key: ${escapeHtml(v.key)}</small>` : ''}<br>
       <small>${escapeHtml((v.authors || []).filter(Boolean).join(', '))}</small></p>${chunks.join('')}`;
   }
+  // a song with a video picked for this songbook has a pin, as in the songbook (#152)
   const songs = (v.songrefs || []).map(ref => ref.id === 'section' ? escapeHtml(`— ${ref.title || 'Section'} —`)
-    : ref.id === 'reading' ? `${icon('book')} ${escapeHtml(ref.ref || 'Reading')}` : escapeHtml(titles.get(ref.id) || ref.id));
+    : ref.id === 'reading' ? `${icon('book')} ${escapeHtml(ref.ref || 'Reading')}`
+    : escapeHtml(titles.get(ref.id) || ref.id) + (validVideoId(ref.video) ? ` ${icon('pin')}` : ''));
   return `<p><b>${escapeHtml(v.title || '')}</b></p><ol>${songs.map(s => `<li>${s}</li>`).join('')}</ol>`;
 }
 
-// When a version was made and by whom
-function versionLabel(entry) {
+// A songbook version whose only change from the one before it is the videos picked for its songs (#152): its
+// list looks the same, so its label says so
+function onlyPicksChanged(v, before) {
+  if (!before || !Array.isArray(v.songrefs) || !Array.isArray(before.songrefs) || v.title !== before.title) return false;
+  const plain = refs => JSON.stringify(refs.map(({ video, ...rest }) => rest));
+  const picks = refs => JSON.stringify(refs.map(ref => validVideoId(ref.video)));
+  return plain(v.songrefs) === plain(before.songrefs) && picks(v.songrefs) !== picks(before.songrefs);
+}
+
+// When a version was made and by whom. before: the version saved before it, if there is one
+function versionLabel(entry, before) {
   const num = parseInt(entry.rev);
   const v = entry.version;
   if (entry.deleted) return `Version ${num}: deleted by ${escapeHtml(personName(v.deletedBy || entry.replacedBy))}, ${formatDate(v.deletedAt || entry.replacedAt)}`;
+  if (v.edited && onlyPicksChanged(v, before)) return `Version ${num}: videos picked by ${escapeHtml(personName(v.editedBy))}, ${formatDate(v.edited)}`;
   if (v.edited) return `Version ${num}: saved by ${escapeHtml(personName(v.editedBy))}, ${formatDate(v.edited)}`;
   return `Version ${num}: replaced ${formatDate(entry.replacedAt)} by ${escapeHtml(personName(entry.replacedBy))}`;
 }
@@ -2658,7 +2671,7 @@ async function showHistory(id, label) {
     cancel: 'Close',
     html: `${offline}<ol class="history-list">${entries.map((entry, i) => `
       <li><details>
-        <summary>${versionLabel(entry)}</summary>
+        <summary>${versionLabel(entry, entries[i + 1]?.version)}</summary>
         <div class="history-version">${versionSummary(id, entry.version, titles)}</div>
         ${mayRestore && !entry.deleted ? `<button type="button" class="btn" data-restore="${i}">${icon('undo')} Make this the current version</button>` : ''}
       </details></li>`).join('')}</ol>`,

@@ -702,7 +702,7 @@
       <!-- #152: more videos of this song from YouTube (the words can be changed), or YouTube's own search page -->
       <div class="player-more">
         <button type="button" class="btn btn-tiny" onclick="toggleSearchMore()" title="Search YouTube for more videos of this song"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg> Search more</button>
-        <a class="btn btn-tiny player-open" href="https://www.youtube.com/" target="_blank" rel="noopener" onclick="pauseVideo()" title="Search for this song on YouTube's own site">Open in YouTube</a>
+        <a class="btn btn-tiny player-youtube" href="https://www.youtube.com/" target="_blank" rel="noopener" onclick="pauseVideo()" title="Search for this song on YouTube's own site">Open in YouTube</a>
       </div>
       <form class="player-search" hidden onsubmit="searchMoreVideos(event)">
         <input type="search" name="words" aria-label="Words to search YouTube for" autocomplete="off" autocapitalize="off" spellcheck="false">
