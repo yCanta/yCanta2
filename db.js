@@ -329,8 +329,8 @@ async function loadChurchRecordings() {
   }
   box.innerHTML = list.map(r => `<div><label class="switch"><input type="checkbox" data-recording="${escapeHtml(r.id)}"
       ${on.includes(r.id) ? 'checked' : ''} onchange="setChurchRecording(this)"><span class="switch-track" aria-hidden="true"></span>
-      ${escapeHtml(r.name)}, read by ${escapeHtml(r.by)}</label>
-      <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener"><small>See it on YouTube</small></a></div>`).join('');
+      ${escapeHtml(r.name)}</label>
+      <div><small>Read by <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${escapeHtml(r.by)}</a></small></div></div>`).join('');
   showChurchBibleNote();
 }
 async function setChurchRecording(box) {

@@ -1,7 +1,7 @@
 // Recorded Bible readings to listen along with (#173): YouTube playlists of someone reading the Bible aloud, and
 // for each of their videos the second each verse starts (made once from the videos' captions by
 // recordings/build.mjs). A chapter starts its reading in the player, and the verse being read is lit.
-// recordings/recordings.json lists them, with who read them and their playlist's link. Each church picks which
+// recordings/recordings.json lists them, with who read them and a link to the reader's channel. Each church picks which
 // ones it uses in the Admin panel's Bible card (db.js churchRecordings); all are off until it does.
 // The files are fetched the first time a church that uses one opens a chapter, and kept like the app's other
 // files (sw.js), so a fix to the timings reaches everyone. They're small: one recording of the whole Bible is

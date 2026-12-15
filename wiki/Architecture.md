@@ -113,7 +113,7 @@ A church admin can turn on recordings of the Bible read aloud (Admin â†’ Bible â
 saved as `recordings` in the church's `settings` doc, off by default). Then a reading has "Listen", which plays the
 recording in the YouTube player at the reading's first verse.
 
-- `recordings/recordings.json` lists the recordings (id, name, who reads it, a link).
+- `recordings/recordings.json` lists the recordings (id, name, who reads it, a link to the reader's channel).
 - `recordings/<id>.json` has one line per video: its YouTube id, its title, which verses it reads (`runs`: the first
   verse and how many follow, in `bible/books.json` order) and the second each verse starts (`t`).
 - `recordings.js` (`Recordings`) loads those and answers "which video and second starts this chapter" (`start`) and
