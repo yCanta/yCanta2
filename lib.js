@@ -323,7 +323,7 @@ function showError(message, { stay = false } = {}) {
 //
 // new TaskDialog(title, { movable: true }) is one that works with songs shown behind it (Find versions, Link
 // versions, Find Spanish songs, #90 #117): it doesn't lock or dim the page, so the songs behind it can be scrolled
-// and read, and its title bar drags it aside (sortable.js dragDialog). On a phone held upright, where it covers the
+// and read, and it drags aside from anywhere but its buttons, boxes and links (sortable.js dragDialog). On a phone held upright, where it covers the
 // songs, Minimize shrinks it to a bar at the bottom; a tap on the bar opens it again. Esc (in it) and Cancel close it.
 class TaskDialog {
   constructor(title, { movable = false } = {}) {
@@ -375,7 +375,7 @@ class TaskDialog {
           this.close();
         }
       });
-      this.unhookDrag = dragDialog(this.dialog, null, null, this.dialog.querySelector('.task-grab'));
+      this.unhookDrag = dragDialog(this.dialog); // from anywhere on it but its controls, like the Info window and the player
       this.dialog.querySelector('.task-min').addEventListener('click', event => { event.stopPropagation(); this.minimize(true); });
       this.dialog.addEventListener('click', () => { if (this.minimized) this.minimize(false); });
     }

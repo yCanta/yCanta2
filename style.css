@@ -751,16 +751,23 @@ button.inline-icon:focus-visible {
   background: rgba(0, 0, 0, .4); /* --scrim, written out: older browsers give a ::backdrop none of the page's variables */
 }
 /* One that works with songs shown behind it (TaskDialog { movable }: Find versions, Link versions, Find Spanish
-   songs, #90 #117): the page isn't dimmed or locked (the songs scroll), and its title bar drags it aside
-   (sortable.js dragDialog moves it from the top left corner, so it starts there, moved to the middle). It isn't
-   the browser's modal kind, so it sits over the page itself: above the round buttons (100) */
+   songs, #90 #117): the page isn't dimmed or locked (the songs scroll), and it drags aside from anywhere but its
+   controls (sortable.js dragDialog moves it from the top left corner, so it starts there, moved to the middle). It
+   isn't the browser's modal kind, so it sits over the page itself: above the round buttons (100). A mouse drag
+   moves it rather than marking its words, as on the Info window */
 .task-dialog.movable {
+  user-select: none;
+  -webkit-user-select: none;
   position: fixed;
   z-index: 1000;
   margin: 0;
   inset: 0 auto auto 0;
   transform: translate3d(calc(50vw - 50%), calc(50dvh - 50%), 0);
   transition: none; /* it follows the finger (the page eases every change) */
+}
+.task-dialog.movable :is(input, textarea) { /* its boxes still take typing and marking (Safari on iPhones won't type in a box that can't be marked) */
+  user-select: text;
+  -webkit-user-select: text;
 }
 .task-dialog.movable::backdrop {
   background: transparent;
