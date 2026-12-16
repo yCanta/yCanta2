@@ -75,8 +75,8 @@ Amazing grace, how sweet the sound</pre>
       the player to see what's coming: ${icon('close')} takes one out, a drag moves it, and a tap plays it. A grey one is
       skipped, and a tap on it says why. Closing the player clears the list.</p>`],
     ['Other videos', `<p>"Search more" looks on YouTube for more videos of the song playing, with words you can change, and
-      puts them next in line (not while a Bible recording plays). "Open in YouTube" searches for the song on YouTube's own
-      site.</p>`],
+      puts them next in line (not while a Bible recording plays). "Open in YouTube" opens the video playing on YouTube's own
+      site, from where it is now, and pauses it here.</p>`],
     ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
       order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
       is skipped, and so is a song marked ${icon('close')} rejected or one that was deleted: Up next says so. A songbook

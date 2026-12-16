@@ -6440,8 +6440,8 @@ window.addEventListener('online', () => {
 // yCanta keeps the list and loads one video at a time, rather than handing YouTube a playlist: once a video had
 // played, a new playlist (loadPlaylist/cuePlaylist) often kept showing the old video, or failed ("invalid parameter").
 // Each video in it is { id (YouTube's), title, songId, songTitle, songHash (the address that opens the song),
-// words (the song's title and first author, for Open in YouTube and Search more), lang, found (from a YouTube
-// search), canEdit (the song), group (the videos added together, one song's), book (the songbook being played),
+// words (the song's title and first author, for Search more, and for Open in YouTube when there's no video), lang,
+// found (from a YouTube search), canEdit (the song), group (the videos added together, one song's), book (the songbook being played),
 // none (a songbook's song that's listed and skipped), skip (why: "No video", "Rejected", "Deleted"), broken (YouTube
 // can't play it here), retried (tried a second time after YouTube's error 5), and for a Bible recording's chapter
 // (#173, recordingItems) start (the second it starts at), recording (the recording's id), inBible, begin and end }.
@@ -6679,7 +6679,7 @@ function showPlayerQueue() {
   dock.classList.toggle('found', !!item?.found); // "Results from YouTube", and Keep for those who can edit
   dock.classList.toggle('can-keep', !!(item?.found && item.canEdit));
   const open = dock.querySelector('.player-youtube');
-  if (open) open.href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(item?.words || '');
+  if (open) open.href = youTubeLink(item);
   // A Bible recording (#173) has no "Search more": other videos of a day's reading aren't what you're after
   const more = dock.querySelector('.player-more [onclick="toggleSearchMore()"]');
   if (more) more.hidden = !!item?.recording;
@@ -6689,6 +6689,29 @@ function showPlayerQueue() {
   dock.querySelectorAll('[onclick="playerPrev()"]').forEach(b => { b.ariaLabel = byChapter ? 'Previous chapter' : 'Previous video'; });
   dock.querySelectorAll('[onclick="playerNext()"]').forEach(b => { b.ariaLabel = byChapter && linedUpAfter(item) < 0 ? 'Next chapter' : 'Next video'; });
   drawUpNext();
+}
+
+// "Open in YouTube": the video that's on, on YouTube's own site. at: the second to start from, or 0 for the
+// start (a Bible recording's chapter starts part way in). A video that can't play in yCanta still opens: many
+// are only kept off other sites, and play fine on YouTube. With no video at all (a song that's skipped), it
+// searches YouTube for the song instead.
+function youTubeLink(item, at = 0) {
+  if (!item?.id || item.none) return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(item?.words || '');
+  const second = Math.floor(at || item.start || 0);
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(item.id)}${second > 0 ? `&t=${second}s` : ''}`;
+}
+// A tap on "Open in YouTube": the link picks up where the video is right now, and the video here pauses so the
+// two don't play at once. The time is only used if YouTube's player has this video in it.
+function openInYouTube(link) {
+  const item = queueItem();
+  let at = 0;
+  try {
+    if (window.player?.getVideoData?.()?.video_id === item?.id) at = window.player.getCurrentTime();
+  } catch (error) {
+    console.log(error);
+  }
+  link.href = youTubeLink(item, at);
+  pauseVideo();
 }
 
 // What Up next holds right now (which one is on, and the videos after it, in order), to tell if rows drawn
