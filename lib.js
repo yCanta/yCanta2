@@ -1987,17 +1987,22 @@ async function editCategories() {
   });
   // Enter in a row adds a new empty category row right under it, ready to type in, the way people expect a list
   // to work. It never saves: Save does that. (Under a group heading, the new row is the first one in that group.)
+  // The Enter that finishes a word in a Chinese or Japanese keyboard isn't one (Safari marks it with keyCode 229),
+  // and holding Enter down adds just one row.
   list.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || !event.target.matches('.cat-row input')) return;
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || !event.target.matches('.cat-row input')) return;
     event.preventDefault();
+    if (event.repeat) return;
     event.target.closest('.cat-row').insertAdjacentHTML('afterend', row('cat', ''));
     event.target.closest('.cat-row').nextElementSibling.querySelector('input').focus();
   });
   box.dataset.startList = categoryEditList(box); // what "changed" is measured against
 }
-// The editor's list as it stands, to compare with how it started
+// The editor's list as it stands, to compare with how it started. An empty category row (Enter adds one) isn't
+// saved, so it isn't a change either.
 const categoryEditList = box => JSON.stringify([...box.querySelectorAll('.cat-row')]
-  .map(li => [li.dataset.kind, li.querySelector('input').value.trim()]));
+  .map(li => [li.dataset.kind, li.querySelector('input').value.trim()])
+  .filter(([kind, text]) => kind === 'heading' || text));
 function categoryEditsChanged() {
   const box = document.getElementById('category_content');
   return !!box?.querySelector('.cat-edit') && categoryEditList(box) !== box.dataset.startList;
@@ -2035,7 +2040,18 @@ async function toggleCategoryCard(card) {
   reopenRecentSongs();
 }
 
+// A second press of Save while the first is still working (a double click) does nothing, so two questions
+// about the same rename can't open one on top of the other
 async function saveCategoryEdits(box, doc) {
+  if (box.dataset.saving) return;
+  box.dataset.saving = 'yes';
+  try {
+    await saveCategoryList(box, doc);
+  } finally {
+    delete box.dataset.saving;
+  }
+}
+async function saveCategoryList(box, doc) {
   const categories = [], renames = new Map(), seen = new Set();
   box.querySelectorAll('.cat-row').forEach(li => {
     const text = li.querySelector('input').value.trim().replace(/\s+/g, ' ');
@@ -2068,26 +2084,29 @@ async function saveCategoryEdits(box, doc) {
 // leaves the editor open with their changes, so a slip (like a stray paste that turned "Table Songs" into
 // "Table SongsLead") can be fixed first. Resolves true once the list is saved.
 async function saveWithRenames(renames, saveList) {
-  let songs;
+  // The songs that have an old name (only their ids: each is read again when it's changed)
+  let songs = [], lookupFailed = false;
   try {
     songs = (await db.allDocs({ startkey: 's-', endkey: 's-￿', include_docs: true })).rows
-      .map(r => r.doc).filter(song => Array.isArray(song?.categories) && song.categories.some(c => renames.has(c)));
+      .map(r => r.doc).filter(song => Array.isArray(song?.categories) && song.categories.some(c => renames.has(c)))
+      .map(song => song._id);
   } catch (err) {
-    reportDbError(err, 'find the songs with that category');
-    return false;
+    // Can't look (the server can't be reached, say): the list can still be saved, and the songs wait
+    console.error('Could not find the songs with a renamed category', err);
+    lookupFailed = true;
   }
   const count = songs.length;
   const songWord = `${count} song${count === 1 ? '' : 's'}`;
   const list = [...renames].map(([from, to]) => `<li>"${escapeHtml(from)}" → "${escapeHtml(to)}"</li>`).join('');
-  const songsLine = count
-    ? `${songWord} ${count === 1 ? 'has' : 'have'} the old name. Change ${count === 1 ? 'it' : 'them'} too, or save only the list?`
+  const songsLine = lookupFailed ? "yCanta couldn't check which songs have the old name, so for now only the list can be saved. Songs keep the old name."
+    : count ? `${songWord} ${count === 1 ? 'has' : 'have'} the old name. Change ${count === 1 ? 'it' : 'them'} too, or save only the list?`
     : 'No songs have the old name, so only the list changes.';
   let saved = false;
   const changed = new Set();
   const dialog = new TaskDialog(renames.size === 1 ? 'Save a renamed category?' : 'Save renamed categories?');
   const step = dialog.run({
-    html: `<p>You renamed:</p><ul>${list}</ul><p>${songsLine}</p><p>Cancel saves nothing and goes back to your changes.</p>`,
-    submit: count ? `Change ${songWord} too` : 'Save',
+    html: `<p>You renamed:</p><ul>${list}</ul><p>${songsLine}</p><p data-cancel-note>Cancel saves nothing and goes back to your changes.</p>`,
+    submit: count ? `Change ${songWord} too` : lookupFailed ? 'Save the list' : 'Save',
     cancel: 'Cancel',
     working: count ? 'Saving and changing the songs…' : 'Saving…',
     action: async () => {
@@ -2096,21 +2115,25 @@ async function saveWithRenames(renames, saveList) {
         saved = true;
       }
       let failed = 0;
-      for (const song of songs) {
-        if (changed.has(song._id)) continue; // a retry does only the ones that failed
-        song.categories = [...new Set(song.categories.map(c => renames.get(c) ?? c))];
-        song.edited = Date.now();
-        song.editedBy = window.user._id;
+      for (const id of songs) {
+        if (changed.has(id)) continue; // a retry does only the ones that failed
         try {
-          song._rev = (await saveWithHistory(song)).rev;
-          changed.add(song._id);
+          // The song as it is now, so a retry after a clash (someone saved it meanwhile) saves over the newest
+          // version, and a name is never renamed twice
+          const song = await db.get(id);
+          song.categories = [...new Set((song.categories || []).map(c => renames.get(c) ?? c))];
+          song.edited = Date.now();
+          song.editedBy = window.user._id;
+          await saveWithHistory(song);
+          changed.add(id);
         } catch (err) {
           failed++;
-          console.error('Could not rename the category on', song._id, err);
+          console.error('Could not rename the category on', id, err);
         }
       }
       if (failed) {
-        // The list is saved now, so Cancel can't take it back: the buttons say what they do from here
+        // The list is saved now, so Cancel can't take it back: the buttons and words say what they do from here
+        dialog.body.querySelector('[data-cancel-note]')?.remove();
         dialog.buttons.querySelector('[data-list-only]')?.remove();
         dialog.buttons.querySelector('[data-cancel]').textContent = 'Close';
         dialog.buttons.querySelector('[type="submit"]').textContent = 'Try again';
