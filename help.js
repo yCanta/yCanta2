@@ -37,6 +37,12 @@ Amazing grace, how sweet the sound</pre>
       filter, and stays at the top while you scroll through its songs.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
+    ['Categories', `<p>Categories (in your menu) lists your church's categories in order. Editors press Edit to change it:
+      drag ${icon('drag')} to move a row, type to rename one, and ${icon('trash')} to take one off the list (songs keep it).
+      Enter adds a new row under the one you're in. A group heading starts a new group, or a plain line if it has no name.</p>
+      <p>If you renamed a category, Save asks before it saves anything. It lists each rename, old name then new, and how many
+      songs have the old name. "Change 8 songs too" (with your number) renames it on those songs as well, "Only the list"
+      leaves the songs as they are, and Cancel saves nothing and goes back, so you can fix a name first.</p>`],
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to

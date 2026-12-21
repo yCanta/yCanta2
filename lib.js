@@ -1939,7 +1939,7 @@ async function editProfileName() {
 }
 
 // The category list, edited in place: drag to reorder, type to rename, the trash can to remove, and group headings
-// ("----- Seasons" in the list). A renamed category can be renamed on the songs that have it too.
+// ("----- Seasons" in the list). Save asks first when a category was renamed, and can rename it on the songs too.
 async function editCategories() {
   const box = document.getElementById('category_content');
   let doc;
@@ -1960,7 +1960,7 @@ async function editCategories() {
     return divider ? row('heading', divider[1].trim()) : cat ? row('cat', cat, cat) : '';
   }).join('');
   box.innerHTML = `<div class="cat-edit">
-      <p class="cat-edit-help">Drag ${icon('drag')} to move. A group heading starts a new group. Removing a category here doesn't take it off songs that have it.</p>
+      <p class="cat-edit-help">Drag ${icon('drag')} to move. Enter adds a row under the one you're in. A group heading starts a new group. Removing a category here doesn't take it off songs that have it.</p>
       <ul class="cat-list">${rows}</ul>
       <div class="cat-edit-buttons">
         <button type="button" class="btn btn-small" data-add="cat">+ Category</button>
@@ -1984,6 +1984,14 @@ async function editCategories() {
     }
     else if (button.hasAttribute('data-cancel')) loadCategories();
     else if (button.hasAttribute('data-save')) saveCategoryEdits(box, doc);
+  });
+  // Enter in a row adds a new empty category row right under it, ready to type in, the way people expect a list
+  // to work. It never saves: Save does that. (Under a group heading, the new row is the first one in that group.)
+  list.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || !event.target.matches('.cat-row input')) return;
+    event.preventDefault();
+    event.target.closest('.cat-row').insertAdjacentHTML('afterend', row('cat', ''));
+    event.target.closest('.cat-row').nextElementSibling.querySelector('input').focus();
   });
   box.dataset.startList = categoryEditList(box); // what "changed" is measured against
 }
@@ -2039,38 +2047,54 @@ async function saveCategoryEdits(box, doc) {
       if (li.dataset.original && li.dataset.original !== text) renames.set(li.dataset.original, text);
     }
   });
-  try {
-    await db.put({ ...doc, categories });
-  } catch (err) {
-    reportDbError(err, 'save the categories');
-    return;
+  const saveList = () => db.put({ ...doc, categories });
+  if (renames.size) {
+    if (!await saveWithRenames(renames, saveList)) return; // Cancel: nothing saved, the editor stays open with the edits
+  } else {
+    try {
+      await saveList();
+    } catch (err) {
+      reportDbError(err, 'save the categories');
+      return;
+    }
   }
   window.songCategories = categories;
   notyf.info('Categories saved', 'var(--edit-color)');
   loadCategories();
-  if (renames.size) await renameCategoryOnSongs(renames);
 }
 
-// After a rename in the list: the songs that have the old name, renamed too (if the person says so)
-async function renameCategoryOnSongs(renames) {
+// Save found a renamed category. Before anything is saved, the person sees each rename, old name then new, and
+// picks: change the songs that have the old name too, save only the list, or Cancel. Cancel saves nothing and
+// leaves the editor open with their changes, so a slip (like a stray paste that turned "Table Songs" into
+// "Table SongsLead") can be fixed first. Resolves true once the list is saved.
+async function saveWithRenames(renames, saveList) {
   let songs;
   try {
     songs = (await db.allDocs({ startkey: 's-', endkey: 's-￿', include_docs: true })).rows
       .map(r => r.doc).filter(song => Array.isArray(song?.categories) && song.categories.some(c => renames.has(c)));
   } catch (err) {
     reportDbError(err, 'find the songs with that category');
-    return;
+    return false;
   }
-  if (!songs.length) return;
-  const names = [...renames].map(([from, to]) => `"${from}" → "${to}"`).join(', ');
+  const count = songs.length;
+  const songWord = `${count} song${count === 1 ? '' : 's'}`;
+  const list = [...renames].map(([from, to]) => `<li>"${escapeHtml(from)}" → "${escapeHtml(to)}"</li>`).join('');
+  const songsLine = count
+    ? `${songWord} ${count === 1 ? 'has' : 'have'} the old name. Change ${count === 1 ? 'it' : 'them'} too, or save only the list?`
+    : 'No songs have the old name, so only the list changes.';
+  let saved = false;
   const changed = new Set();
-  const dialog = new TaskDialog('Rename on songs too?');
-  const done = await dialog.run({
-    text: `You renamed ${names}. ${songs.length} song${songs.length === 1 ? ' has' : 's have'} the old name. Change ${songs.length === 1 ? 'it' : 'them'} too?`,
-    submit: `Change ${songs.length} song${songs.length === 1 ? '' : 's'}`,
-    cancel: 'Only the list',
-    working: 'Changing the songs…',
+  const dialog = new TaskDialog(renames.size === 1 ? 'Save a renamed category?' : 'Save renamed categories?');
+  const step = dialog.run({
+    html: `<p>You renamed:</p><ul>${list}</ul><p>${songsLine}</p><p>Cancel saves nothing and goes back to your changes.</p>`,
+    submit: count ? `Change ${songWord} too` : 'Save',
+    cancel: 'Cancel',
+    working: count ? 'Saving and changing the songs…' : 'Saving…',
     action: async () => {
+      if (!saved) {
+        await saveList(); // if this fails, the error shows here and nothing is saved yet
+        saved = true;
+      }
       let failed = 0;
       for (const song of songs) {
         if (changed.has(song._id)) continue; // a retry does only the ones that failed
@@ -2085,10 +2109,31 @@ async function renameCategoryOnSongs(renames) {
           console.error('Could not rename the category on', song._id, err);
         }
       }
-      if (failed) throw new Error(`${failed} song${failed === 1 ? '' : 's'} couldn't be changed. Try again to finish them.`);
+      if (failed) {
+        // The list is saved now, so Cancel can't take it back: the buttons say what they do from here
+        dialog.buttons.querySelector('[data-list-only]')?.remove();
+        dialog.buttons.querySelector('[data-cancel]').textContent = 'Close';
+        dialog.buttons.querySelector('[type="submit"]').textContent = 'Try again';
+        throw new Error(`The list is saved, but ${failed} song${failed === 1 ? '' : 's'} couldn't be changed. Try again to finish them.`);
+      }
     },
   });
-  if (done !== null) dialog.close();
+  const cancel = dialog.buttons.querySelector('[data-cancel]');
+  if (count) {
+    cancel.insertAdjacentHTML('afterend', '<button type="button" class="btn" data-list-only>Only the list</button>');
+    dialog.buttons.querySelector('[data-list-only]').addEventListener('click', () => dialog.resolveWith('list'));
+  }
+  cancel.focus(); // a quick second Enter after Save backs out instead of saving
+  const choice = await step;
+  dialog.close();
+  if (choice !== 'list') return saved; // saved (and the songs changed), or Cancel before anything was saved
+  try {
+    await saveList();
+    return true;
+  } catch (err) {
+    reportDbError(err, 'save the categories');
+    return false;
+  }
 }
 
 // Mirrors database/validate.js: editors and church admins change anything; everyone else what they added
