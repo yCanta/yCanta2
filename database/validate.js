@@ -21,6 +21,20 @@ function (newDoc, oldDoc, userCtx, secObj) {
   // "All Songs" and "Favorite Songs" are built into the app, never saved
   if (id === 'sb-allSongs' || id === 'sb-favoriteSongs') no('That songbook is built in and can\'t be saved.');
 
+  // A song's sheet music (#175): { mxl, name, added, addedBy }. mxl is the compressed MusicXML file (.mxl, which
+  // is a zip, so its base64 text starts "UEs") and name is its file name. Checked for everyone, church admins
+  // too, and on deleted songs as well (they still come down to every device): a huge file would slow every phone
+  // that syncs this church. The limit matches Music.MAX_MXL in music.js (280000 characters, about 200 KB).
+  if (/^s-/.test(id) && newDoc.music !== undefined) {
+    var music = newDoc.music;
+    if (!music || typeof music !== 'object' || Array.isArray(music)) no("A song's music has to be a music file with its name.");
+    if (typeof music.mxl !== 'string' || music.mxl.length > 280000 || music.mxl.length % 4 !== 0 ||
+        !/^UEs[A-Za-z0-9+\/]+={0,2}$/.test(music.mxl)) no("A song's music has to be a compressed MusicXML file (.mxl) of 200 KB or less.");
+    if (typeof music.name !== 'string' || !music.name || music.name.length > 200 || /[<>]/.test(music.name)) no("A song's music file needs a name of 200 letters or less, without < or >.");
+    if (music.added !== undefined && typeof music.added !== 'number') no("When a song's music was added has to be a time.");
+    if (music.addedBy !== undefined && typeof music.addedBy !== 'string') no("Who added a song's music has to be a name.");
+  }
+
   // Church admins: server admins, and the church's admins list
   if (has(roles, '_admin') || inGroup(secObj.admins)) return;
   if (!name) no('Please log in to save.');

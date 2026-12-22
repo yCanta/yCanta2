@@ -68,6 +68,40 @@ await expect('viewer deletes own song the old way (no body)', true, 'vera', 'DEL
 const e1 = await get('s-eddie1');
 await expect('editor deletes any song the old way', true, 'eddie', 'DELETE', `s-eddie1?rev=${e1._rev}`);
 
+// --- a song's sheet music (#175): { mxl: base64 .mxl (a zip, so it starts "UEs"), name, added, addedBy }, checked
+// for everyone, church admins too. The rule doesn't open the file, so a made-up zip start is enough here.
+const mxl = (length = 400) => ('UEsDBBQAAAAI' + 'A'.repeat(length)).slice(0, length);
+const music = (extra = {}) => ({ mxl: mxl(), name: 'Old 100th.mxl', added: Date.now(), ...extra });
+await put('viewer adds a song with music', true, 'vera', song('s-mus-vera', 'vera', { music: music({ addedBy: 'u-vera' }) }));
+await put('editor adds a song with music', true, 'eddie', song('s-mus-eddie', 'eddie', { music: music({ addedBy: 'u-eddie' }) }));
+await put("editor replaces the music on a viewer's song", true, 'eddie', { ...(await get('s-mus-vera')), music: music({ name: 'New.mxl', addedBy: 'u-eddie' }) });
+await put("viewer adds music to an editor's song", false, 'vic', { ...(await get('s-mus-eddie')), music: music({ addedBy: 'u-vic' }) });
+await put("viewer removes the music from someone else's song", false, 'vic', (({ music: _, ...rest }) => rest)(await get('s-mus-vera')));
+await put('viewer removes the music from their own song', true, 'vera', (({ music: _, ...rest }) => rest)(await get('s-mus-vera')));
+await put('viewer adds music to their own song again', true, 'vera', { ...(await get('s-mus-vera')), music: music() });
+await put('music of exactly 280000 characters (the limit)', true, 'eddie', { ...(await get('s-mus-eddie')), music: music({ mxl: mxl(280000) }) });
+await put('church admin saves music over the limit (280004 characters)', false, 'alice', { ...(await get('s-mus-eddie')), music: music({ mxl: mxl(280004) }) });
+await put('church admin saves music that is only text', false, 'alice', { ...(await get('s-mus-eddie')), music: 'x' });
+await put('editor saves music that is null', false, 'eddie', { ...(await get('s-mus-eddie')), music: null });
+await put('editor saves music that is a list', false, 'eddie', { ...(await get('s-mus-eddie')), music: [mxl()] });
+await put("editor saves music that isn't base64", false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ mxl: 'UEsD<script>AAAA' }) });
+await put('editor saves base64 ending in ===', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ mxl: mxl(397) + '===' }) });
+await put("editor saves music that isn't a zip (.mxl)", false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ mxl: 'PD94' + 'A'.repeat(396) }) });
+await put('editor saves music with no mxl', false, 'eddie', { ...(await get('s-mus-eddie')), music: { name: 'x.mxl' } });
+await put('editor saves music with an empty name', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: '' }) });
+await put('editor saves music whose name is a number', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: 7 }) });
+await put('editor saves music whose name has < in it', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: '<img src=x onerror=alert(1)>.mxl' }) });
+await put('editor saves music with a 201-letter name', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: 'a'.repeat(197) + '.mxl' }) });
+await put("editor saves music whose 'added' isn't a time", false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ added: 'today' }) });
+await put('editor deletes a song with music (keeps the body, as the Trash does)', true, 'eddie', { ...(await get('s-mus-eddie')), _deleted: true, deletedBy: 'u-eddie', deletedAt: Date.now() });
+// a phone pushing a song with music that's too big (sync, new_edits:false) is refused the same way
+const musicSync = await req(as('alice'), 'POST', `/${DB}/_bulk_docs`, { new_edits: false, docs: [
+  { ...song('s-mus-sync', 'alice'), music: music({ mxl: mxl(300000) }), _rev: '1-eeee' },
+] });
+const musicSyncGone = (await req(as('admin'), 'GET', `/${DB}/s-mus-sync`)).status === 404;
+musicSyncGone ? pass++ : fail++;
+rows.push(`${musicSyncGone ? 'PASS' : 'FAIL'}  deny   sync push of a song with too-big music is refused, church admin too -> ${JSON.stringify(musicSync.json)}`);
+
 // --- comments
 await put('viewer starts a comment thread', true, 'vera', { _id: 'c_sb-x_s-y', comments: [{ date: 1, user: 'u-vera', comment: 'hi' }] });
 let c = await get('c_sb-x_s-y');

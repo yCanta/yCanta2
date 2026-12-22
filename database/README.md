@@ -2,7 +2,8 @@
 
 `validate.js` is the `validate_doc_update` function for each church database, stored as `_design/auth`.
 CouchDB runs it on every save, including saves that arrive by sync, so the rules hold even outside the app.
-`canEdit()` in `lib.js` should match it.
+`canEdit()` in `lib.js` should match it. A commit changes only this file: a server admin (Carl or Evan) puts a new
+version into each church's `_design/auth` on the live server by hand.
 
 | Who | How the server knows | Can save |
 |---|---|---|
@@ -30,6 +31,15 @@ A member can add their own song to a group that holds other people's songs, or t
 group with someone else's song, take someone else's song out, or join two groups that hold other people's songs. A
 song is in at most one group: the app joins groups when a song in one is linked again, and offers to join them if two
 devices offline each made one.
+
+**A song's sheet music** (`music` on an `s-` doc, issue #175) is `{ mxl, name, added, addedBy }`: `mxl` is the
+compressed MusicXML file (.mxl) as base64 text and `name` its file name. Anyone who can edit the song can add,
+replace or remove it; the song rule above decides that. What the music may be is checked for everyone, church
+admins and server admins too, and on deleted songs as well (they still come down to every device): `mxl` must be
+base64 that starts like a zip (`UEs`) and is at most 280000 characters (about 200 KB, the same limit as
+`Music.MAX_MXL` in `music.js`), and `name` a name of 1 to 200 letters without `<` or `>`. A huge file would slow
+every phone that syncs the church. The rule doesn't open the file; the app checks that it's MusicXML when it's
+picked.
 
 Anything else is refused with a message the app can show. The built-in "All Songs" and "Favorite Songs"
 songbooks (`sb-allSongs`, `sb-favoriteSongs`) can never be saved.
