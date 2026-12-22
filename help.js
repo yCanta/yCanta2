@@ -27,8 +27,15 @@ Amazing grace, how sweet the sound</pre>
       <b>Chords</b> for guitar, and <b>Music</b> for sheet music. What you pick stays as you go from song to song, and
       follows you to your other devices. You start on Words. Settings has the same choice, "When I open a song, show".</p>
       <p>The Key button beside it changes the key. Picking a key while a song shows Words shows its chords, for that song
-      only; your choice doesn't change. A song with no chords greys out Chords. If you pick Music for a song that has no
-      music, you see its chords (or words) with a short note saying so.</p>`],
+      only; your choice doesn't change. A song with no chords greys out Chords.</p>
+      <p><b>Music</b> shows the song's sheet music where its words were, with the song's own words and chords under and
+      over the notes. Verses sung to the same notes are drawn once, stacked under them like a hymnal. The music follows
+      the key you pick, dark mode, and the width of your screen. A part the music doesn't have shows as words, with its
+      chords. A part whose words changed too much to fit the notes shows as words too, with a short line: "The music for
+      this part needs fixing (its words changed)." Someone who can edit the song can fix it (see Adding sheet music).</p>
+      <p>When the music can't be shown, you see the chords (or words) with a short line saying why: the song has no
+      music; the music shows for English and Spanish songs for now; or the music needs the internet the first time it's
+      opened on a phone or computer (after that it works offline).</p>`],
     ['Adding sheet music', `<p>A song can carry its sheet music. In MuseScore (or another music program), use File, Export,
       and pick MusicXML (.mxl). Then edit the song: under Language, <b>Add music</b> picks the file. The music is added when
       you save the song. <b>Download</b> gives the file back, to fix it in MuseScore; <b>Replace</b> picks another file in its
@@ -139,6 +146,11 @@ Amazing grace, how sweet the sound</pre>
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
+    ['Sheet music', `<p>When a song has sheet music, <b>m</b> or "Music" in Help & Settings shows the music in place of the
+      words: one part at a time, with that part's words under the notes. Space and the other keys work the same. A part too
+      long for one screen goes over two or more; Space shows the rest before the next part. <b>w</b> shows the whole song's
+      music, and a mirror shows what the main screen shows. A part the music doesn't have shows as words. Music starts off
+      in each presentation, and phones following along see the words.</p>`],
     ['Bible verses', `<p>Press <b>s</b> and type a reference, like John 3:16-18, then Enter to show it. To find a verse by
       its words, start with <b>v:</b>, like <b>v: still waters</b>: the verses that have them are listed, using the same
       rules as song search. Pick one with its number or Enter, and its reference goes in the box. You can make it longer,
@@ -162,7 +174,7 @@ Amazing grace, how sweet the sound</pre>
     ['Presenting', `<p><kbd>Space</kbd> the part people sing next; when the song is finished, start it again · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
       <kbd>PgDn</kbd> <kbd>PgUp</kbd> next or previous song · <kbd>1</kbd>–<kbd>9</kbd> that verse · <kbd>c</kbd> the
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
-      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> black background ·
+      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>m</kbd> sheet music · <kbd>t</kbd> black background ·
       <kbd>f</kbd> white text · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
     ['On a phone', `<p>Swipe sideways on a song or a reading for the next or previous one in the list; in the Bible, for the
       next or previous chapter. Pull a column down to close it. Swipe in from
