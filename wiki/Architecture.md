@@ -184,3 +184,17 @@ words and chords under the notes when it shows the music.
   when a key is picked; a later song or choice wins over a drawing still being made. With no internet the first time,
   an unreadable file, or a language other than English or Spanish, the song shows its chords with a line saying why
   (`songMusicFallback`). The editor never draws music, and a card beside the song stays words or chords.
+- PDF songbooks: the export's "Music: Hide / Show" (`display_music`, Hide by default and in every built-in Format, so a
+  book prints as it always did). The PDF maker (`pdfformatter.js`) is a Web Worker and can't draw music, so it asks
+  the page. Each PDF asked for gets a run number (`generatePdf` in `lib.js`); the worker gets the export with each
+  song's music file swapped for `music: true` (`exportForPdf`). With Show, the worker's `add_music` loads
+  `music-libs/svg-to-pdfkit-0.1.8.js` with `importScripts` once (it can't: songs print as words, and the worker says
+  `music-missing`), works out the size (the book's word size over 20, OSMD's word height) and the width (the column
+  plus OSMD's empty side margins, 50 units each, so the music fills the column; a column under 250 units says
+  `music-narrow` and prints words), and posts `['music-width', run, width, zoom, songs]`. `drawPdfMusic` draws each
+  song with `Music.pdf` one at a time and answers `['music', run, {song: {covered, systems}}]`, or `null` when a
+  newer PDF was asked for meanwhile (the worker then drops this one). `parse_song` puts one `MusicSystem` per line of
+  music where the first covered part was; `calc_heights` and `paginate` treat each as one piece, so pages break
+  between lines of music; `format_page` draws it with `SVGtoPDF` (vector; Times for the music's words and chords)
+  outside the column's clip, so a brace can hang in the margin. Leftover parts print as words, the copyright still
+  prints, and the first-line index still reads every part's words (`index_chunks`).
