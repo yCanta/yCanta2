@@ -12,8 +12,12 @@
 //   Matching   find each part of the song in the music by its words, and where each of its lines starts
 //   Refit      when an edit changed a line's syllable count by one or two, hold a syllable over two notes, or
 //              split a note in two, so the words still fit
-//   Keys       the key and chord helpers the drawing will use to show the music in another key
-// Building the MusicXML to draw and drawing it with OpenSheetMusicDisplay come later (see "Still to come").
+//   Keys       the key and chord helpers the drawing uses to show the music in another key
+//   Songs      a song's music read and fitted (kept so it's done once), and the editor's report
+//   Building   write the MusicXML to draw: yCanta's words under the notes, its chords above them, notes split
+//              where the refit says, the key the song is shown in
+//   Drawing    draw that MusicXML with OpenSheetMusicDisplay (loaded the first time it's needed), and cut the
+//              drawing into one picture per line of music, for the projector and the PDF
 //
 // This file must not touch the page while it loads: the tests load it outside a browser.
 
@@ -45,6 +49,7 @@ const Music = (function () {
     'no-lyrics': "This music has no words under its notes, so yCanta can't tell where the song's lines go.",
     'language': 'Music shows for English and Spanish songs for now.',
     'no-zip': "The music couldn't be opened: part of the app didn't load. Check the internet connection and try again.",
+    'offline': "The music needs the internet the first time it's opened.",
   };
   function musicError(code) {
     const err = new Error(SAY[code] || SAY.unreadable);
@@ -845,8 +850,8 @@ const Music = (function () {
 
   // How a note may be split in two (lengths in sixteenth notes): a half note into two quarters, and so on.
   // Rests, grace notes and notes in a triplet (tuplet) are never split. When a split is written into the music
-  // to draw (building, still to come), the note's whole chord (the notes marked <chord/> with it) splits with
-  // it, and <divisions> and every <duration>, <forward> and <backup> are first scaled up so the halves stay whole
+  // to draw (see Building), the note's whole chord (the notes marked <chord/> with it) splits with it, and
+  // <divisions> and every <duration>, <forward> and <backup> are first scaled up so the halves stay whole
   // numbers.
   const SPLITS = { 16: [8, 8], 12: [8, 4], 8: [4, 4], 6: [4, 2], 4: [2, 2], 3: [2, 1], 2: [1, 1] };
   const TYPES = { 16: ['whole', 0], 12: ['half', 1], 8: ['half', 0], 6: ['quarter', 1], 4: ['quarter', 0], 3: ['eighth', 1], 2: ['eighth', 0], 1: ['16th', 0] };
@@ -1032,7 +1037,7 @@ const Music = (function () {
   //
   // The music follows the key the song is shown in. Notes move by the difference between the keys' home notes
   // (tonics), the same rule the chords follow in myTransposer.js: a song in Em picked to "A" moves up 5 half
-  // steps, chords and notes alike. Building the music to draw (still to come) uses these.
+  // steps, chords and notes alike. Building the music to draw uses these.
 
   const LETTERS = 'CDEFGAB';
   const NATURAL = [0, 2, 4, 5, 7, 9, 11];
@@ -1149,12 +1154,25 @@ const Music = (function () {
   // Music shows for English and Spanish songs for now; others show their words.
   const supports = lang => lang === 'en' || lang === 'es';
 
+  // A short fingerprint of some text, to tell two music files (or two drawings) apart without keeping them whole.
+  // Every letter counts, so two files that start the same (every .mxl does) still get different fingerprints.
+  function fingerprint(text) {
+    text = String(text);
+    let a = 0x811c9dc5, b = 0x9e3779b9;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 16777619);
+      b = Math.imul(b ^ c, 2246822519);
+    }
+    return (a >>> 0).toString(36) + (b >>> 0).toString(36) + text.length.toString(36);
+  }
+
   // A song's music read into a Score, kept so it's read once.
   const scores = new Map();
   function load(song) {
     if (!has(song)) return Promise.reject(musicError('unreadable'));
     const mxl = song.music.mxl;
-    const key = (song._id || '') + '|' + mxl.length + '|' + mxl.slice(0, 64);
+    const key = (song._id || '') + '|' + fingerprint(mxl);
     if (!scores.has(key)) {
       if (scores.size > 30) scores.delete(scores.keys().next().value);
       const reading = unzip(mxl).then(read);
@@ -1165,7 +1183,6 @@ const Music = (function () {
   }
 
   // A song's music, read and fitted to its words (or to content: the parts being edited) → {score, fit}.
-  // (opts.key is for drawing in another key, which comes later.)
   async function prepare(song, opts = {}) {
     const score = await load(song);
     return { score, fit: await fit(score, song, { content: opts.content }) };
@@ -1212,10 +1229,761 @@ const Music = (function () {
     return out;
   }
 
-  // ---- Still to come (#175, the next step of the build) ----
-  // Building the MusicXML to draw (xml, page, partXml) and drawing it with OpenSheetMusicDisplay (draw, svgs,
-  // slides, pdf) aren't written yet. Until they are, these say so instead of drawing nothing.
-  const later = name => () => Promise.reject(new Error(`Music.${name} isn't built yet (#175).`));
+  // ---- Building the music to draw (#175) ----
+  //
+  // The music file is copied, its own words and chord symbols are taken out, and yCanta's go in:
+  //   - The stacked page (the whole song, hymnal style): each tune is drawn once, and every part sung to it is
+  //     stacked under the notes as lines of words 1, 2, 3 ..., with "1. ", "2. " before each verse when a tune
+  //     has more than one. Bars before the first tune and after the last are left out, and so are bars that
+  //     only repeat a tune already drawn.
+  //   - One part on its own (the projector): only that part's notes and words. Pickup notes before it come with
+  //     it, as a short first bar (marked implicit, so it isn't counted as a bar).
+  // A part with any line that can't be fitted isn't drawn (it shows as words). Notes are split in two where the
+  // refit says, the chords come from the first part of each tune that has chords, and everything is moved to
+  // the key the song is shown in. Repeat signs and first and second endings are taken out, since the file is
+  // read straight through (see Reading).
+
+  const ATTR_ORDER = ['footnote', 'level', 'divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments', 'clef',
+    'staff-details', 'transpose', 'for-part', 'directive', 'measure-style'];
+  const EPS = 1e-6;
+  const near = (a, b) => Math.abs(a - b) < EPS;
+
+  function parseXml(text) {
+    let doc = null;
+    try { doc = new (host().DOMParser)().parseFromString(String(text), 'application/xml'); } catch (err) {}
+    if (!doc || !doc.documentElement || doc.getElementsByTagName('parsererror').length) throw musicError('unreadable');
+    return doc;
+  }
+  const serialize = node => new (host().XMLSerializer)().serializeToString(node);
+  function make(doc, tag, text) {
+    const el = doc.createElement(tag);
+    if (text != null) el.textContent = String(text);
+    return el;
+  }
+  // A piece of MusicXML written as text (a <harmony>, say), made into an element of doc
+  function fragment(doc, text) {
+    return doc.importNode(parseXml('<x>' + text + '</x>').documentElement.firstElementChild, true);
+  }
+  const copyOf = value => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
+  const docOrder = (a, b) => (a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
+
+  // One part of the file walked once, before anything is changed: each bar's start, length, the <divisions> in
+  // force at its start and the bar settings (key, time, clef ...) in force at its start, plus every <note> in
+  // file order (the same count Reading uses for a note's place i) and the <divisions> each one was written with.
+  function walkPart(partEl) {
+    const state = { divisions: 1 };
+    const now = { keys: new Map(), clefs: new Map(), time: null, staves: null, transpose: null };
+    const measures = [], noteEls = [], noteDiv = new Map();
+    let at = 0;
+    for (const measure of kids(partEl, 'measure')) {
+      const snap = { divisions: state.divisions, keys: new Map(now.keys), clefs: new Map(now.clefs), time: now.time, staves: now.staves, transpose: now.transpose };
+      const { items, len } = walkMeasure(measure, state);
+      let div = snap.divisions;
+      for (const it of items) {
+        if (it.tag === 'attributes') {
+          const d = Number(kidText(it.el, 'divisions'));
+          if (d > 0) div = d;
+          for (const c of it.el.children) {
+            if (c.tagName === 'key') { if (!c.getAttribute('number')) now.keys.clear(); now.keys.set(c.getAttribute('number') || '*', c); }
+            else if (c.tagName === 'clef') now.clefs.set(c.getAttribute('number') || '1', c);
+            else if (c.tagName === 'time') now.time = c;
+            else if (c.tagName === 'staves') now.staves = c;
+            else if (c.tagName === 'transpose') now.transpose = c;
+          }
+        } else if (it.tag === 'note') { noteEls.push(it.el); noteDiv.set(it.el, div); }
+      }
+      measures.push({ el: measure, at, len, snap });
+      at = round(at + len);
+    }
+    return { el: partEl, measures, noteEls, noteDiv };
+  }
+
+  // Which key the music is drawn in. The chords move from the song's own key (yCanta's Key) to the key it's
+  // shown in, by the difference between the keys' home notes, just as the key wheel moves them. The notes go
+  // to the key signature of the key shown, keeping the file's own major or minor: a song in Em picked to "A"
+  // is drawn in A minor, and a song written as G whose music is in Em stays in Em until another key is picked.
+  // A file written in another key than the song's (music in F, chords in G) is moved to the song's key.
+  function keyPlan(score, opts) {
+    const from = keyFromFifths(score.key.fifths, score.key.mode);
+    const songKey = keyFromName(opts.songKey) || from;
+    const shown = keyFromName(opts.key) || songKey;
+    const sig = keyInfo(shown.step, shown.alter, songKey.minor).fifths;
+    const to = keyFromFifths(sig, from.minor ? 'minor' : 'major');
+    const chordDelta = ((shown.pc - songKey.pc) % 12 + 12) % 12;
+    return { from, to, chordDelta, shownName: opts.key || opts.songKey || from.name, moved: to.step !== from.step || to.alter !== from.alter };
+  }
+
+  // The chord's own text rides along inside the <harmony>, so the drawing shows it just as yCanta writes it
+  // (see Drawing: OpenSheetMusicDisplay would otherwise write "Gsus" as "Gsus4" and "C2" as "C").
+  function chordTextXml(text) {
+    const degree = value => `<degree print-object="no"><degree-value>${value}</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree>`;
+    return degree(999) + [...String(text)].map(ch => degree(1000 + ch.charCodeAt(0))).join('');
+  }
+  const withoutChordText = xmlText => String(xmlText).replace(/<degree print-object="no">[\s\S]*?<\/degree>/g, '');
+
+  // Make one note (with the notes of its chord) into the first or second half of a split note.
+  function shapeHalf(doc, note, duration, type, half) {
+    const durEl = kid(note, 'duration');
+    if (durEl) durEl.textContent = String(Math.round(duration));
+    for (const b of kids(note, 'beam')) b.remove();
+    for (const d of kids(note, 'dot')) d.remove();
+    let typeEl = kid(note, 'type');
+    if (!typeEl) {
+      typeEl = make(doc, 'type');
+      const after = kid(note, 'voice') || kid(note, 'duration');
+      note.insertBefore(typeEl, after ? after.nextSibling : null);
+    }
+    typeEl.textContent = type.type;
+    for (let n = 0; n < type.dots; n++) note.insertBefore(make(doc, 'dot'), typeEl.nextSibling);
+    // The first half keeps how the note starts (a tie or slur coming into it); the second half keeps how it ends
+    // (a tie or slur going on, a fermata). The two halves are sung on two syllables, so they aren't tied together.
+    const gone = half === 'first' ? ['start'] : ['stop'];
+    for (const t of kids(note, 'tie')) if (gone.includes(t.getAttribute('type'))) t.remove();
+    for (const notations of kids(note, 'notations')) {
+      for (const t of kids(notations, 'tied')) if (gone.includes(t.getAttribute('type'))) t.remove();
+      for (const s of kids(notations, 'slur')) if (s.getAttribute('type') === (half === 'first' ? 'stop' : 'start')) s.remove();
+      if (half === 'first') for (const f of kids(notations, 'fermata')) f.remove();
+      else for (const a of kids(notations, 'articulations')) a.remove();
+      if (!notations.children.length) notations.remove();
+    }
+    if (half === 'second') for (const a of kids(note, 'accidental')) a.remove(); // the sharp or flat already holds for the bar
+  }
+
+  function addLyric(doc, note, number, text, syllabic, extend) {
+    const lyric = make(doc, 'lyric');
+    lyric.setAttribute('number', number);
+    lyric.appendChild(make(doc, 'syllabic', syllabic || 'single'));
+    lyric.appendChild(make(doc, 'text', text));
+    if (extend) lyric.appendChild(make(doc, 'extend'));
+    const tail = [...note.children].find(c => c.tagName === 'play' || c.tagName === 'listen');
+    note.insertBefore(lyric, tail || null);
+  }
+
+  // Write one bar again with only what starts between lo and hi (quarter notes from the bar's start), voice by
+  // voice: a <forward> where a voice is silent, a <backup> to go back for the next voice. Used where a part
+  // starts or ends inside a bar. Words to the conductor (<direction>s) in such a bar are left out.
+  function rebuildMeasure(doc, measure, divisions, lo, hi) {
+    const state = { divisions };
+    const { items } = walkMeasure(measure, state);
+    const steps = q => String(Math.max(0, Math.round(q * state.divisions)));
+    const attrs = [], left = [], right = [], voices = new Map();
+    let chordsBefore = [], last = null;
+    for (const it of items) {
+      if (it.tag === 'attributes') attrs.push(it.el);
+      else if (it.tag === 'barline') (it.el.getAttribute('location') === 'left' ? left : right).push(it.el);
+      else if (it.tag === 'harmony') chordsBefore.push(it.el);
+      else if (it.tag === 'note') {
+        if (it.chord && last) { last.els.push(it.el); continue; }
+        const rec = { at: it.at, len: it.len, els: chordsBefore.concat(it.el), keep: it.at >= lo - EPS && it.at < hi - EPS, staff: kidText(it.el, 'staff') };
+        chordsBefore = [];
+        last = rec;
+        if (!voices.has(it.voice)) voices.set(it.voice, []);
+        voices.get(it.voice).push(rec);
+      }
+    }
+    while (measure.firstChild) measure.removeChild(measure.firstChild);
+    for (const el of attrs.concat(left)) measure.appendChild(el);
+    let wrote = false, end = lo;
+    for (const [voice, recs] of voices) {
+      const keep = recs.filter(r => r.keep);
+      if (!keep.length) continue;
+      if (wrote && end > lo + EPS) {
+        const back = make(doc, 'backup');
+        back.appendChild(make(doc, 'duration', steps(end - lo)));
+        measure.appendChild(back);
+      }
+      let pos = lo;
+      for (const r of keep) {
+        if (r.at > pos + EPS) {
+          const fwd = make(doc, 'forward');
+          fwd.appendChild(make(doc, 'duration', steps(r.at - pos)));
+          fwd.appendChild(make(doc, 'voice', voice));
+          if (r.staff) fwd.appendChild(make(doc, 'staff', r.staff));
+          measure.appendChild(fwd);
+          pos = r.at;
+        }
+        for (const el of r.els) measure.appendChild(el);
+        pos = Math.max(pos, round(r.at + r.len));
+      }
+      end = pos;
+      wrote = true;
+    }
+    for (const el of right) measure.appendChild(el);
+  }
+
+  // A bar after some left out (or the first one kept, when bars before it were left out) gets the settings in
+  // force there (divisions, key, time, staves, clefs), or it wouldn't know them. Ones the bar already has stay.
+  function addSettings(doc, measure, snap) {
+    const add = [];
+    if (snap.divisions) add.push(make(doc, 'divisions', snap.divisions));
+    for (const k of snap.keys.values()) add.push(k.cloneNode(true));
+    if (snap.time) add.push(snap.time.cloneNode(true));
+    if (snap.staves) add.push(snap.staves.cloneNode(true));
+    for (const c of snap.clefs.values()) add.push(c.cloneNode(true));
+    if (snap.transpose) add.push(snap.transpose.cloneNode(true));
+    let attrs = null;
+    for (const c of measure.children) {
+      if (c.tagName === 'attributes') { attrs = c; break; }
+      if (c.tagName === 'note' || c.tagName === 'backup' || c.tagName === 'forward') break;
+    }
+    if (!attrs) { attrs = make(doc, 'attributes'); measure.insertBefore(attrs, measure.firstChild); }
+    const has = new Set([...attrs.children].map(c => c.tagName));
+    for (const el of add) if (!has.has(el.tagName)) attrs.appendChild(el);
+    const rank = el => { const r = ATTR_ORDER.indexOf(el.tagName); return r < 0 ? ATTR_ORDER.length : r; };
+    [...attrs.children].sort((a, b) => rank(a) - rank(b)).forEach(el => attrs.appendChild(el));
+  }
+
+  // The MusicXML to draw. score comes from read, fitResult from fit. opts:
+  //   parts: 'all' (the stacked page, the default) or [index] (that one part on its own),
+  //   key: the key the song is shown in ("A", "Bb"; none means the song's own key),
+  //   songKey: the song's own key, the key its chords are written in (yCanta's Key).
+  // Gives the MusicXML text, or null when there's nothing to draw (no part fits). fitResult isn't changed.
+  function xml(score, fitResult, opts = {}) {
+    if (!score || !score.ok || !fitResult || !fitResult.ok) return null;
+    const notes = score.notes;
+    const one = Array.isArray(opts.parts) ? opts.parts[0] : null;
+    let fitted = fitResult, groups;
+    if (one != null) {
+      // One part on its own is fitted again by itself, so only the notes it needs are split
+      fitted = copyOf(fitResult);
+      let index = one;
+      if (fitted.parts[index] && fitted.parts[index].dupOf != null) index = fitted.parts[index].dupOf;
+      const part = fitted.parts[index];
+      if (!part || part.status !== 'music') return null;
+      const { splits } = refit(score, fitted, [index]);
+      if (part.status !== 'music') return null;
+      groups = [{ parts: [index], splits, first: part.first, end: part.end }];
+    } else {
+      groups = fitted.tunes.filter(t => t.parts.length)
+        .map(t => ({ parts: t.parts.slice().sort((a, b) => a - b), splits: t.splits || [], first: t.first, end: t.end }));
+    }
+    if (!groups.length) return null;
+    const plan = keyPlan(score, opts);
+    const Transposer = host().Transposer;
+    const moveChord = text => (plan.chordDelta && Transposer && Transposer.transposeChordText
+      ? Transposer.transposeChordText(text, plan.chordDelta, plan.shownName) : text);
+
+    const doc = parseXml(score.xml);
+    const root = doc.documentElement;
+    const parts = kids(root, 'part').map(walkPart);
+    const carrier = parts[score.carrier.part];
+    const noteEl = k => carrier.noteEls[notes[k].i];
+
+    // 1. The file's own words and chords come out, and so do repeat signs, endings, and D.S./D.C. jumps
+    for (const tag of ['lyric', 'harmony']) for (const el of [...root.getElementsByTagName(tag)]) el.remove();
+    for (const bar of [...root.getElementsByTagName('barline')]) if (kid(bar, 'repeat') || kid(bar, 'ending')) bar.remove();
+    for (const s of [...root.getElementsByTagName('sound')]) {
+      if (['dacapo', 'dalsegno', 'segno', 'coda', 'tocoda', 'fine'].some(a => s.hasAttribute(a))) s.remove();
+    }
+    for (const dir of [...root.getElementsByTagName('direction')]) {
+      if (dir.getElementsByTagName('segno').length || dir.getElementsByTagName('coda').length) dir.remove();
+    }
+
+    // 2. Before splitting notes, the tune's part counts time in smaller steps when it has to, so each half of a
+    // split note is still a whole number of steps (a quarter note of 1 step can't be cut into two halves of 0.5)
+    const splits = [...new Set(groups.flatMap(g => g.splits))].sort((a, b) => a - b);
+    const whole = x => Math.abs(x - Math.round(x)) < EPS;
+    let factor = 1;
+    for (const f of [1, 2, 4, 8, 16]) {
+      factor = f;
+      const fits = splits.every(k => {
+        const lens = splitLen(notes[k].len), div = carrier.noteDiv.get(noteEl(k)) * f;
+        return lens && whole(lens[0] * div) && whole(lens[1] * div);
+      });
+      if (fits) break;
+    }
+    if (factor > 1) {
+      for (const tag of ['divisions', 'duration', 'offset']) {
+        for (const el of carrier.el.getElementsByTagName(tag)) el.textContent = String(Math.round(Number(el.textContent) * factor));
+      }
+      for (const [el, d] of carrier.noteDiv) carrier.noteDiv.set(el, d * factor);
+      for (const m of carrier.measures) m.snap.divisions *= factor;
+    }
+
+    // 3. Split the notes: the note and the notes of its chord, all together
+    const second = new Map(); // the first half's note → the second half's
+    for (const k of splits) {
+      const main = noteEl(k);
+      const lens = splitLen(notes[k].len);
+      if (!main || !lens) continue;
+      const div = carrier.noteDiv.get(main);
+      const group = [main];
+      for (let next = main.nextElementSibling; next && next.tagName === 'note' && kid(next, 'chord'); next = next.nextElementSibling) group.push(next);
+      const halves = group.map(n => n.cloneNode(true));
+      group.forEach(n => shapeHalf(doc, n, lens[0] * div, noteType(lens[0]), 'first'));
+      halves.forEach(n => shapeHalf(doc, n, lens[1] * div, noteType(lens[1]), 'second'));
+      const after = group[group.length - 1];
+      const ref = after.nextSibling;
+      for (const h of halves) after.parentNode.insertBefore(h, ref);
+      second.set(main, halves[0]);
+    }
+    const slotEl = (k, half) => (half ? second.get(noteEl(k)) : noteEl(k));
+
+    // The tune's own notes and rests in order (after the splits), with where each starts: a chord written after
+    // a line's last word goes on the next one
+    const seq = [];
+    {
+      const state = { divisions: 1 };
+      let at = 0;
+      for (const measure of kids(carrier.el, 'measure')) {
+        const { items, len } = walkMeasure(measure, state);
+        for (const it of items) if (it.tag === 'note' && !it.chord && !it.grace && it.voice === score.carrier.voice) seq.push({ el: it.el, at: round(at + it.at) });
+        at = round(at + len);
+      }
+    }
+    const seqAt = new Map(seq.map((s, n) => [s.el, n]));
+
+    // 4. yCanta's words under the notes, and its chords above them
+    const verseNo = {};
+    let verses = 0;
+    for (const p of fitted.parts) if (p.type === 'verse') verseNo[p.index] = ++verses;
+    // The last chord written is remembered from one tune to the next (the tunes run in the music's order), so a
+    // verse that ends on A followed by a chorus that starts on A shows A only once (#175)
+    let prev = null;
+    for (const g of [...groups].sort((a, b) => a.first - b.first)) {
+      g.parts.forEach((pi, n) => {
+        const part = fitted.parts[pi];
+        const prefix = one == null && g.parts.length > 1 && part.type === 'verse' ? verseNo[pi] + '. ' : '';
+        let first = true;
+        for (const line of part.lines) {
+          for (const s of line.syllables || []) {
+            if (s.note == null) continue;
+            const target = slotEl(s.note, s.half);
+            if (!target) continue;
+            // a word's last syllable held over more notes gets a line after it (a syllable inside a word gets dashes)
+            const held = !!s.extend && (s.syllabic === 'single' || s.syllabic === 'end');
+            addLyric(doc, target, String(n + 1), (first ? prefix : '') + s.text, s.syllabic, held);
+            first = false;
+          }
+        }
+      });
+      const hasChords = p => p.lines.some(l => (l.syllables || []).some(s => s.chords && s.chords.length) || (l.trailing || []).length);
+      const chordPart = g.parts.map(pi => fitted.parts[pi]).find(hasChords);
+      if (!chordPart) continue;
+      const endAt = g.end < notes.length ? notes[g.end].at : Infinity;
+      const plans = [], planOf = new Map();
+      const put = (el, text, offset) => {
+        if (!planOf.has(el)) { const p = { el, chords: [] }; planOf.set(el, p); plans.push(p); }
+        planOf.get(el).chords.push({ text, offset });
+      };
+      const duration = el => Number(kidText(el, 'duration')) || 0;
+      // Two chords on one syllable: the second comes partway through its note
+      const putOn = (el, text) => {
+        const n = planOf.has(el) ? planOf.get(el).chords.length : 0;
+        put(el, text, n ? Math.round(duration(el) * n / (n + 1)) : 0);
+      };
+      const lines = chordPart.lines.map(line => ({ line, sylls: (line.syllables || []).filter(s => s.note != null && slotEl(s.note, s.half)) }));
+      const onSyllable = new Set();
+      for (const { sylls } of lines) {
+        for (const s of sylls) for (const c of s.chords) { const el = slotEl(s.note, s.half); putOn(el, c); onSyllable.add(el); }
+      }
+      // A chord after a line's last word goes on the tune's next note or rest (a held note, a rest), when that's
+      // still in this tune and no word's chord is on it; otherwise partway through the last word's note
+      for (const { line, sylls } of lines) {
+        if (!line.trailing || !line.trailing.length || !sylls.length) continue;
+        const lastEl = slotEl(sylls[sylls.length - 1].note, sylls[sylls.length - 1].half);
+        const n = seqAt.get(lastEl);
+        const next = n != null ? seq[n + 1] : null;
+        const free = next && next.at < endAt - EPS && !onSyllable.has(next.el);
+        for (const c of line.trailing) putOn(free ? next.el : lastEl, c);
+      }
+      plans.sort(docOrder);
+      for (const p of plans) {
+        for (const c of p.chords) {
+          const text = moveChord(c.text);
+          if (text === prev) continue; // the same chord twice in a row is written once
+          prev = text;
+          let extra = chordTextXml(text);
+          if (c.offset) extra += `<offset>${c.offset}</offset>`;
+          const staff = kidText(p.el, 'staff');
+          if (staff) extra += `<staff>${escapeXml(staff)}</staff>`;
+          p.el.parentNode.insertBefore(fragment(doc, chordXml(text).replace(/<\/harmony>$/, extra + '</harmony>')), p.el);
+        }
+      }
+    }
+
+    // 5. Only the bars being drawn are kept
+    const startNote = Math.min(...groups.map(g => g.first));
+    const endNote = Math.max(...groups.map(g => g.end));
+    const cutStart = notes[startNote].at;
+    const lastM = score.measures[notes[endNote - 1].m];
+    let cutEnd = round(lastM.at + lastM.len);
+    if (endNote < notes.length) cutEnd = Math.min(cutEnd, notes[endNote].at);
+    const inTune = k => groups.some(g => k >= g.first && k < g.end);
+    const sungIn = score.measures.map(() => []);
+    notes.forEach((note, k) => sungIn[note.m].push(k));
+    const kept = score.measures.map((m, mi) => {
+      const mEnd = round(m.at + m.len);
+      if (mEnd <= cutStart + EPS && !(m.len === 0 && near(m.at, cutStart))) return false;
+      if (m.at >= cutEnd - EPS) return false;
+      // a bar whose notes all belong to no tune being drawn repeats one already drawn
+      if (sungIn[mi].length && !sungIn[mi].some(inTune)) return false;
+      return true;
+    });
+    for (const part of parts) {
+      part.measures.forEach((m, mi) => {
+        if (mi >= kept.length || !kept[mi]) { m.el.remove(); return; }
+        const sm = score.measures[mi];
+        const lo = Math.max(0, round(cutStart - sm.at)), hi = Math.min(sm.len, round(cutEnd - sm.at));
+        if (lo > EPS || hi < sm.len - EPS) rebuildMeasure(doc, m.el, m.snap.divisions, lo, hi);
+        if (lo > EPS) m.el.setAttribute('implicit', 'yes'); // a short first bar: a pickup
+      });
+      part.measures.forEach((m, mi) => {
+        if (!kept[mi] || mi === 0) return;
+        if (!kept[mi - 1]) addSettings(doc, m.el, m.snap);
+      });
+    }
+
+    // 6. The key the song is shown in: every note, every key signature (a key change partway through moves by
+    // the same step), and the sharps and flats drawn before notes, which the drawing works out again itself
+    if (plan.moved) {
+      const { from, to } = plan;
+      for (const p of root.getElementsByTagName('pitch')) {
+        const stepEl = kid(p, 'step'), alterEl = kid(p, 'alter'), octEl = kid(p, 'octave');
+        if (!stepEl || !octEl) continue;
+        const np = respell({ step: stepEl.textContent.trim(), alter: Number(alterEl && alterEl.textContent) || 0, octave: Number(octEl.textContent) }, from, to);
+        stepEl.textContent = np.step;
+        octEl.textContent = String(np.octave);
+        if (np.alter) {
+          if (alterEl) alterEl.textContent = String(np.alter);
+          else p.insertBefore(make(doc, 'alter', np.alter), octEl);
+        } else if (alterEl) alterEl.remove();
+      }
+      for (const keyEl of root.getElementsByTagName('key')) {
+        const fifthsEl = kid(keyEl, 'fifths');
+        if (!fifthsEl) continue;
+        const k = keyFromFifths(Number(fifthsEl.textContent), kidText(keyEl, 'mode') || 'major');
+        const home = respell({ step: k.step, alter: k.alter, octave: 4 }, from, to);
+        fifthsEl.textContent = String(keyInfo(home.step, home.alter, k.minor).fifths);
+      }
+      for (const acc of [...root.getElementsByTagName('accidental')]) acc.remove();
+    }
+    return serialize(doc);
+  }
+
+  // What a part left as words is told (the song view puts it beside the part)
+  function partSay(fitResult, part) {
+    if (fitResult.problem) return SAY[fitResult.problem] || SAY.unreadable;
+    if (part.reason === 'not-in-file') return 'Not in the music (shows as words)';
+    const bad = part.lines.find(l => l.level === 'bad');
+    if (bad) return `Line ${bad.index + 1}: ${bad.say}`;
+    return "Couldn't be placed in the music (shows as words)";
+  }
+
+  // Kept results, so a song is built and drawn once for each way it's shown
+  function remember(map, key, value, most) {
+    if (map.size >= most) map.delete(map.keys().next().value);
+    map.set(key, value);
+    if (value && typeof value.catch === 'function') value.catch(() => { if (map.get(key) === value) map.delete(key); });
+    return value;
+  }
+  const songPrint = song => [song._id || '', song._rev || '', fingerprint(song.music.mxl), fingerprint(JSON.stringify(song.content || [])),
+    song.key || '', langOf(song)].join('|');
+
+  // The stacked page for a song: {xml, covered, left, problem}. covered: the parts drawn in the music (a repeated
+  // chorus too, when its first copy is drawn); left: [{index, say}] the parts that show as words, and why.
+  // xml is null when no part is drawn. opts.key: the key it's shown in.
+  const pages = new Map();
+  function page(song, opts = {}) {
+    if (!has(song)) return Promise.resolve({ xml: null, covered: [], left: [], problem: 'no-music' });
+    const key = songPrint(song) + '|' + (opts.key || '');
+    if (pages.has(key)) return pages.get(key);
+    return remember(pages, key, (async () => {
+      const { score, fit: fitted } = await prepare(song);
+      const out = { xml: null, covered: [], left: [], problem: fitted.problem };
+      for (const part of fitted.parts) {
+        if (part.status === 'comment' || part.reason === 'empty') continue;
+        if (part.status === 'music') out.covered.push(part.index);
+        else out.left.push({ index: part.index, say: partSay(fitted, part) });
+      }
+      out.xml = xml(score, fitted, { parts: 'all', key: opts.key, songKey: song.key });
+      if (!out.xml) {
+        out.left = out.left.concat(out.covered.map(index => ({ index, say: partSay(fitted, fitted.parts[index]) }))).sort((a, b) => a.index - b.index);
+        out.covered = [];
+      }
+      return out;
+    })(), 40);
+  }
+
+  // One part of a song on its own (the projector): its MusicXML, or null when that part shows as words.
+  const partPages = new Map();
+  function partXml(song, index, opts = {}) {
+    if (!has(song)) return Promise.resolve(null);
+    const key = songPrint(song) + '|' + index + '|' + (opts.key || '');
+    if (partPages.has(key)) return partPages.get(key);
+    return remember(partPages, key, (async () => {
+      const { score, fit: fitted } = await prepare(song);
+      return xml(score, fitted, { parts: [index], key: opts.key, songKey: song.key });
+    })(), 60);
+  }
+
+  // ---- Drawing (#175) ----
+  //
+  // OpenSheetMusicDisplay (OSMD, music-libs/) draws MusicXML as an SVG picture. It's big and only songs with
+  // music need it, so it's fetched the first time music is drawn and never with the app itself; the service
+  // worker then keeps it in MUSIC_CACHE (sw.js). With no internet that first time, the drawing says
+  // SAY.offline (the error's code is 'offline').
+  //
+  // Checked when this was built (#175), with OSMD 3.0.0 in Chrome:
+  //   - OSMD draws in a box that's off the screen and hidden with visibility:hidden (not display:none, which
+  //     gives it no size), so a drawing can be made and cut up before anyone sees it.
+  //   - OSMD doesn't show a chord the way it's written in <kind text="...">: it writes its own name for the
+  //     chord's kind, so "Gsus" came out "Gsus4", "C2" came out "C" and "F#m7b5" came out "F#". So each chord's
+  //     own text rides along in its <harmony> as <degree> numbers (999, then 1000 + each letter's code), and
+  //     OSMD's chord namer (ChordSymbolContainer.calculateChordText) is wrapped to read the text back. Now
+  //     "Gsus", "D/F#", "Am7" and "C2" show just as yCanta writes them.
+  //   - Colors: defaultColorMusic, defaultColorLabel and the other color options reach every notehead, stem,
+  //     staff line, word and chord, so dark mode just passes the text color. (Anything still black is
+  //     recolored too, to be safe.)
+  //   - A short first bar (implicit), <forward> gaps and several voices with <backup> between them draw.
+  //   - Each line of music (a "system") is found from OSMD's own layout (GraphicSheet.MusicPages[0].
+  //     MusicSystems); the drawing is cut halfway between lines, and each piece of the picture goes with the
+  //     line its middle is in. The words under a line stay with it.
+
+  const OSMD_FILE = 'music-libs/opensheetmusicdisplay-3.0.0.min.js';
+  const MUSIC_CACHE = 'music-v1'; // the service worker's name for the cache the music libraries are kept in (sw.js)
+  let osmdFile = OSMD_FILE;
+  let osmdWait = null;
+  let chordTextOK = false;
+
+  // A file beside music.js (its <script> tag says where that is), else from the page's own address
+  function besideMusic(path) {
+    const script = typeof document !== 'undefined' ? document.querySelector('script[src$="music.js"]') : null;
+    const base = script ? script.src : (typeof document !== 'undefined' ? document.baseURI : undefined);
+    return new URL(path, base).href;
+  }
+
+  function wrapChordNamer(O) {
+    const C = O && O.ChordSymbolContainer;
+    if (C && typeof C.calculateChordText === 'function') {
+      if (!C.calculateChordText.yCanta) {
+        const theirs = C.calculateChordText;
+        const ours = function (chord) {
+          const d = chord && chord.degrees;
+          if (Array.isArray(d) && d.length && d[0] && d[0].value === 999) return d.slice(1).map(x => String.fromCharCode(x.value - 1000)).join('');
+          return theirs.apply(this, arguments);
+        };
+        ours.yCanta = true;
+        C.calculateChordText = ours;
+      }
+      chordTextOK = true;
+    }
+    return O;
+  }
+
+  // OpenSheetMusicDisplay, loaded once
+  function lib() {
+    const w = host();
+    if (w.opensheetmusicdisplay) return Promise.resolve(wrapChordNamer(w.opensheetmusicdisplay));
+    if (osmdWait) return osmdWait;
+    osmdWait = new Promise((resolve, reject) => {
+      if (typeof document === 'undefined') { osmdWait = null; reject(musicError('offline')); return; }
+      const src = besideMusic(osmdFile);
+      const script = document.createElement('script');
+      script.src = src;
+      const fail = () => {
+        script.remove();
+        osmdWait = null;
+        // A broken copy kept on this device would break music here for good: let it go, so the next try fetches it again
+        try { if (w.caches) w.caches.open(MUSIC_CACHE).then(c => c.delete(src)).catch(() => {}); } catch (err) {}
+        reject(musicError('offline'));
+      };
+      script.onload = () => (w.opensheetmusicdisplay ? resolve(wrapChordNamer(w.opensheetmusicdisplay)) : fail());
+      script.onerror = fail;
+      document.head.appendChild(script);
+    });
+    return osmdWait;
+  }
+
+  const BLACK = /^(#000|#000000|black|rgb\(0,\s*0,\s*0\))$/i;
+  async function render(O, el, xmlText, zoom, color) {
+    const osmd = new O.OpenSheetMusicDisplay(el, {
+      backend: 'svg', autoResize: false, drawTitle: false, drawSubtitle: false, drawComposer: false, drawLyricist: false,
+      drawCredits: false, drawPartNames: false, drawPartAbbreviations: false, drawMeasureNumbers: false,
+      drawMetronomeMarks: false, autoBeam: false, drawingParameters: 'compact', newSystemFromXML: false,
+      defaultColorMusic: color, defaultColorNotehead: color, defaultColorStem: color, defaultColorRest: color,
+      defaultColorLabel: color, defaultColorTitle: color,
+    });
+    const rules = osmd.EngravingRules;
+    if (rules) { rules.DefaultColorLyrics = color; rules.StaffLineColor = color; rules.LedgerLineColorDefault = color; }
+    await osmd.load(chordTextOK ? xmlText : withoutChordText(xmlText));
+    osmd.zoom = zoom;
+    osmd.render();
+    const svg = el.querySelector('svg');
+    if (svg && !BLACK.test(color)) {
+      // Anything the color options missed: black written out, or no color given (which SVG draws black)
+      svg.setAttribute('fill', color);
+      for (const node of svg.querySelectorAll('*')) {
+        for (const a of ['fill', 'stroke']) {
+          const v = node.getAttribute(a);
+          if (v && BLACK.test(v.trim())) node.setAttribute(a, color);
+          if (node.style && node.style[a] && BLACK.test(node.style[a])) node.style[a] = color;
+        }
+      }
+    }
+    return osmd;
+  }
+
+  // Where each line of music is, in pixels from the top of the drawing
+  function systemBands(osmd) {
+    const unit = 10 * (osmd.zoom || 1); // OSMD measures in staff spaces: 10 pixels each at zoom 1
+    const pagesDrawn = (osmd.GraphicSheet && osmd.GraphicSheet.MusicPages) || [];
+    const out = [];
+    for (const sys of (pagesDrawn[0] && pagesDrawn[0].MusicSystems) || []) {
+      const ps = sys.PositionAndShape;
+      const y = ps.AbsolutePosition.y;
+      out.push({ top: (y + ps.BorderMarginTop) * unit, bottom: (y + ps.BorderMarginBottom) * unit });
+    }
+    return out;
+  }
+
+  // Cut a drawing into one SVG per line of music. Each piece of the picture goes with the line its middle is in;
+  // a group that reaches over two lines is looked into, piece by piece.
+  function cutSystems(svg, bands, color) {
+    const box = svg.getBoundingClientRect();
+    const width = Math.round(box.width), height = box.height;
+    const vb = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width ? svg.viewBox.baseVal : { x: 0, y: 0, width: box.width, height: box.height };
+    const unit = vb.width / box.width; // the picture's own units in one pixel
+    if (!bands.length) bands = [{ top: 0, bottom: height }];
+    const n = bands.length;
+    const cuts = bands.map((b, i) => (i + 1 < n ? (b.bottom + bands[i + 1].top) / 2 : Infinity));
+    const lineAt = y => { for (let i = 0; i < n; i++) if (y < cuts[i]) return i; return n - 1; };
+    const reach = bands.map(b => ({ top: b.top, bottom: b.bottom }));
+    const shared = [];
+    const pieces = bands.map(() => ({ clones: new Map(), top: [] }));
+    const placeIn = (i, node) => {
+      let parent = null;
+      const chain = [];
+      for (let p = node.parentNode; p && p !== svg; p = p.parentNode) chain.unshift(p);
+      for (const anc of chain) {
+        let c = pieces[i].clones.get(anc);
+        if (!c) {
+          c = anc.cloneNode(false);
+          pieces[i].clones.set(anc, c);
+          if (parent) parent.appendChild(c); else pieces[i].top.push(c);
+        }
+        parent = c;
+      }
+      const copy = node.cloneNode(true);
+      if (parent) parent.appendChild(copy); else pieces[i].top.push(copy);
+    };
+    const visit = node => {
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'defs' || tag === 'style') { shared.push(node); return; }
+      const r = node.getBoundingClientRect();
+      if (!r.width && !r.height) { for (const c of node.children) visit(c); return; }
+      const top = r.top - box.top, bottom = r.bottom - box.top;
+      if (node.children.length && lineAt(top + 0.5) !== lineAt(bottom - 0.5)) { for (const c of node.children) visit(c); return; }
+      const i = lineAt((top + bottom) / 2);
+      reach[i].top = Math.min(reach[i].top, top);
+      reach[i].bottom = Math.max(reach[i].bottom, bottom);
+      placeIn(i, node);
+    };
+    for (const c of [...svg.children]) visit(c);
+    const sharedText = shared.map(serialize).join('');
+    return pieces.map((piece, i) => {
+      const top = Math.max(0, Math.floor(reach[i].top - 2));
+      const bottom = Math.min(Math.ceil(height), Math.ceil(reach[i].bottom + 2));
+      const h = Math.max(1, bottom - top);
+      const viewBox = `${round(vb.x)} ${round(vb.y + top * unit)} ${round(width * unit)} ${round(h * unit)}`;
+      const inner = sharedText + piece.top.map(serialize).join('');
+      return {
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${h}" viewBox="${viewBox}" fill="${escapeXml(color)}">${inner}</svg>`,
+        top, height: h, width, viewBox, inner,
+      };
+    });
+  }
+
+  // A box off the screen to draw in: hidden with visibility (not display:none, so it has a size to draw to)
+  function offscreen(width) {
+    const el = document.createElement('div');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = `position:absolute;left:-100000px;top:0;width:${width}px;visibility:hidden;pointer-events:none`;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  // Draw MusicXML into el, where it's seen (the song view). opts: zoom (1 is OSMD's usual size), color (the
+  // notes and words, e.g. the page's text color in dark mode). Gives {height, systems: [{top, bottom}]}.
+  async function draw(el, xmlText, opts = {}) {
+    const O = await lib();
+    el.innerHTML = '';
+    const osmd = await render(O, el, xmlText, opts.zoom || 1, opts.color || '#000000');
+    const svg = el.querySelector('svg');
+    return { height: svg ? svg.getBoundingClientRect().height : 0, systems: systemBands(osmd) };
+  }
+
+  // Draw MusicXML off the screen and cut it into one SVG per line of music:
+  // {width, height, systems: [{svg, top, height, width}]}. opts: width (pixels), zoom, color.
+  const drawings = new Map();
+  function svgs(xmlText, opts = {}) {
+    const width = Math.max(120, Math.round(opts.width || 600)), zoom = opts.zoom || 1, color = opts.color || '#000000';
+    const key = fingerprint(xmlText) + '|' + width + '|' + zoom + '|' + color;
+    if (drawings.has(key)) return drawings.get(key);
+    return remember(drawings, key, (async () => {
+      const O = await lib();
+      const el = offscreen(width);
+      try {
+        const osmd = await render(O, el, xmlText, zoom, color);
+        const svg = el.querySelector('svg');
+        if (!svg) return { width, height: 0, systems: [] };
+        const systems = cutSystems(svg, systemBands(osmd), color);
+        return { width, height: systems.reduce((sum, s) => sum + s.height, 0), systems };
+      } finally {
+        el.remove();
+      }
+    })(), 24);
+  }
+
+  // Lines of music stacked into one SVG (a projector slide)
+  function stack(list, width, color) {
+    let y = 0;
+    const inner = list.map(s => {
+      const piece = `<svg x="0" y="${y}" width="${s.width}" height="${s.height}" viewBox="${s.viewBox}">${s.inner}</svg>`;
+      y += s.height;
+      return piece;
+    }).join('');
+    return `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${y}" viewBox="0 0 ${width} ${y}" fill="${escapeXml(color)}">${inner}</svg>`;
+  }
+
+  // The projector's slides for a song: index is a part (that part on its own) or 'whole' (the stacked page).
+  // opts: width and height of the slide in pixels, color, key. The music is drawn as big as fits (up to 2.5
+  // times OSMD's usual size); a part too tall is drawn smaller, up to four steps but never so small a staff
+  // space is under a 70th of the slide's height, and then goes over more than one slide, split between lines
+  // of music. Gives [svg text, ...], or [] when that part shows as words.
+  async function slides(song, index, opts = {}) {
+    const width = Math.round(opts.width || 800), height = Math.round(opts.height || 600), color = opts.color || '#000000';
+    const xmlText = index === 'whole' ? (await page(song, opts)).xml : await partXml(song, index, opts);
+    if (!xmlText) return [];
+    let zoom = Math.min(2.5, height / 400);
+    const smallest = height / 70;
+    let drawn = await svgs(xmlText, { width, zoom, color });
+    for (let step = 0; step < 4 && drawn.height > height && 10 * zoom * 0.85 >= smallest; step++) {
+      zoom = round(zoom * 0.85);
+      drawn = await svgs(xmlText, { width, zoom, color });
+    }
+    const out = [];
+    let cur = [], used = 0;
+    for (const sys of drawn.systems) {
+      if (cur.length && used + sys.height > height) { out.push(cur); cur = []; used = 0; }
+      cur.push(sys);
+      used += sys.height;
+    }
+    if (cur.length) out.push(cur);
+    return out.map(list => stack(list, width, color));
+  }
+
+  // The music for a PDF songbook, in black: {covered, left, at, systems: [{svg, width, height}]}, one SVG per
+  // line of music so pages break between lines. One pixel of the drawing is one point on the page. at: the first
+  // part covered (where the music goes in the song). opts: zoom (follows the book's text size), key.
+  async function pdf(song, widthPt, opts = {}) {
+    const p = await page(song, { key: opts.key });
+    const out = { covered: p.covered, left: p.left, at: p.covered.length ? Math.min(...p.covered) : null, systems: [] };
+    if (!p.xml) return out;
+    const drawn = await svgs(p.xml, { width: widthPt, zoom: opts.zoom || 0.75, color: '#000000' });
+    out.systems = drawn.systems.map(s => ({ svg: s.svg, width: s.width, height: s.height }));
+    return out;
+  }
 
   const api = {
     MAX_MXL, MAX_XML, SAY,
@@ -1226,10 +1994,12 @@ const Music = (function () {
     fit, refit,
     keyFromName, keyFromFifths, respell, chordXml, splitLen, noteType,
     has, langOf, supports, load, prepare, check, partName,
-    xml: later('xml'), page: later('page'), partXml: later('partXml'),
-    draw: later('draw'), svgs: later('svgs'), slides: later('slides'), pdf: later('pdf'),
+    xml, page, partXml,
+    lib, draw, svgs, slides, pdf,
     _test: { normWord, lcs, syllables, refitLine, respell, keyFromName, keyFromFifths, chordXml, splitLen, noteType,
-      fileWords, englishCounts, spanishCounts, decodeEntities, cutByLetters, lineOf },
+      fileWords, englishCounts, spanishCounts, decodeEntities, cutByLetters, lineOf, keyPlan, fingerprint,
+      // the tests point the drawing library at a file that isn't there, to see what happens offline
+      libFile(path) { osmdFile = path || OSMD_FILE; osmdWait = null; } },
   };
   return api;
 })();

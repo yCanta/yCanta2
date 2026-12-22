@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sheet music test page (#175)</title>
+<!--
+  A page for tests/music-local.mjs (sheet music, #175): it loads the app's music.js with what it needs, and
+  gives the test a few helpers on window.T. Only the made-up and public domain songs in tests/music/ are used here.
+  Open it from a local server at /tests/music.html to look at the drawings by hand.
+-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; }
+  #view { width: 1000px; }
+  html.dark body { background: #121212; color: #e0e0e0; }
+</style>
+<script src="../jszip.min.js"></script>
+<script src="../myTransposer.js"></script>
+<script src="../music.js"></script>
+</head>
+<body>
+<div id="view"></div>
+<script>
+window.T = {
+  // A test file from tests/music/, as text
+  fixture: name => fetch('music/' + name).then(r => { if (!r.ok) throw new Error(name + ': ' + r.status); return r.text(); }),
+  // A song with the test file as its music (compressed into an .mxl, the way the editor saves it)
+  async song(name, content, extra) {
+    const text = await T.fixture(name);
+    const made = await Music.fromFile({ name, arrayBuffer: async () => new TextEncoder().encode(text).buffer });
+    return Object.assign({ _id: 's-test-' + name, _rev: '1-a', title: name, key: 'G', langs: ['en'], content, music: { mxl: made.mxl, name: made.name } }, extra || {});
+  },
+  verse: lines => [{ type: 'verse' }, lines],
+  chorus: lines => [{ type: 'chorus' }, lines],
+  // MusicXML text → a document, for looking inside it
+  parse: text => new DOMParser().parseFromString(text, 'application/xml'),
+  // Draw in the page where it's seen, at a width; gives what Music.draw gives
+  async show(xml, width, color, zoom) {
+    const view = document.getElementById('view');
+    view.style.width = width + 'px';
+    return Music.draw(view, xml, { color: color || '#000000', zoom: zoom || 1 });
+  },
+};
+</script>
+</body>
+</html>

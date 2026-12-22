@@ -58,7 +58,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
   push. While working, check changes by hand in the browser. The four quick tests that need
   no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`, `tests/music.mjs`) are fine whenever you change the
-  code they cover.
+  code they cover. So is `tests/music-local.mjs` (a browser, but no CouchDB) when you change how sheet music is built or drawn.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
   when the commit reaches `master`, before anyone has it). Close an issue once the change
   is on `production`, with a short comment on what shipped and in which version.
