@@ -33,6 +33,16 @@ function (newDoc, oldDoc, userCtx, secObj) {
     if (typeof music.name !== 'string' || !music.name || music.name.length > 200 || /[<>]/.test(music.name)) no("A song's music file needs a name of 200 letters or less, without < or >.");
     if (music.added !== undefined && typeof music.added !== 'number') no("When a song's music was added has to be a time.");
     if (music.addedBy !== undefined && typeof music.addedBy !== 'string') no("Who added a song's music has to be a name.");
+    // Nothing else rides along inside it, so the size limit above can't be stepped around
+    for (var key in music) {
+      if (key !== 'mxl' && key !== 'name' && key !== 'added' && key !== 'addedBy') no("A song's music can only have its file, name, and when and by whom it was added.");
+    }
+  }
+
+  // A kept old version of a song (#138) never carries the music file itself, only what it was (its name, when and
+  // by whom it was added, a fingerprint): see keepHistory in db.js. Checked for everyone, like the music above.
+  if (id.indexOf('h-') === 0 && newDoc.version && newDoc.version.music && newDoc.version.music.mxl !== undefined) {
+    no("An old version keeps what its music file was, not the file itself.");
   }
 
   // Church admins: server admins, and the church's admins list

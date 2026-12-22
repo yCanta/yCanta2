@@ -93,6 +93,9 @@ await put('editor saves music whose name is a number', false, 'eddie', { ...(awa
 await put('editor saves music whose name has < in it', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: '<img src=x onerror=alert(1)>.mxl' }) });
 await put('editor saves music with a 201-letter name', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ name: 'a'.repeat(197) + '.mxl' }) });
 await put("editor saves music whose 'added' isn't a time", false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ added: 'today' }) });
+await put('editor saves music with something else inside it', false, 'eddie', { ...(await get('s-mus-eddie')), music: music({ junk: 'x'.repeat(5000) }) });
+await put('church admin saves music with something else inside it', false, 'alice', { ...(await get('s-mus-eddie')), music: music({ fingerprint: 'abc' }) });
+await put('editor saves music with all four parts', true, 'eddie', { ...(await get('s-mus-eddie')), music: music({ addedBy: 'u-eddie' }) });
 await put('editor deletes a song with music (keeps the body, as the Trash does)', true, 'eddie', { ...(await get('s-mus-eddie')), _deleted: true, deletedBy: 'u-eddie', deletedAt: Date.now() });
 // a phone pushing a song with music that's too big (sync, new_edits:false) is refused the same way
 const musicSync = await req(as('alice'), 'POST', `/${DB}/_bulk_docs`, { new_edits: false, docs: [
@@ -186,6 +189,11 @@ await put('outsider keeps an old version', false, 'olly', hist('olly', 's-x'));
 await put('viewer keeps an old version of their profile', false, 'vera', hist('vera', 'u-vera'));
 await put('viewer keeps an old version of an export setup', false, 'vera', hist('vera', 'cfg-sb-1u-vera'));
 await put('viewer keeps an old version of a songbook', true, 'vera', hist('vera', 'sb-vera1', '2-abc'));
+// an old version of a song keeps what its music was, never the file itself (#175)
+const histMusic = (by, rev, aboutMusic) => ({ ...hist(by, 's-vera1', rev), version: { title: 'old', music: aboutMusic } });
+await put("viewer keeps an old version with what its music was", true, 'vera', histMusic('vera', '8-abc', { name: 'Old 100th.mxl', added: 1, addedBy: 'u-vera', fingerprint: 'k3x9' }));
+await put('viewer keeps an old version with the music file in it', false, 'vera', histMusic('vera', '9-abc', music()));
+await put('church admin keeps an old version with the music file in it', false, 'alice', { ...histMusic('vera', '10-abc', music()), replacedBy: 'u-alice' });
 // the same version kept on two devices offline: the second arrives by sync as its own branch
 const histSync = await req(as('vic'), 'POST', `/${DB}/_bulk_docs`, { new_edits: false, docs: [
   { ...hist('vic', 's-eddie1'), _rev: '1-ffff0000' },
