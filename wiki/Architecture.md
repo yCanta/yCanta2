@@ -17,9 +17,10 @@ Three HTML entry points, all served as static files straight from the repo root:
   standalone. Talks back to the parent via `window.parent.Live` and
   `window.presentationEnded` (defined in lib.js); announces readiness via
   `window.presentationReady`. It also borrows the parent's `remoteDb`, `qrcode`,
-  `openHelp` and `BibleList` (finding verses by their words after `v:`), and its `db` and `Music` for sheet
-  music (#175: the frame reads the song's music file from the app's own copy, so the file stays out of the
-  presentation's data and its Download file).
+  `openHelp` and `BibleList` (finding verses by their words after `v:`), and its `db` and `Music` through
+  `window.parent` for sheet music (#175): `presentationData` in `db.js` carries only `music: true`, not the file,
+  and the frame reads the file from the app's own copy, so it stays out of the presentation's data, its Download
+  file and Live.
 - **`live.html` + `live.js`** — what a follower's phone opens. No account needed; reads
   the shared `ycanta_live` CouchDB database.
 
