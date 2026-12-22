@@ -4897,7 +4897,15 @@ function downloadEditorMusic() {
     showError("This music file couldn't be downloaded: it's damaged.");
     return;
   }
-  download(bytes, music.name || 'music.mxl', 'application/vnd.recordare.musicxml');
+  download(bytes, musicDownloadName(music.name), 'application/vnd.recordare.musicxml');
+}
+// The name the music is downloaded under (#175): its saved name without anything a file name can't hold, and
+// always ending in .mxl, which is what the file is. A name like "hymn.pdf.exe" can't pass it off as something else.
+function musicDownloadName(name) {
+  const base = String(name || '').replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 196);
+  if (!base) return 'music.mxl';
+  if (/\.mxl$/i.test(base)) return base;
+  return base.replace(/\.(musicxml|xml)$/i, '').trim() + '.mxl';
 }
 // The song's parts as they are in the editor now, the way Save will keep them: [[{type}, [line HTML…]]…]
 function currentEditorContent() {
