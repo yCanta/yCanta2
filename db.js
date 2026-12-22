@@ -169,13 +169,17 @@ function clearAllData() {
 }
 // What a presentation shows: the book's songs in order, their text as text (displaySong), and its readings
 // as their verses (#157). Sections, deleted songs and readings that can't load (offline) are left out.
+// A song's sheet music file stays here (#175): it would make the presentation's data, and its Download file,
+// big. Only `music: true` goes along; the presentation asks this page's Music to draw it.
 async function presentationData(songbook) {
   const result = await db.allDocs({ include_docs: true, keys: songbook.songrefs.map(row => row.id) });
   const translation = await churchBible();
   const items = await Promise.all(result.rows.map(async (row, i) => {
     const ref = songbook.songrefs[i];
     if (ref.id === 'reading') return readingItem(ref.ref, translation);
-    return row.key != 'section' && row.doc ? { ...row, doc: displaySong(row.doc) } : null;
+    if (row.key == 'section' || !row.doc) return null;
+    const { music, ...doc } = displaySong(row.doc);
+    return { ...row, doc, music: !!(music && music.mxl) };
   }));
   const songs = items.filter(Boolean);
   const langNames = await addPresentationVersions(songs);
