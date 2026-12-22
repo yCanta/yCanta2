@@ -381,6 +381,27 @@ try {
   await press('m');
   await mirror.until(`!document.querySelector('#cur_slide .music-part')`, 'the mirror to follow the main screen', 10000);
   ok(!(await slide()).music, 'm on the main screen turns music off there and in the mirror');
+  // music in the mirror only: Space never looks stuck on the main screen. Upright, the hymn verse needs two slides
+  // of music; the mirror gets it on one, and one Space moves both screens on.
+  await mirror.ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' })), 'ok'`);
+  await d.send('Page.bringToFront');
+  await d.send('Emulation.setDeviceMetricsOverride', { width: 700, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await d.until(`${P}.innerWidth <= 700 && ${P}.innerHeight > 900`, 'the main screen upright', 10000);
+  await d.ev(`${P}.nextSong(), 'ok'`);
+  await d.until(`${P}.current_song.id === ${JSON.stringify(SATB)} && ${P}.eval('musicAt.song === current_song && musicAt.count > 0 && !!part_music_html')`, 'the hymn verse drawn for the mirror', 20000);
+  await mirror.until(`/Come,|morn/.test([...document.querySelectorAll('#cur_slide .music-part svg text')].map(t => t.textContent).join(' '))`, 'the mirror to show the hymn verse as music', 20000);
+  s = await slide();
+  const mirrorOnly = { id: s.id, part: s.part, music: s.music, pages: s.pages,
+    mirrorFits: await mirror.ev(`(() => { const svg = document.querySelector('#cur_slide .music-part svg'); return Number(svg.getAttribute('height')) <= 1000; })()`) };
+  await d.ev(`${P}.spaceNext(), 'ok'`);
+  await sleep(300);
+  s = await slide();
+  ok(mirrorOnly.id === SATB && mirrorOnly.part === 0 && !mirrorOnly.music && mirrorOnly.pages === 1 && mirrorOnly.mirrorFits,
+    'music in the mirror only: a part too tall for one slide is drawn smaller for the mirror, on one slide', mirrorOnly);
+  ok(s.part === 1, 'and one Space moves the main screen on to the next part', { part: s.part });
+  await mirror.ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' })), 'ok'`);
+  await d.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await d.ev(`${P}.prevSong(), 'ok'`);
   ok(mirror.errors.length === 0, 'no page errors (mirror)', mirror.errors);
 
   // ---------- a song without music, with music on ----------

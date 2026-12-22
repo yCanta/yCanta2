@@ -147,10 +147,11 @@ Amazing grace, how sweet the sound</pre>
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
-    ['Sheet music', `<p>When a song has sheet music, <b>m</b> or "Music" in Help & Settings shows the music in place of the
+    ['Sheet music', `<p>When a song has sheet music, <b>m</b> or "Music" in Help & Settings (there when the book has music) shows the music in place of the
       words: one part at a time, with that part's words under the notes. Space and the other keys work the same. A part too
       long for one screen goes over two or more; Space shows the rest before the next part. <b>w</b> shows the whole song's
-      music, and a mirror shows what the main screen shows. A part the music doesn't have shows as words. Music starts off
+      music, and a mirror shows what the main screen shows. A mirror can show the music while the main screen shows words:
+      then each part fits on one screen there, so Space always moves on. A part the music doesn't have shows as words. Music starts off
       in each presentation, and phones following along see the words.</p>`],
     ['Bible verses', `<p>Press <b>s</b> and type a reference, like John 3:16-18, then Enter to show it. To find a verse by
       its words, start with <b>v:</b>, like <b>v: still waters</b>: the verses that have them are listed, using the same

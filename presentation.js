@@ -2019,7 +2019,9 @@ function toggleChords(touch=false) {
 // for it, so the music file never goes into the presentation's data or its Download file. The notes are drawn in
 // the words' own color (currentColor), so the same drawing reads on a white screen, a black one, and in every
 // mirror. Mirrors show the music when this screen turns it on, and each can turn it off for itself (m in that
-// window, or its switch under Screens & Sharing). Phones following along (Live) always get words.
+// window, or its switch under Screens & Sharing). A mirror showing music while this screen shows words (or the
+// whole song) gets each part on one slide, drawn smaller if it must, so Space always moves this screen on.
+// Phones following along (Live) always get words.
 let part_music_html = ''; // the part on screen as music, once drawn: what this screen and mirrors showing music get
 let musicToken = 0; // a newer slide wins over a drawing still on its way
 const musicAt = { song: null, index: -1, page: 0, count: 0, last: false }; // which slide of a part drawn over several
@@ -2135,15 +2137,18 @@ const musicZooms = new Map(); // the size found for a part on a slide, so it's s
 // A part's slides of music, as SVG text: drawn as big as fits the box ({width, height}) on one slide; when even the
 // smallest size doesn't fit, at that size and split between lines of music over as many slides as it takes.
 // [] when the part shows as words. index 'whole': the song's page of music at the smallest size, on one "slide"
-// as tall as it needs (Whole song scrolls).
-async function musicSlides(api, doc, index, box) {
+// as tall as it needs (Whole song scrolls). oneSlide: the music is only for the mirrors (this screen shows words, or
+// the whole song): it has to fit one slide, so the mirrors never need Space pressed more than once for a part
+// while this screen seems stuck. It's drawn smaller than the usual smallest size if it must (down to a third of
+// it), and if even that is too tall the mirrors show the lines that fit.
+async function musicSlides(api, doc, index, box, { oneSlide = false } = {}) {
   const xml = index === 'whole' ? (await api.page(doc)).xml : await api.partXml(doc, index);
   if (!xml) return [];
   const screen = Math.min(window.innerHeight, window.innerWidth);
   const zoomFor = px => Math.round(screen * px / MUSIC_WORDS_PX * 100) / 100;
   const smallest = zoomFor(MUSIC_SMALLEST), biggest = zoomFor(MUSIC_BIGGEST);
   const draw = zoom => api.svgs(xml, { width: box.width, zoom, color: 'currentColor' });
-  const key = [doc._id, doc._rev, index, box.width, box.height, screen].join('|');
+  const key = [doc._id, doc._rev, index, box.width, box.height, screen, oneSlide ? 'one' : ''].join('|');
   let zoom = index === 'whole' ? smallest : musicZooms.get(key);
   if (zoom === undefined) {
     zoom = smallest;
@@ -2153,6 +2158,15 @@ async function musicSlides(api, doc, index, box) {
       else for (let step = 0; step < 4; step++) {
         const middle = Math.round(Math.sqrt(fits * big) * 100) / 100;
         if ((await draw(middle)).height <= box.height) fits = middle; else big = middle;
+      }
+      zoom = fits;
+    } else if (oneSlide && index !== 'whole') { // too tall even at the smallest size: smaller still, for the mirrors
+      let fits = Math.round(smallest / 3 * 100) / 100, big = smallest;
+      if ((await draw(fits)).height <= box.height) {
+        for (let step = 0; step < 4; step++) {
+          const middle = Math.round(Math.sqrt(fits * big) * 100) / 100;
+          if ((await draw(middle)).height <= box.height) fits = middle; else big = middle;
+        }
       }
       zoom = fits;
     }
@@ -2169,7 +2183,7 @@ async function musicSlides(api, doc, index, box) {
     used += line.height;
   }
   if (lines.length) slides.push(lines);
-  return slides.map(list => {
+  return (oneSlide ? slides.slice(0, 1) : slides).map(list => {
     let y = 0;
     const inner = list.map(line => { const piece = line.svg.replace('<svg ', '<svg x="0" y="' + y + '" '); y += line.height; return piece; }).join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="' + box.width + '" height="' + y + '" viewBox="0 0 ' + box.width + ' ' + y + '" fill="currentColor">' + inner + '</svg>';
@@ -2178,7 +2192,7 @@ async function musicSlides(api, doc, index, box) {
 // Space, → and ← go through a part's slides of music before going on: true when that's what this key did
 function musicStep(dir) {
   if (musicAt.song !== current_song || musicAt.index !== current_song.chunk_index || musicAt.count < 2 || !part_music_html) return false;
-  if (!(musicOn() && currentView() === 'part') && !mirrorsWantMusic()) return false;
+  if (!(musicOn() && currentView() === 'part')) return false; // only when this screen shows them (mirrors' music is one slide)
   const page = musicAt.page + dir;
   if (page < 0 || page >= musicAt.count) return false;
   musicAt.page = page;
@@ -2205,7 +2219,7 @@ async function showMusic() {
     let pages = [];
     try {
       const box = musicBox(musicPartHtml(song, index, '', index === 0, index === total - 1));
-      pages = await musicSlides(api, doc, index, box);
+      pages = await musicSlides(api, doc, index, box, { oneSlide: !(musicOn() && currentView() === 'part') });
     } catch (err) { console.warn('Music:', err); } // offline the first time, or the file can't be read: words
     if (stale()) return;
     if (pages.length) {
@@ -2238,7 +2252,7 @@ function drawMusicAhead(token, doc) {
   ahead.reduce((chain, i) => chain.then(() => {
     if (token !== musicToken) return;
     const box = musicBox(musicPartHtml(song, i, '', i === 0, i === total - 1));
-    return musicSlides(api, doc, i, box).catch(() => {});
+    return musicSlides(api, doc, i, box, { oneSlide: !(musicOn() && currentView() === 'part') }).catch(() => {});
   }), Promise.resolve());
 }
 
