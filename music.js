@@ -1681,7 +1681,8 @@ const Music = (function () {
     song.key || '', langOf(song)].join('|');
 
   // The stacked page for a song: {xml, covered, left, problem}. covered: the parts drawn in the music (a repeated
-  // chorus too, when its first copy is drawn); left: [{index, say}] the parts that show as words, and why.
+  // chorus too, when its first copy is drawn); left: [{index, say, reason}] the parts that show as words, and why
+  // (reason 'not-in-file': the music doesn't have that part; 'needs-fixing': its words changed too much to fit).
   // xml is null when no part is drawn. opts.key: the key it's shown in.
   const pages = new Map();
   function page(song, opts = {}) {
@@ -1694,11 +1695,11 @@ const Music = (function () {
       for (const part of fitted.parts) {
         if (part.status === 'comment' || part.reason === 'empty') continue;
         if (part.status === 'music') out.covered.push(part.index);
-        else out.left.push({ index: part.index, say: partSay(fitted, part) });
+        else out.left.push({ index: part.index, say: partSay(fitted, part), reason: part.reason || null });
       }
       out.xml = xml(score, fitted, { parts: 'all', key: opts.key, songKey: song.key });
       if (!out.xml) {
-        out.left = out.left.concat(out.covered.map(index => ({ index, say: partSay(fitted, fitted.parts[index]) }))).sort((a, b) => a.index - b.index);
+        out.left = out.left.concat(out.covered.map(index => ({ index, say: partSay(fitted, fitted.parts[index]), reason: fitted.parts[index].reason || null }))).sort((a, b) => a.index - b.index);
         out.covered = [];
       }
       return out;

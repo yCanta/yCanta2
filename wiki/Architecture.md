@@ -7,7 +7,7 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
   export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
   `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` → `recordings.js` →
-  `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
+  `myTransposer.js` → `music.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
   `dragDialog`s, export form handlers) and defines **`hashchanged()`** — the router
@@ -167,6 +167,17 @@ words and chords under the notes when it shows the music.
   shows whole as words.
 - Music shows for English and Spanish songs only, for now (`supports`). The file is read straight through:
   repeat signs and endings are not followed yet.
-- Building the MusicXML to draw and drawing it with OpenSheetMusicDisplay are the next step of #175; until then
-  `Music.xml`, `page`, `draw`, `svgs`, `slides` and `pdf` say they aren't built yet. `music.js` is not loaded
-  by `index.html` yet either.
+- Building (`xml`, `page` for the stacked page, `partXml` for one part) writes the MusicXML to draw: yCanta's
+  words under the notes, its chords above them, notes split where the refit says, in the key the song is shown in.
+  Drawing (`lib`, `draw`, `svgs`, `slides`, `pdf`) draws it with OpenSheetMusicDisplay
+  (`music-libs/opensheetmusicdisplay-3.0.0.min.js`, loaded the first time music is drawn) and can cut the drawing
+  into one picture per line of music for the projector and the PDF. Results are kept, so a song is built and drawn
+  once for each way it's shown.
+- `index.html` loads `music.js` after `myTransposer.js`. The song editor uses it for its music row and notes, and
+  the song column draws the music when Music is picked under a song's title: `drawSongMusic` in `lib.js` ("Sheet
+  music in the song column") puts `Music.page` drawn by `Music.draw` in a `.music-view` before the first part it
+  covers, hides those parts as words (`.in-music`), and puts a quiet `.music-note` under a part whose words changed
+  too much to fit. It draws again when the column's width changes by 20 pixels or more, when dark mode changes and
+  when a key is picked; a later song or choice wins over a drawing still being made. With no internet the first time,
+  an unreadable file, or a language other than English or Spanish, the song shows its chords with a line saying why
+  (`songMusicFallback`). The editor never draws music, and a card beside the song stays words or chords.

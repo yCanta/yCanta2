@@ -1924,7 +1924,8 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   margin-right: .2rem;
   vertical-align: -.15em;
 }
-.song-show-note {
+.song-show-note,
+.music-note {
   margin: -.25rem 0 .75rem;
   color: var(--light-text-color);
   font-size: .9em;
@@ -1932,6 +1933,23 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
 #song.edit .song-show-row,
 #song.edit .song-show-note {
   display: none;
+}
+/* Music (#175): the song's sheet music, drawn where its words were (drawSongMusic in lib.js). The parts it
+   covers hide as words; a part left as words because its words changed has a quiet .music-note under it. */
+.music-view {
+  position: relative; /* a new drawing is made over the old one, out of sight, before it takes its place */
+  margin: 1rem 0;
+}
+.music-view svg {
+  display: block;
+  max-width: 100%; /* until it's drawn again for a narrower column */
+  height: auto;
+}
+#song.music .in-music {
+  display: none;
+}
+.music-note {
+  margin: .25rem 0 0;
 }
 #keyToggle {
   font: inherit;

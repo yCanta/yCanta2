@@ -1521,7 +1521,7 @@ function highlightText(){
   if(!document.getElementById('song').classList.contains('edit')){
     instance.unmark().mark(text, {
       "exclude": [
-          "c"
+          "c", ".music-view", ".music-view *" // not inside drawn sheet music (#175): a mark would break the picture
       ],
       "ignorePunctuation": ":;.,-–—‒_(){}[]!'\"+=".split(""),
       "acrossElements": true,
@@ -4350,16 +4350,20 @@ function applySongShow(mode, { save = false } = {}) {
   if (!row) return;
   if (songInEditor()) { // the editor never draws music, and hides the switch
     songColumn.classList.remove('music');
+    clearSongMusic();
     return;
   }
   if (!SONG_SHOW_MODES.includes(mode)) mode = 'words';
   const hasChords = !!row.closest('song')?.querySelector('c');
-  const hasMusic = !!(window.Music?.has && window.Music.has(window.song)); // music.js arrives later in #175
+  const hasMusic = !!(window.Music?.has && window.Music.has(window.song));
   let showing = mode === 'chords' && !hasChords ? 'words' : mode;
   let note = '';
   if (mode === 'music' && !hasMusic) {
     showing = hasChords ? 'chords' : 'words';
     note = `No music for this song. Showing ${showing}.`;
+  } else if (mode === 'music' && !window.Music.supports(window.Music.langOf(window.song))) {
+    showing = hasChords ? 'chords' : 'words'; // Hindi, Arabic and the rest: words for now (#175)
+    note = `${window.Music.SAY.language} Showing ${showing}.`;
   }
   songColumn.classList.toggle('nochords', showing === 'words');
   songColumn.classList.toggle('music', showing === 'music');
@@ -4371,9 +4375,161 @@ function applySongShow(mode, { save = false } = {}) {
       button.title = hasChords ? '' : 'This song has no chords';
     }
   });
-  const noteEl = songColumn.querySelector('.song-show-note');
-  if (noteEl) { noteEl.textContent = note; noteEl.hidden = !note; }
+  songShowNote(note);
+  if (showing === 'music') drawSongMusic(); // the words stay until the music is drawn
+  else clearSongMusic();
   if (save && mode !== songShowChoice()) saveUserSettings({ showSongAs: mode });
+}
+
+// The quiet line under the switch: why the song shows the way it does ('' hides it)
+function songShowNote(text) {
+  const noteEl = document.querySelector('#song .song-show-note');
+  if (noteEl) { noteEl.textContent = text; noteEl.hidden = !text; }
+}
+
+// ---- Sheet music in the song column (#175) ----
+// Music, picked with the switch, draws the song's sheet music where its words were. The parts the music has are
+// drawn once, verses stacked under the notes the way a hymnal does it, and their words are hidden. A part the
+// music can't show any more (its words changed too much since the music was added) stays as words, with a quiet
+// line saying the music needs fixing. A part the music simply doesn't have (a bridge the file leaves out) just
+// stays as words: nothing needs fixing, so nothing is said. Comments stay as they are. Leftover parts show their
+// chords: someone who picked Music is playing along. Only the open song draws music; a card beside it (an old
+// version, or the song in another language) keeps words or chords.
+//
+// Drawing takes a moment (OpenSheetMusicDisplay is fetched the first time, music-libs/), so the words stay
+// until the music is ready, and a song or choice picked in the meantime wins (the token). The drawing is made
+// again when the column gets 20 or more pixels wider or narrower, when dark mode changes (the notes take the
+// text's color) and when a key is picked (bindKeyAndShow calls applySongShow).
+const songMusic = { token: 0, width: 0, color: '', key: '', timer: 0, watching: false, waiting: false };
+
+// The open song's card (the one with the switch), not a card beside it
+function songMainCard() {
+  return document.querySelector('#song .song-show')?.closest('.song-card') || null;
+}
+
+// How big the notes are drawn: smaller in a narrow column, so a phone gets a bar or two on each line with the
+// words under the notes about as big as the song's own (0.6, #175), OSMD's own size (1) in a column 800 pixels
+// wide or more, and sizes in between for widths in between.
+function songMusicZoom(width) {
+  return Math.round(Math.min(1, Math.max(0.6, width / 800)) * 100) / 100;
+}
+
+async function drawSongMusic() {
+  const token = ++songMusic.token;
+  const song = window.song;
+  const songEl = songMainCard()?.querySelector('song');
+  if (!songEl || !window.Music) return;
+  const key = document.querySelector('#keyToggle .key-name')?.textContent.trim() || song.key || '';
+  const stale = () => token !== songMusic.token || window.song !== song || !songEl.isConnected || songInEditor();
+  let view = songEl.querySelector(':scope > .music-view');
+  const firstTime = !view?.querySelector('svg');
+  // "Loading the music…" only when it takes a while, and not while an earlier drawing is still showing
+  const loading = firstTime ? setTimeout(() => { if (!stale()) songShowNote('Loading the music…'); }, 250) : 0;
+  try {
+    const result = await Music.page(song, { key });
+    if (stale()) return;
+    if (!result.xml) { // nothing of the song fits its music now
+      songMusicFallback(result.problem && Music.SAY[result.problem] ? Music.SAY[result.problem]
+        : 'The music for this song needs fixing (its words changed).');
+      return;
+    }
+    const chunks = [...songEl.querySelectorAll(':scope > chunk')];
+    const first = chunks[Math.min(...result.covered)];
+    if (!view) {
+      view = document.createElement('div');
+      view.className = 'music-view';
+    }
+    if (first && view.nextElementSibling !== first) first.before(view); // where the first part drawn was
+    else if (!view.isConnected) songEl.querySelector('copyright')?.before(view);
+    const width = view.clientWidth;
+    if (width < 120) { // the column is closed or still opening: draw once it has room (watchSongMusic)
+      songMusic.waiting = true;
+      watchSongMusic();
+      return;
+    }
+    songMusic.waiting = false;
+    const color = getComputedStyle(view).color;
+    // A new drawing is made out of sight over the old one, then takes its place, so the song doesn't jump
+    const drawing = document.createElement('div');
+    drawing.className = 'music-drawing';
+    if (!firstTime) drawing.style.cssText = 'position:absolute;left:0;right:0;top:0;visibility:hidden';
+    view.appendChild(drawing);
+    try {
+      await Music.draw(drawing, result.xml, { zoom: songMusicZoom(width), color });
+    } catch (err) {
+      drawing.remove();
+      throw err;
+    }
+    if (stale()) { drawing.remove(); return; }
+    view.querySelectorAll(':scope > .music-drawing').forEach(el => { if (el !== drawing) el.remove(); });
+    drawing.removeAttribute('style');
+    Object.assign(songMusic, { width, color, key });
+    // The parts drawn hide as words; a part left out because its words changed says so
+    chunks.forEach((chunk, i) => chunk.classList.toggle('in-music', result.covered.includes(i)));
+    // A hidden verse isn't counted by the page's verse numbers (2html.css), so a verse left as words says its own
+    // number, the one the music gives it too: verse 3 stays "3)", not "1)"
+    let verses = 0;
+    chunks.forEach(chunk => {
+      if (chunk.getAttribute('type') !== 'verse') return;
+      chunk.style.counterSet = `verse_n ${verses}`;
+      verses++;
+    });
+    songEl.querySelectorAll(':scope > .music-note').forEach(el => el.remove());
+    result.left.forEach(({ index, reason }) => {
+      if (reason === 'not-in-file' || !chunks[index]) return;
+      const note = document.createElement('p');
+      note.className = 'music-note';
+      note.textContent = 'The music for this part needs fixing (its words changed).';
+      chunks[index].after(note);
+    });
+    songShowNote('');
+    watchSongMusic();
+  } catch (err) {
+    if (stale()) return;
+    console.error("Couldn't draw the song's music:", err);
+    songMusicFallback(err?.code === 'offline' ? Music.SAY.offline : (err?.message || Music.SAY.unreadable));
+  } finally {
+    clearTimeout(loading);
+  }
+}
+
+// The music can't be drawn (no internet the first time, a file that can't be read, words that changed too
+// much): show the chords (or words) instead, with a line saying why. The choice stays Music.
+function songMusicFallback(why) {
+  clearSongMusic();
+  const songColumn = document.getElementById('song');
+  const hasChords = !!songMainCard()?.querySelector('song c');
+  songColumn.classList.remove('music');
+  songColumn.classList.toggle('nochords', !hasChords);
+  songShowNote(`${why} Showing ${hasChords ? 'chords' : 'words'}.`);
+}
+
+// Leaving Music: the drawing goes, and the parts it covered show as words again
+function clearSongMusic() {
+  songMusic.token++;
+  Object.assign(songMusic, { width: 0, color: '', key: '', waiting: false });
+  document.querySelectorAll('#song .in-music').forEach(el => el.classList.remove('in-music'));
+  document.querySelectorAll('#song chunk[style*="counter-set"]').forEach(el => el.style.removeProperty('counter-set'));
+  document.querySelectorAll('#song .music-note, #song .music-view').forEach(el => el.remove());
+}
+
+// Draw again when the column's width or the text's color changed (set up once; it checks what's showing)
+function watchSongMusic() {
+  if (songMusic.watching) return;
+  songMusic.watching = true;
+  const soon = () => {
+    clearTimeout(songMusic.timer);
+    songMusic.timer = setTimeout(() => {
+      const view = songMainCard()?.querySelector('song > .music-view');
+      if (!view || !(view.querySelector('svg') || songMusic.waiting) || !document.getElementById('song').classList.contains('music') || songInEditor()) return;
+      const width = view.clientWidth;
+      if (width < 120) return; // the column is closed (a phone showing the list): draw when it's back
+      if (songMusic.waiting || Math.abs(width - songMusic.width) >= 20 || getComputedStyle(view).color !== songMusic.color) drawSongMusic();
+    }, 250);
+  };
+  new ResizeObserver(soon).observe(document.getElementById('song'));
+  new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon);
 }
 
 // Settings card: "When I open a song, show". The pressed button is the saved choice (updateUser calls this).

@@ -840,6 +840,24 @@ try {
   ok(withMusic.music?.name === 'old100.mxl' && /^UEs/.test(withMusic.music.mxl || '') && withMusic.music.addedBy === 'u-alice', 'music: Save puts it on the server copy',
     JSON.stringify({ ...withMusic.music, mxl: withMusic.music?.mxl?.length }));
   ok(JSON.stringify(withMusic.content) === JSON.stringify(OLD100.map(lines => [{ type: 'verse' }, lines])), 'music: the words are saved as they were, without the notes');
+  // Music under the title draws the sheet music in the song column, with the song's words under the notes, and
+  // hides the verses it drew; Words takes it away again (and leaves alice on Words for the rest of the test)
+  await sleep(800);
+  await click('#song .song-show [data-show="music"]');
+  await until(`!!document.querySelector('#song song > .music-view svg')`, 'the sheet music drawn', 30000).catch(() => {});
+  const drawnMusic = await ev(`(() => {
+    const card = document.querySelector('#song .song-show').closest('.song-card');
+    const words = [...card.querySelectorAll('song > .music-view svg text')].map(t => t.textContent.trim().replace(/^\\d+\\. /, ''));
+    return { svgs: card.querySelectorAll('song > .music-view svg').length, music: document.getElementById('song').classList.contains('music'),
+      words: words.join(' '), hidden: [...card.querySelectorAll('song > chunk')].map(c => !c.getClientRects().length),
+      note: card.querySelector('.song-show-note').hidden ? '' : card.querySelector('.song-show-note').textContent };
+  })()`);
+  ok(drawnMusic.svgs === 1 && drawnMusic.music && ['All', 'peo', 'dwell,', 'Lord,', 'know,'].every(w => drawnMusic.words.split(' ').includes(w)),
+    "music: Music draws the sheet music with the song's words under the notes, both verses", JSON.stringify({ ...drawnMusic, words: drawnMusic.words.slice(0, 120) }));
+  ok(JSON.stringify(drawnMusic.hidden) === '[true,true]' && !drawnMusic.note, 'music: the verses drawn in the music hide as words, with no note', JSON.stringify(drawnMusic));
+  await click('#song .song-show [data-show="words"]');
+  ok(await ev(`!document.querySelector('#song .music-view') && [...document.querySelectorAll('#song song > chunk')].every(c => c.getClientRects().length)`),
+    'music: Words takes the music away and shows every verse again');
   // read back (this test signs in without "Keep me logged in", so a page reload would sign out): away and back,
   // the editor shows the saved file from the device's copy
   await ev(`location.hash = '#songbooks'`);
