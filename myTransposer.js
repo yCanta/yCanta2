@@ -62,18 +62,15 @@
     ) || keys.find(key => key.value === keyValue);
   }
 
-  // One chord's text moved by delta half steps toward targetKey (a key from the list above). These are the
-  // steps the key wheel always took: the first chord name found is respelled, and the result is put back in
-  // place of every chord name in the text.
+  // One chord's text moved by delta half steps toward targetKey (a key from the list above). Each chord name
+  // in the text moves on its own, so a slash chord keeps both of its notes: D/F# up a step is E/G#. (It used
+  // to put the first one in place of both, so D/F# came out E/E.)
   function transposeChordWith(text, delta, targetKey, chordReplaceRegex) {
-    const oldChord = text.match(chordReplaceRegex)?.[0];
-    if (!oldChord) return text;
-
-    const oldChordRoot = getChordRoot(oldChord);
-    const newChordRoot = getNewKey(oldChordRoot, delta, targetKey);
-    if (!newChordRoot) return text;
-    const newChord = newChordRoot.name + oldChord.slice(oldChordRoot.length);
-    return text.replace(chordReplaceRegex, newChord);
+    return text.replace(chordReplaceRegex, oldChord => {
+      const oldChordRoot = getChordRoot(oldChord);
+      const newChordRoot = getNewKey(oldChordRoot, delta, targetKey);
+      return newChordRoot ? newChordRoot.name + oldChord.slice(oldChordRoot.length) : oldChord;
+    });
   }
 
   // Make Transposer available globally

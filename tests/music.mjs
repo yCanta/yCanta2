@@ -248,6 +248,7 @@ for (const target of KEY_NAMES) {
 }
 same(wheelAgrees, KEY_NAMES.length, `transposeChordText matches the key wheel in all ${KEY_NAMES.length} keys`);
 const tc = (c, from, to) => win.Transposer.transposeChordText(c, VALUES[to] - VALUES[from], to);
+same([tc('D/F#', 'G', 'A'), tc('D/F#', 'G', 'F'), tc('Am7/G', 'G', 'F'), tc('D/F#', 'G', 'Bb')], ['E/G#', 'C/E', 'Gm7/F', 'F/A'], 'a slash chord keeps both notes');
 same([tc('G', 'G', 'Bb'), tc('Em', 'G', 'A'), tc('F#m7b5', 'G', 'F'), tc('C2', 'G', 'D')], ['Bb', 'F#m', 'Em7b5', 'G2'], 'plain chords move and keep their endings');
 same(win.Transposer.transposeChordText('G', 2, 'nonsense'), 'G', 'an unknown key leaves the chord alone');
 // The key wheel's steps as they were before the chord speller was shared (#175), copied here: every chord
