@@ -723,7 +723,10 @@ const cornerCard = new Notyf({
 // .saving: saves under way, since the feed can hear of one before upsert returns.
 const ownUserRevs = Object.assign(new Set(), { saving: 0 });
 async function saveUserSettings(fields, tries = 0) {
-  Object.assign(window.user, fields);
+  Object.assign(window.user, fields); // the screen uses it right away
+  // Right after signing in, the save waits for the server's copy of the profile, so it isn't made on an older
+  // copy on this device, which lost the pick or another device's stars (db.js profileCopyHere, #175)
+  await profileCopyHere();
   ownUserRevs.saving++;
   try {
     // Not on this device yet (a first sign-in still downloading): wait for it, so a bare record isn't made

@@ -896,6 +896,35 @@ try {
   const noMusic = await remoteWhen(musicId, d => d._rev.startsWith('4-'));
   ok(noMusic._rev.startsWith('4-') && !('music' in noMusic), 'music: Remove then Save takes it off the server copy', noMusic._rev);
 
+  // 8b. A pick and a star made right after signing in, while the download is still bringing the server's newer
+  // copy of the profile (#175). Saved on this device's older copy, they made a hidden second copy, and the pick or
+  // the stars starred on another device were lost. Now the saves wait for the server's copy (waitForProfileCopy).
+  // Run in the page with two in-memory databases and the app's own saveUserSettings and toggleFavorite (the
+  // app's database is put back right after).
+  const waits = await ev(`(async () => {
+    const out = [], appDb = db, appUser = window.user, appWait = profileCopy;
+    const fresh = name => new PouchDB(name + Math.random(), { adapter: 'memory' });
+    try {
+      for (let trial = 0; trial < 4; trial++) {
+        const server = fresh('srv'), device = fresh('dev');
+        await server.put({ _id: 'u-amy', name: 'Amy', fav_songs: ['s-old'] });
+        await device.replicate.from(server);                      // the device synced last week
+        for (let i = 0; i <= trial % 2; i++) await server.upsert('u-amy', d => ({ ...d, fav_songs: [...d.fav_songs, 's-phone' + i] }));
+        db = device; window.user = await server.get('u-amy');     // signing in shows the server's copy
+        const wait = waitForProfileCopy(window.user, device);
+        const download = device.sync(server).on('change', info => wait.seen(info));
+        const saves = [saveUserSettings({ showSongAs: 'music' }), toggleFavorite('s-here', 'fav_songs')];
+        await download; wait.done(); await Promise.all(saves);
+        await device.sync(server);
+        const here = await device.get('u-amy', { conflicts: true }), there = await server.get('u-amy', { conflicts: true });
+        out.push(here.showSongAs === 'music' && here.fav_songs.length === 3 + trial % 2 && here.fav_songs.includes('s-here')
+          && !here._conflicts && !there._conflicts && here._rev === there._rev);
+        await server.destroy(); await device.destroy();
+      }
+    } finally { db = appDb; window.user = appUser; profileCopy = appWait; }
+    return out; })()`);
+  ok(waits.length === 4 && waits.every(Boolean), "profile: a pick and a star made during the sign-in download keep the other device's stars, with no hidden copy left", waits);
+
   // 9. Each person gets their own copy of a church on a device (#139). Make an old-style shared copy (as
   // the app kept one before) holding alice's songs, a change the server never got, alice's device record
   // and eddie's. Signing in again with "Keep me logged in" makes "church_a(remote)~alice", started from

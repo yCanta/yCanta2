@@ -49,6 +49,12 @@ by a server admin (Carl or Evan).
   conflict screen: a save that hits one (`err.name === 'conflict'`, handled in `db.js`)
   gets the message "someone else changed it… Reload and try again" (`reportDbError()` in `lib.js`). The restore dialog does say that the other copy
   is kept as a conflict. Refused saves stay on the local device only (#139).
+- A person's own profile (`u-`) right after an online sign-in: the app shows the server's copy, but the device may
+  still hold an older one until the sign-in download brings it. Profile saves (`saveUserSettings` in `lib.js`,
+  `toggleFavorite` in `db.js`) first wait on `profileCopyHere()` (`db.js`): until the device has the server's
+  revision, or the download has ended or failed, or 30 seconds (`PROFILE_WAIT_MS`). Then they save on the newest
+  copy, so a pick or a star made then doesn't make a conflict (#175). Offline, nothing waits. Conflicts already
+  there are left alone.
 - Passwords/accounts: CouchDB 3 hides `_users` from regular users, so the app talks to
   the Apps Script helper (`accounts-backend/Code.gs`) via `postToHelper`. See
   [Backends](Backends.md).

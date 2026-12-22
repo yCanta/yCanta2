@@ -447,6 +447,36 @@ const allSongsSoon = afterQuiet(() => {
   if (window.songbook?._id === 'sb-allSongs') loadSongbook('sb-allSongs', true).catch(() => {}); // a failure is already reported
 }, 400);
 
+// ---- Saving your profile right after signing in (#175) ----
+// At an online sign-in the app shows the server's copy of the person's profile (u- doc: how songs show, starred
+// songs and songbooks, name, analytics), but this device may still hold an older copy until the sign-in download
+// brings the new one. A save made on that older copy (a Words, Chords or Music pick, a star) made a second copy
+// next to the server's. The database keeps both but shows only one, so either the pick or the stars starred on
+// another device were lost. So a profile save first waits until this device has the server's copy, or the
+// download has ended (or failed), or PROFILE_WAIT_MS has passed, and then saves on top of the newest copy. The
+// screen changes right away; only the save waits. Signed in offline or to a local church, nothing waits. Hidden
+// copies made before this are left as they are.
+const PROFILE_WAIT_MS = 30000;
+let profileCopy = Promise.resolve();
+// Profile saves (saveUserSettings in lib.js, toggleFavorite) wait for this. It never fails.
+function profileCopyHere() { return profileCopy; }
+// Called at an online sign-in with the server's copy. Gives seen(), for the download's change events, and done(),
+// for when the download has ended.
+function waitForProfileCopy(serverCopy, database = db) {
+  const { _id: id, _rev: rev } = serverCopy;
+  let ready;
+  profileCopy = new Promise(resolve => { ready = resolve; });
+  const timer = setTimeout(() => ready(), PROFILE_WAIT_MS);
+  const done = () => { clearTimeout(timer); ready(); };
+  // revsDiff names the revisions this device doesn't have: none means the server's copy is here
+  const check = () => database.revsDiff({ [id]: [rev] }).then(diff => { if (!diff[id]) done(); }, () => {});
+  check(); // the device may have it already
+  return {
+    seen: info => { if (info?.direction === 'pull' && info.change?.docs?.some(doc => doc._id === id)) check(); },
+    done,
+  };
+}
+
 function dbChanges() {
   window.changeHandler = db.changes({
     since: 'now',
@@ -884,6 +914,10 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       fav_songs: []
     };
 
+    // Online: the server's copy is downloaded right after this, and profile saves wait for it (#175)
+    const willDownload = !!(remoteDb && navigator.onLine && dbName.endsWith('(remote)'));
+    let profileDownload = null;
+
     try {
       // Put user and categories documents
       if(remoteDb) {
@@ -895,6 +929,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
           if (err.status !== 403) throw err;
         }
         window.user = await remoteDb.get('u-'+username);
+        if (willDownload) profileDownload = waitForProfileCopy(window.user);
         window.info = await remoteDb.info();
         window.church = await loadChurchAccess(username);
       } else {
@@ -962,7 +997,6 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       // A first download into an empty device copy (without "Keep me logged in"): wait for it before
       // opening the page the link points to, or a song linked to is "not found". A device that already
       // has the songs opens right away and catches up while it's in use.
-      const willDownload = !!(remoteDb && navigator.onLine && dbName.endsWith('(remote)'));
       let firstDownload = false;
       if (willDownload) {
         try {
@@ -986,12 +1020,14 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
         // the lists are empty while a first download runs: their "nothing here yet" notes wait (style.css)
         document.documentElement.classList.toggle('first-download', firstDownload);
         try {
-          await db.sync(remoteDb, SYNC_OPTIONS).on('denied', reportDenied).on('change', status.update);
+          await db.sync(remoteDb, SYNC_OPTIONS).on('denied', reportDenied).on('change', status.update)
+            .on('change', info => profileDownload?.seen(info));
         } catch (error) {
           // Not fatal: the app goes on with the copy on this device, and the live sync below keeps trying
           downloaded = false;
           reportDbError(error, 'download the latest songs');
         }
+        profileDownload?.done(); // profile saves made meanwhile go ahead now, at the latest
         document.documentElement.classList.remove('first-download');
         status.finish(downloaded);
         console.log('sync complete');
@@ -3757,19 +3793,16 @@ async function saveExport(name) {
 
 async function toggleFavorite(itemId, favoriteType) { // Make it more generic
   try {
-    const user = await db.get(window.user._id);
-    if (!user[favoriteType]) {
-      user[favoriteType] = []; 
-    }
-
-    const index = user[favoriteType].indexOf(itemId);
-    if (index === -1) {
-      user[favoriteType].push(itemId);
-    } else {
-      user[favoriteType].splice(index, 1);
-    }
-
-    await db.put(user);
+    // Right after signing in, wait for the server's copy of your profile, so the star isn't saved on an
+    // older one (#175). Saved with upsert: on the newest copy, and again if another save lands first.
+    await profileCopyHere();
+    const saved = await db.upsert(window.user._id, user => {
+      if (!user._rev) return false; // not on this device yet
+      const list = Array.isArray(user[favoriteType]) ? user[favoriteType] : [];
+      user[favoriteType] = list.includes(itemId) ? list.filter(id => id !== itemId) : [...list, itemId];
+      return user;
+    });
+    if (!saved.updated) throw Object.assign(new Error('missing'), { status: 404, name: 'not_found' });
     console.log(`Successfully updated favorite ${(favoriteType == 'fav_sbs' ? 'Songbook' :'Song')}s!`);
   } catch (err) {
     reportDbError(err, 'change your favorites');
