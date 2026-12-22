@@ -10,10 +10,8 @@
 
 // Wrap everything in an IIFE to avoid polluting global namespace
 (function() {
-  // Make Transposer available globally
-  window.Transposer = function(element, options) {
-  const opts = Object.assign({}, Transposer.defaults, options);
-  let currentKey = null;
+  // The list of keys and the chord speller below sit outside the key wheel, so the sheet music (#175, music.js)
+  // spells chords with exactly the same rules as the song view: Transposer.transposeChordText at the bottom.
   const keys = [
     { name: 'Ab', value: 0, type: 'F' },
     { name: 'A', value: 1, type: 'N' },
@@ -63,6 +61,25 @@
       (key.type === 'N' || key.type === preferredType)
     ) || keys.find(key => key.value === keyValue);
   }
+
+  // One chord's text moved by delta half steps toward targetKey (a key from the list above). These are the
+  // steps the key wheel always took: the first chord name found is respelled, and the result is put back in
+  // place of every chord name in the text.
+  function transposeChordWith(text, delta, targetKey, chordReplaceRegex) {
+    const oldChord = text.match(chordReplaceRegex)?.[0];
+    if (!oldChord) return text;
+
+    const oldChordRoot = getChordRoot(oldChord);
+    const newChordRoot = getNewKey(oldChordRoot, delta, targetKey);
+    if (!newChordRoot) return text;
+    const newChord = newChordRoot.name + oldChord.slice(oldChordRoot.length);
+    return text.replace(chordReplaceRegex, newChord);
+  }
+
+  // Make Transposer available globally
+  window.Transposer = function(element, options) {
+  const opts = Object.assign({}, Transposer.defaults, options);
+  let currentKey = null;
 
   function getDelta(oldIndex, newIndex) {
     return newIndex - oldIndex;
@@ -127,18 +144,8 @@
   }
 
   function transposeChord(element, delta, targetKey) {
-    const oldChord = element.textContent.match(opts.chordReplaceRegex)?.[0];
-    if (!oldChord) return;
-
-    const oldChordRoot = getChordRoot(oldChord);
-    const newChordRoot = getNewKey(oldChordRoot, delta, targetKey);
-    if (newChordRoot) {
-      const newChord = newChordRoot.name + oldChord.slice(oldChordRoot.length);
-      element.textContent = element.textContent.replace(
-        opts.chordReplaceRegex,
-        newChord
-      );
-    }
+    const newText = transposeChordWith(element.textContent, delta, targetKey, opts.chordReplaceRegex);
+    if (newText !== element.textContent) element.textContent = newText;
   }
 
   function isChordLine(input) {
@@ -181,5 +188,13 @@
   Transposer.defaults = {
   chordRegex: /^[A-G][b#]?(2|5|6|7|9|11|13|6\/9|7-5|7-9|7#5|7#9|7\+5|7\+9|7b5|7b9|7sus2|7sus4|add2|add4|add9|aug|dim|dim7|m\/maj7|m6|m7|m7b5|m9|m11|m13|maj7|maj9|maj11|maj13|mb5|m|sus|sus2|sus4)*(\/[A-G][b#]*)*$/,
   chordReplaceRegex: /([A-G][b#]?(2|5|6|7|9|11|13|6\/9|7-5|7-9|7#5|7#9|7\+5|7\+9|7b5|7b9|7sus2|7sus4|add2|add4|add9|aug|dim|dim7|m\/maj7|m6|m7|m7b5|m9|m11|m13|maj7|maj9|maj11|maj13|mb5|m|sus|sus2|sus4)*)/g
+  };
+
+  // One chord's text in another key, for the sheet music (#175): the same spelling the key wheel gives the
+  // song's chords. delta is how many half steps to move; targetKeyName is the key picked ("Bb", "F#m").
+  Transposer.transposeChordText = function(text, delta, targetKeyName) {
+    const targetKey = getKeyByName(String(targetKeyName || ''));
+    if (!targetKey) return String(text);
+    return transposeChordWith(String(text), delta, targetKey, Transposer.defaults.chordReplaceRegex);
   };
 })();
