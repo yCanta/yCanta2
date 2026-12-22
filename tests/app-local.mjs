@@ -826,8 +826,10 @@ try {
   ok(musicReport.includes('Placed: Verse 1, Verse 2.'), 'music: the report says where the verses go', musicReport);
   ok((await ev(`document.querySelector('#song .music-name')?.textContent`)) === 'old100.mxl', 'music: the row shows the file, compressed (.mxl)');
   // Download always gives a file name ending in .mxl, with nothing a file name can't hold
-  const names = await ev(`['old100.mxl', 'hymn.pdf.exe', 'a/b\\\\c:d?.musicxml', '..', 'Song.XML'].map(musicDownloadName)`);
-  ok(JSON.stringify(names) === JSON.stringify(['old100.mxl', 'hymn.pdf.exe.mxl', 'a b c d.mxl', 'music.mxl', 'Song.mxl']), 'music: Download names the file safely, always ending in .mxl', names);
+  // (a long name cut short, or an old ending after a dot, never leaves "..mxl")
+  const names = await ev(`['old100.mxl', 'hymn.pdf.exe', 'a/b\\\\c:d?.musicxml', '..', 'Song.XML', 'x'.repeat(195) + '. y', 'hymn..musicxml', 'hymn .mxl'].map(musicDownloadName)`);
+  ok(JSON.stringify(names) === JSON.stringify(['old100.mxl', 'hymn.pdf.exe.mxl', 'a b c d.mxl', 'music.mxl', 'Song.mxl', 'x'.repeat(195) + '.mxl', 'hymn.mxl', 'hymn.mxl']),
+    'music: Download names the file safely, always ending in .mxl', names);
   // a verse three syllables too long gets a red note under it, outside its words
   await ev(`(() => { const c = document.querySelectorAll('#song song > .wrap chunk')[1]; c.textContent = c.textContent.replace('he did us make;', 'he did make every one of us;');
     c.dispatchEvent(new InputEvent('input', { bubbles: true })); return 'ok'; })()`);
