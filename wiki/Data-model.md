@@ -49,6 +49,10 @@ by a server admin (Carl or Evan).
   conflict screen: a save that hits one (`err.name === 'conflict'`, handled in `db.js`)
   gets the message "someone else changed it… Reload and try again" (`reportDbError()` in `lib.js`). The restore dialog does say that the other copy
   is kept as a conflict. Refused saves stay on the local device only (#139).
+- A person's own profile (`u-`) is the one doc whose conflicts are joined, by `joinProfileConflicts` in `db.js`
+  (#175): after the sign-in download and whenever the feed sees the doc change. Setting by setting, measured from the
+  last copy both had: a setting changed on one copy keeps that change, starred lists keep what either copy added and
+  drop what either took away, and a setting changed on both keeps this device's pick. The other copies are removed.
 - Passwords/accounts: CouchDB 3 hides `_users` from regular users, so the app talks to
   the Apps Script helper (`accounts-backend/Code.gs`) via `postToHelper`. See
   [Backends](Backends.md).
