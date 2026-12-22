@@ -451,11 +451,16 @@ const Music = (function () {
 
   // Hyphenopoly's English and Spanish patterns, loaded once, the first time they're needed. If they can't load
   // (offline before they were ever kept), the vowel rules below do the splitting.
+  // The browser remembers a failed import() for as long as the page is open, so a try after a failure asks for
+  // the file under a slightly different address (?try=2), or it would fail again without even looking (#175).
+  let hyTries = 0;
   async function loadHyphenopoly() {
     // Found beside music.js (its <script> tag says where that is), else from the page's own address
     const script = typeof document !== 'undefined' ? document.querySelector('script[src$="music.js"]') : null;
     const base = script ? script.src : (typeof document !== 'undefined' ? document.baseURI : undefined);
-    const module = await import(new URL(HYPHENOPOLY, base).href);
+    const url = new URL(HYPHENOPOLY, base);
+    if (++hyTries > 1) url.searchParams.set('try', hyTries);
+    const module = await import(url.href);
     return module.default.config({
       require: ['en-us', 'es'],
       minWordLength: 2, // its usual 6 would leave "glory" and "Lord" alone
@@ -471,17 +476,27 @@ const Music = (function () {
     });
   }
 
+  // After a failed try, the next is at least this long after it, so a song drawn while offline doesn't ask for
+  // the file again on every redraw.
+  const HY_RETRY = 30 * 1000;
+  let hyFailedAt = 0;
   async function ready(lang) {
     const code = langCode(lang);
     if (!code || HY[code]) return;
+    if (!hyLoad && hyFailedAt && Date.now() - hyFailedAt < HY_RETRY) return;
     try {
       if (!hyLoad) hyLoad = loadHyphenopoly();
       const hyphenator = await hyLoad;
       for (const c of Object.keys(PATTERNS)) if (!HY[c]) HY[c] = await hyphenator.get(PATTERNS[c]);
+      hyFailedAt = 0;
     } catch (err) {
-      hyLoad = null; // tried again next time; the vowel rules split words meanwhile
+      hyLoad = null; // tried again later (see HY_RETRY); the vowel rules split words meanwhile
+      hyFailedAt = Date.now();
     }
   }
+  // Which splitter a language's words get right now: the patterns, or the vowel rules while they can't load.
+  // Kept results say which, so ones made by the vowel rules are made again once the patterns are here.
+  const splitter = lang => (HY[langCode(lang)] ? 'patterns' : 'vowels');
 
   // For the tests: use this function in place of Hyphenopoly's for a language. It takes text and gives it back
   // with soft hyphens (U+00AD) where it may split, the way Hyphenopoly does.
@@ -1713,15 +1728,16 @@ const Music = (function () {
     return value;
   }
   const songPrint = song => [song._id || '', song._rev || '', fingerprint(song.music.mxl), fingerprint(JSON.stringify(song.content || [])),
-    song.key || '', langOf(song)].join('|');
+    song.key || '', langOf(song), splitter(langOf(song))].join('|');
 
   // The stacked page for a song: {xml, covered, left, problem}. covered: the parts drawn in the music (a repeated
   // chorus too, when its first copy is drawn); left: [{index, say, reason}] the parts that show as words, and why
   // (reason 'not-in-file': the music doesn't have that part; 'needs-fixing': its words changed too much to fit).
   // xml is null when no part is drawn. opts.key: the key it's shown in.
   const pages = new Map();
-  function page(song, opts = {}) {
-    if (!has(song)) return Promise.resolve({ xml: null, covered: [], left: [], problem: 'no-music' });
+  async function page(song, opts = {}) {
+    if (!has(song)) return { xml: null, covered: [], left: [], problem: 'no-music' };
+    if (supports(langOf(song))) await ready(langOf(song)); // first, so the kept result says which splitter made it
     const key = songPrint(song) + '|' + (opts.key || '');
     if (pages.has(key)) return pages.get(key);
     return remember(pages, key, (async () => {
@@ -1743,8 +1759,9 @@ const Music = (function () {
 
   // One part of a song on its own (the projector): its MusicXML, or null when that part shows as words.
   const partPages = new Map();
-  function partXml(song, index, opts = {}) {
-    if (!has(song)) return Promise.resolve(null);
+  async function partXml(song, index, opts = {}) {
+    if (!has(song)) return null;
+    if (supports(langOf(song))) await ready(langOf(song));
     const key = songPrint(song) + '|' + index + '|' + (opts.key || '');
     if (partPages.has(key)) return partPages.get(key);
     return remember(partPages, key, (async () => {
@@ -2033,9 +2050,11 @@ const Music = (function () {
     xml, page, partXml,
     lib, draw, svgs, slides, pdf,
     _test: { normWord, lcs, syllables, refitLine, respell, keyFromName, keyFromFifths, chordXml, splitLen, noteType,
-      fileWords, englishCounts, spanishCounts, decodeEntities, cutByLetters, lineOf, keyPlan, fingerprint,
+      fileWords, englishCounts, spanishCounts, decodeEntities, cutByLetters, lineOf, keyPlan, fingerprint, saysUtf8, splitter,
       // the tests point the drawing library at a file that isn't there, to see what happens offline
-      libFile(path) { osmdFile = path || OSMD_FILE; osmdWait = null; } },
+      libFile(path) { osmdFile = path || OSMD_FILE; osmdWait = null; },
+      // and let the next try at Hyphenopoly happen now, not HY_RETRY after a failed one
+      hyRetryNow() { hyFailedAt = 0; } },
   };
   return api;
 })();

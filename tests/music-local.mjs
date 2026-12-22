@@ -14,7 +14,11 @@
 //   - dark mode: no black left in the drawing;
 //   - the projector's slides and the PDF's pieces;
 //   - the message when the drawing library can't be fetched;
-//   - every case built parses as XML and draws with no page error.
+//   - every case built parses as XML and draws with no page error;
+//   - files that would hurt: a small .mxl that unzips to 40 MB is stopped at 5 MB, a damaged one says so in
+//     plain words, and a UTF-16 file is kept as UTF-8 with a first line that says so;
+//   - the word splitter blocked the first time: the music is made with the vowel rules, the next try loads it,
+//     and the music is made again with it.
 //
 // It serves this folder itself on TEST_PORT (8765 unless set; another server already there makes it stop, since
 // it must test these files) and drives the browser over CDP_PORT (9351 unless set).
@@ -379,6 +383,28 @@ try {
     return { utf8: raw[1] !== 0, says: (/encoding="([^"]*)"/.exec(inside.slice(0, 100)) || [])[1], same: inside === text.replace('encoding="UTF-16"', 'encoding="UTF-8"'),
       back: (await Music.unzip(made.mxl)) === inside }; })()`);
   ok(utf16.utf8 && utf16.says === 'UTF-8' && utf16.same && utf16.back, 'a UTF-16 MusicXML file is kept as UTF-8, and its first line says UTF-8', utf16);
+
+  // ---------- the word splitter (Hyphenopoly) can't load the first time, then can ----------
+  // The browser remembers a failed import for the page's life: the next try must still fetch it. Meanwhile the
+  // music is made with the vowel rules, and that result isn't kept as if it were the final one.
+  await d.open(APP + '/tests/music.html');
+  await d.send('Network.enable');
+  await d.send('Network.setBlockedURLs', { urls: ['*hyphenopoly*'] });
+  await d.ev(SETUP);
+  const hyOff = await d.ev(`(async () => {
+    await Music.ready('en');
+    window.firstPage = await Music.page(S.old100);
+    return { splitter: Music._test.splitter('en'), drawn: !!firstPage.xml }; })()`);
+  await d.send('Network.setBlockedURLs', { urls: [] });
+  const hyOn = await d.ev(`(async () => {
+    Music._test.hyRetryNow();
+    await Music.ready('en');
+    const again = await Music.page(S.old100);
+    return { splitter: Music._test.splitter('en'), remade: again !== firstPage, drawn: !!again.xml }; })()`);
+  ok(hyOff.splitter === 'vowels' && hyOff.drawn, "with the word splitter blocked, the music is still made, with the vowel rules", hyOff);
+  ok(hyOn.splitter === 'patterns', 'unblocked, the next try loads the word splitter (the failed try is not remembered)', hyOn);
+  ok(hyOn.remade && hyOn.drawn, 'and the music made with the vowel rules is made again with it', hyOn);
+  d.errors.length = 0; // the blocked file is reported as a page error; that's this check's own doing
 
   // ---------- with no internet the first time ----------
   await d.open(APP + '/tests/music.html');
