@@ -166,6 +166,10 @@ Amazing grace, how sweet the sound</pre>
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
     ['Hindi and Arabic songs', `<p>Songs in Hindi or Arabic print in a font made for those letters. Arabic lines read right to
       left and line up on the right, with each chord over the start of its word.</p>`],
+    ['Sheet music', `<p>When songs in the book have sheet music, the export has a Music choice. <b>Show</b> prints each song's
+      music where its words were, with the song's own words and chords under the notes, as big as the book's words.
+      Parts the music doesn't have print as words. A page never breaks in the middle of a line of music. Hide (the usual)
+      prints words only. The first time needs the internet; very narrow columns print words, and say so.</p>`],
   ]},
   { id: 'keys', title: 'Keys & gestures', items: [
     ['Anywhere', `<p><kbd>?</kbd> opens this Help. <kbd>Esc</kbd> closes it.</p>`],

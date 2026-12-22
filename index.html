@@ -397,6 +397,7 @@
                 <span id="exportDownload"><button type="button" class="btn export-download" disabled><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> Download PDF</button></span>
                 <small id="export_info" class="export-help"></small>
                 <small id="export_script_note" class="export-help problem" role="status" hidden></small> <!-- Hindi or Arabic fonts couldn't load, so those letters print as the wrong symbols (#90, #161) -->
+                <small id="export_music_note" class="export-help" role="status" hidden></small> <!-- songs with sheet music print as words, and why (#175, exportMusicNote) -->
                 <div id="pdf_progress_bar">
                   <div id="pdf_progress"></div>
                   <span id="pdf_progress_text"></span>
@@ -442,6 +443,17 @@
                         <option value="no">no</option><option value="yes">yes</option>
                       </select>
                     </div>
+                  </div>
+                  <!-- Sheet music (#175): shown only when something in the export has music (prepExport) -->
+                  <div class="export-row" id="export_music_row" hidden>
+                    <span class="export-name">Music</span>
+                    <div class="export-choices">
+                      <div class="seg" data-for="display_music" data-values="no=Hide|yes=Show"></div>
+                      <select class="seg-field" id="display_music" name="display_music">
+                        <option value="no">no</option><option value="yes">yes</option>
+                      </select>
+                    </div>
+                    <small class="export-help">Sheet music in place of the words it covers, for songs that have it.</small>
                   </div>
                   <div class="export-row">
                     <span class="export-name">Text size</span>

@@ -39,14 +39,29 @@ var inch = 72;
 
 // Each export waits for the one before it. Loading the Hindi and Arabic fonts takes a moment, and a second export
 // asked for meanwhile (a quick change of settings) could otherwise finish first, then be replaced by the older one.
+// An export comes as [the songbook or song, the form's settings, its run number]. The run number goes with the
+// sheet music questions below (#175), so an answer meant for an older export can't land in a newer one.
 let last_export = Promise.resolve();
 onmessage = function(e) {
+  // the export page's answer about sheet music: handled now, not after the exports waiting in line (one of
+  // them is waiting for it)
+  if (e.data[0] === 'music') {
+    const waiting = music_waiting[e.data[1]];
+    delete music_waiting[e.data[1]];
+    if (waiting) waiting(e.data[2]);
+    return;
+  }
   console.log('Message received from main script');
   last_export = last_export.then(async function() {
     // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
     const missing = await load_script_fonts(e.data[0]);
     postMessage(['script-fonts', missing]);
-    format(e.data[0],read_config(e.data[1], e.data[0]));
+    const cfg = read_config(e.data[1], e.data[0]);
+    // sheet music, when the export asks for it (#175); a newer export has replaced this one if it says no
+    if (cfg.DISPLAY_MUSIC && !(await add_music(e.data[0], cfg, e.data[2]))) {
+      return;
+    }
+    format(e.data[0], cfg);
   }).catch(function(err) {
     // an export that fails doesn't stop the next one; the export page hears of it through the worker's error
     setTimeout(function() { throw err; });
@@ -200,6 +215,135 @@ class Line {
   }
 }
 
+// ---- Sheet music (#175) ----
+//
+// With "Music: Show" on the export form, a song that has sheet music prints it in place of the words it covers.
+// This worker can't draw music itself (the drawing library needs a page), so it asks the export page: it sends
+// the column's width and the songs, the page draws each song's music with Music.pdf (music.js) and sends back
+// one SVG picture for each line of music, and the PDF gets them as vector drawings, through svg-to-pdfkit
+// (music-libs/, loaded the first time it's needed, then kept by the service worker like the other music
+// libraries). Pages break between lines of music, never in the middle of one, since each line is its own piece.
+// Parts the music doesn't cover print as words where they are; the copyright still prints at the end.
+// The music's words are the book's word size: OSMD's words are 20 of its units tall, so the drawing's size is
+// the word size over 20 (12 pt words: 0.6). With "Music: Hide", none of this runs and the PDF is as it was.
+var MUSIC_WORD_UNITS = 20;
+// OSMD leaves an empty margin of 50 units at each side of its drawing. The drawing is made that much wider than
+// the column and set that much to the left, so the music itself uses the column's whole width, from the edge the
+// words start at.
+var MUSIC_SIDE_UNITS = 50;
+// A column narrower than this many of the drawing's units (not counting those margins) fits too few notes on a
+// line to read: then the songs print as words, and the export page says why. Checked by eye (#175): 270 (two
+// columns on Letter with 1 inch margins and binding, 12 pt words) still reads, one bar a line; a bar with many
+// short notes and words may be squeezed there.
+var MUSIC_MIN_UNITS = 250;
+var MUSIC_LIBRARY = 'music-libs/svg-to-pdfkit-0.1.8.js';
+var music_library = false; // true once svg-to-pdfkit has loaded
+var music_waiting = {};    // run number: what to do with the export page's answer
+
+// One line of music in a song, drawn where its part was
+class MusicSystem {
+  constructor(system, first, side=0){
+    this.svg = system.svg;
+    this.width = system.width;
+    this.svg_height = system.height;
+    this.side = side; // the drawing's empty margin, set to the left of the column (see MUSIC_SIDE_UNITS)
+    this.first = first; // the first line of the song's music gets the space that goes before a part
+    this.type = 'music';
+    this.lines = [];
+    this.num = null;
+    this.height = 0;
+    this.height_after = 0;
+  }
+
+  has_chords() {
+    return false; // the chords are in the drawing
+  }
+}
+
+// svg-to-pdfkit, loaded once. Offline, on a device that never saved it, it can't load: then the songs print as
+// words, and the next export tries again.
+function load_music_library() {
+  if (!music_library) {
+    try {
+      importScripts(MUSIC_LIBRARY);
+      music_library = typeof SVGtoPDF === 'function';
+    }
+    catch (err) {
+      console.warn("The sheet music library couldn't load:", err);
+    }
+  }
+  return music_library;
+}
+
+// Asks the export page for the sheet music of the songs that print it, and puts each answer on its song
+// (music_pdf: {covered: the parts the music takes the place of, systems: one SVG for each line of music}).
+// Says false when a newer export has replaced this one: then this one stops, and the newer one makes the PDF.
+async function add_music(export_object, cfg, run) {
+  // the songs that print, as parse() picks them: -1 is a song exported on its own
+  const wanted = [];
+  if (export_object._id.startsWith('s-')) {
+    if (export_object.music && !export_object.reading) {
+      wanted.push({ i: -1, doc: export_object });
+    }
+  }
+  else {
+    export_object.songs.forEach(function(song, i) {
+      const status = song.status ?? export_object.songrefs?.[i]?.status;
+      if (!song.reading && song.doc && song.doc.music && cfg.SONGS_TO_PRINT.indexOf(status) != -1) {
+        wanted.push({ i: i, doc: song.doc });
+      }
+    });
+  }
+  if (!wanted.length) {
+    return true;
+  }
+  if (!load_music_library()) {
+    postMessage(['music-missing', run]);
+    return true;
+  }
+  const zoom = cfg.SONGLINE_SIZE / MUSIC_WORD_UNITS;
+  if (!(zoom > 0) || cfg.PAGE_WIDTH / zoom < MUSIC_MIN_UNITS) {
+    postMessage(['music-narrow', run]);
+    return true;
+  }
+  // the column, plus OSMD's empty margins (whole points, so the music is never wider than the column)
+  const side = Math.floor(MUSIC_SIDE_UNITS * zoom);
+  const width = Math.floor(cfg.PAGE_WIDTH) + 2 * side;
+  const answer = new Promise(function(resolve) { music_waiting[run] = resolve; });
+  postMessage(['music-width', run, width, zoom, wanted.map(w => w.i)]);
+  const music = await answer;
+  if (!music) {
+    return false;
+  }
+  for (const w of wanted) {
+    const drawn = music[w.i];
+    if (drawn && drawn.systems && drawn.systems.length) {
+      drawn.side = side;
+      w.doc.music_pdf = drawn;
+    }
+  }
+  return true;
+}
+
+// The fonts the music's words and chords ask for, as the PDF's own: Times for Times New Roman (what the
+// drawing uses), else Helvetica
+function music_font(family, bold, italic) {
+  if (/times/i.test(family || '')) {
+    return bold ? (italic ? 'Times-BoldItalic' : 'Times-Bold') : (italic ? 'Times-Italic' : 'Times-Roman');
+  }
+  return bold ? (italic ? 'Helvetica-BoldOblique' : 'Helvetica-Bold') : (italic ? 'Helvetica-Oblique' : 'Helvetica');
+}
+
+// One line of music onto the page, its top left corner at x, y, one point for each pixel it was drawn at
+function draw_music(doc, item, x, y) {
+  try {
+    SVGtoPDF(doc, item.svg, x, y, { width: item.width, height: item.svg_height, assumePt: true, fontCallback: music_font });
+  }
+  catch (err) {
+    console.warn("A line of sheet music couldn't be drawn:", err);
+  }
+}
+
 /*=============
 // Begin helper functions
 //
@@ -256,9 +400,16 @@ function parse_song(song_object){  //json song object
   //could sub some of these directly for song.____
   let song = new Song(title, author, copyright, ccli, scripture_ref, key, intro.trim(), categories);
 
+  // Sheet music (#175), when the book prints it: its lines go where the first part it covers was, and the parts
+  // it covers aren't printed as words. song.index_chunks keeps every part as words, for the first-line index.
+  const music = song_object.music_pdf;
+  const covered = music ? new Set(music.covered) : null;
+  let music_placed = false;
+  song.index_chunks = music ? [] : song.chunks;
+
   // parse song chunks
   let verse_num = 1;
-  for(let chunk_ob of song_object.content) {
+  for(const [content_index, chunk_ob] of song_object.content.entries()) {
     let type = chunk_ob[0].type;
     let chunk = new Chunk(type);
     
@@ -299,6 +450,16 @@ function parse_song(song_object){  //json song object
     }
 
     // done parsing chunk -- add it
+    if (music) {
+      song.index_chunks.push(chunk);
+      if (covered.has(content_index)) { // in the music: its lines of music instead, once
+        if (!music_placed) {
+          music_placed = true;
+          music.systems.forEach((system, n) => song.chunks.push(new MusicSystem(system, n == 0, music.side || 0)));
+        }
+        continue;
+      }
+    }
     song.chunks.push(chunk);
   }
   return song;
@@ -383,7 +544,7 @@ function parse(export_object, cfg) {
     // add some first line index entries
     if(cfg.INCLUDE_FIRST_LINE && cfg.DISPLAY_INDEX != INDEX_OFF){
       let first_verse = true;
-      for(let chunk of song.chunks){
+      for(let chunk of song.index_chunks){ // every part as words, even under sheet music (#175)
         // if this is a chorus chunk or a first verse chunk AND the first line is not the same as the song title
         if((chunk.type == 'chorus' || ((('verse', 'no label', INDENT_NO_LABEL).indexOf(chunk.type) > -1) && first_verse)) && 
           (chunk.lines.length > 0) && (chunk.lines[0].text.replace(/[^A-Za-z]/, '').toLowerCase() != song.title.replace(/[^A-Za-z]/, '').toLowerCase())) {
@@ -1071,6 +1232,18 @@ function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset
   return y_offset + line_space;
 }
 
+// The song's copyright, under its last part (calc_heights sets last_chunk and the wrapped lines). Gives the new y.
+function print_copyright_footer(doc, cfg, y, page_mapping, item) {
+  if(item.last_chunk) {
+    y += cfg.SONGCHUNK_B4;
+    for(let line of item.copyright_footer) {
+      y = print_line(doc, cfg.FONT_FACE, cfg.COPYRIGHT_SIZE, y, 0, 0, page_mapping, line, page_mapping.endx, item.song_rtl || null);
+      y += cfg.COPYRIGHT_SPACE;        // COPYRIGHT SPACE is padding between copyright lines
+    }
+  }
+  return y;
+}
+
 function page_height(p) {
   let h = 0; 
   for(let i of p) {
@@ -1184,7 +1357,8 @@ function paginate(songbook, cfg) {
 
         // duplicate the chorus on each new page/column/etc if the page layout says it is needed
         // Also ... if there are enough verses left in this song (i.e. > 1) then we want to dupe the chorus AFTER adding the verse
-        if(chorus.length != 0 && !cfg.page_layout.previous_page_visible(pages)) {
+        // (not between lines of sheet music, #175: a chorus printed as words would land in the middle of the tune)
+        if(chorus.length != 0 && !cfg.page_layout.previous_page_visible(pages) && !(chunk instanceof MusicSystem)) {
 
           // this chunk and at least one more are still to go -- so do chunk, chorus, chunk... end-of-song
           // UNLESS this chunk is a chorus, in which case we want to print any pre-choruses first
@@ -1504,6 +1678,13 @@ function calc_heights(songbook, cfg, doc) {
       chunk.last_chunk = false;  // the real last chunk is set true after loop
       chunk.song_rtl = song.rtl; // an Arabic song's copyright goes on the right, like its title (#161)
 
+      // a line of sheet music (#175): as tall as its drawing, with a line's space after it (which paginate
+      // may leave off at the bottom of a page, as it does for a part's last line)
+      if(chunk instanceof MusicSystem) {
+        chunk.height = (chunk.first ? cfg.SONGCHUNK_B4 : 0) + chunk.svg_height + cfg.SONGLINE_SPACE;
+        continue;
+      }
+
       // when word wrapping lines we need to split so chunk.lines is right length.
       // A Bible reading's verses always wrap (#157): a verse is a sentence or more, too long to shrink to fit
       if(cfg.RESIZE_PERCENT == 0 || song.reading) {  // 0 means we are wrapping
@@ -1711,6 +1892,23 @@ function format_page(doc, cfg, page_mapping) {
       }
     }
 
+    // A LINE OF SHEET MUSIC (#175), the whole width of the column, with the copyright after the last one when the
+    // music ends the song
+    else if(item instanceof MusicSystem) {
+      if(item.first) {
+        y += cfg.SONGCHUNK_B4;
+      }
+      // drawn without the column's edge that keeps everything else inside it: the brace joining two staves
+      // hangs in the margin, as in a hymnal (it's in the drawing's own empty margin, see MUSIC_SIDE_UNITS)
+      doc.restore();
+      draw_music(doc, item, page_mapping.startx - item.side, page_mapping.starty + y);
+      doc.save();
+      doc.rect(page_mapping.startx, page_mapping.starty, page_mapping.endx-page_mapping.startx, page_mapping.endy-page_mapping.starty).clip();
+      y += item.svg_height + cfg.SONGLINE_SPACE;
+      y = print_copyright_footer(doc, cfg, y, page_mapping, item);
+      y += item.height_after;
+    }
+
     // VERSE OR CHORUS
     else if( item instanceof Chunk) {
       y += cfg.SONGCHUNK_B4;
@@ -1817,13 +2015,7 @@ function format_page(doc, cfg, page_mapping) {
         }
       }
 
-      if(item.last_chunk) {
-        y += cfg.SONGCHUNK_B4;
-        for(let line of item.copyright_footer) {
-          y = print_line(doc, cfg.FONT_FACE, cfg.COPYRIGHT_SIZE, y, 0, 0, page_mapping, line, page_mapping.endx, item.song_rtl || null);
-          y += cfg.COPYRIGHT_SPACE;        // COPYRIGHT SPACE is padding between copyright lines 
-        }
-      }
+      y = print_copyright_footer(doc, cfg, y, page_mapping, item);
 
       // any parting space
       y += item.height_after;
@@ -2041,6 +2233,7 @@ function read_config(config_array, export_object = {}) {
   options.SONGCHORD_SIZE =         safe_var(config_array.songchord_size,             'int');
   options.SONGCHORD_SPACE =        safe_var(config_array.songchord_space,            'int');
   options.DISPLAY_CHORDS =         safe_var(config_array.display_chords,             'string');
+  options.DISPLAY_MUSIC =          safe_var(config_array.display_music,              'string');  // sheet music (#175)
 
   options.SMALL_SIZE =             safe_var(config_array.small_size,                 'int');
   options.SMALL_SPACE =            safe_var(config_array.small_space,                'int');
@@ -2128,6 +2321,10 @@ function read_config(config_array, export_object = {}) {
   else {
     options.DISPLAY_CHORDS = false;
   }
+
+  // Sheet music for the songs that have it (#175): only with "yes" (Show); Formats saved before it say nothing,
+  // which is Hide
+  options.DISPLAY_MUSIC = String(options.DISPLAY_MUSIC).toLowerCase() == 'yes';
 
   if (options.DEBUG_MARGINS && options.DEBUG_MARGINS.toLowerCase() == 'yes') {
     options.DEBUG_MARGINS = true;

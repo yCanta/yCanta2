@@ -1009,6 +1009,7 @@ let def_configs = [];
 def_configs['1-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
   {name: 'display_chords',      value: 'no'},
+  {name: 'display_music',       value: 'no'},  // sheet music (#175): Hide, so a book prints as it always did
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
   {name: 'songtitle_format',    value: '${num} '},
@@ -1029,6 +1030,7 @@ def_configs['1-column'] = [
 def_configs['2-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
   {name: 'display_chords',      value: 'no'},
+  {name: 'display_music',       value: 'no'},  // sheet music (#175): Hide, so a book prints as it always did
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
   {name: 'songtitle_format',    value: '${num} '},
@@ -1048,6 +1050,7 @@ def_configs['2-column'] = [
 def_configs['3-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
   {name: 'display_chords',      value: 'no'},
+  {name: 'display_music',       value: 'no'},  // sheet music (#175): Hide, so a book prints as it always did
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
   {name: 'songtitle_format',    value: '${num} '},
@@ -1068,6 +1071,7 @@ def_configs['3-column'] = [
 def_configs['Phone'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
   {name: 'display_chords',      value: 'no'},
+  {name: 'display_music',       value: 'no'},  // sheet music (#175): Hide, so a book prints as it always did
   {name: 'start_song_on_new_page', value: 'page'},
   {name: 'hide_booktitle',      value: 'yes'},
   {name: 'songtitle_format',    value: '${num} '},
@@ -5611,6 +5615,12 @@ async function prepExport() {
   exportInfo();
   await loadExcludeChips(); // before a Format is applied, so an old "Needs,Duplicate" reads as the Work to do group
 
+  // The Music row (#175) only shows when something in the export has sheet music
+  const ob = window.exportObject;
+  const docs = Array.isArray(ob?.songs) ? ob.songs.map(song => song.doc) : [ob];
+  document.getElementById('export_music_row').hidden = !docs.some(doc => window.Music?.has(doc));
+  exportMusicNote(null);
+
   // Trigger chords display change
   const chordsDisplay = document.getElementById('display_chords');
   chordsDisplay.dispatchEvent(new Event('change', { bubbles: true }));
@@ -5651,6 +5661,10 @@ async function prepExport() {
       } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
         window.exportFontsMissing = e.data[1];
         exportScriptNote();
+      } else if (e.data[0] === 'music-width') { // the PDF maker asks for the songs' sheet music (#175)
+        drawPdfMusic(e.data[1], e.data[2], e.data[3], e.data[4]);
+      } else if (e.data[0] === 'music-missing' || e.data[0] === 'music-narrow') { // it prints them as words, and why
+        if (e.data[1] === pdfMusic.run) exportMusicNote(e.data[0]);
       }
     };
     // The PDF maker couldn't start, or stopped on an error. On an old device it can't load at all (its PDF library
@@ -6069,9 +6083,7 @@ function export_form_summary_update() {
   // Auto refresh
   if (document.getElementById('auto_refresh').checked) {
     clearTimeout(window.exportTimeout);
-    window.exportTimeout = setTimeout(() => {
-      pdfFormatter.postMessage([window.exportObject, read_config_form()]);
-    }, 200);
+    window.exportTimeout = setTimeout(generatePdf, 200);
   }
 }
 function read_config_form(){
@@ -6369,9 +6381,71 @@ window.addEventListener('load', function() {
   makeDraggable(document.getElementById('export'), closeExport, 'top');
 }, false);
 
-// The export's band (index.html): make the PDF again, or leave the export for the page it was opened from
+// The export's band (index.html): make the PDF again, or leave the export for the page it was opened from.
+// Each PDF asked for gets a run number, so sheet music drawn for an older one can't land in a newer one (#175).
 function generatePdf() {
-  pdfFormatter.postMessage([window.exportObject, read_config_form()]);
+  pdfMusic.run += 1;
+  pdfMusic.object = window.exportObject;
+  exportMusicNote(null);
+  pdfFormatter.postMessage([exportForPdf(window.exportObject), read_config_form(), pdfMusic.run]);
+}
+
+// ---- Sheet music in the PDF (#175) ----
+// With "Music: Show", the PDF maker (pdfformatter.js, a worker that can't draw music) asks this page for the
+// sheet music of the songs that have it, at its column's width and the book's word size. Each song is drawn by
+// Music.pdf (music.js) into one SVG per line of music, one song at a time so the page stays usable, and only the
+// drawings go back. The PDF maker never gets the music files themselves (exportForPdf takes them out).
+const pdfMusic = { run: 0, object: null }; // the newest PDF asked for, and the export it was asked for
+
+// The export as the PDF maker gets it: a song's music file (big, and the PDF maker can't use it) becomes just
+// "music: true", so it knows which songs have some. The export itself keeps it (the JSON download needs it).
+function exportForPdf(ob) {
+  const withoutFile = doc => (doc?.music ? { ...doc, music: true } : doc);
+  if (Array.isArray(ob?.songs)) return { ...ob, songs: ob.songs.map(song => (song.doc?.music ? { ...song, doc: withoutFile(song.doc) } : song)) };
+  return withoutFile(ob);
+}
+
+// The PDF maker's question: draw these songs' music (list: places in the export's songs, -1 for a song exported
+// on its own) at this width in points and this size. The answer always goes back, even on a problem, since the
+// PDF maker waits for it: {place: {covered, systems}} (a song left out prints as words), or null when a newer
+// PDF has been asked for meanwhile (then the PDF maker drops this one).
+async function drawPdfMusic(run, width, zoom, list) {
+  let answer = {};
+  const progress = document.getElementById('pdf_progress_text');
+  try {
+    if (run !== pdfMusic.run || !window.Music) return;
+    const ob = pdfMusic.object;
+    for (let n = 0; n < list.length; n++) {
+      if (run !== pdfMusic.run) return;
+      const doc = list[n] < 0 ? ob : ob?.songs?.[list[n]]?.doc;
+      if (!Music.has(doc)) continue;
+      progress.textContent = `Music ${n + 1} of ${list.length}`;
+      try {
+        const drawn = await Music.pdf(doc, width, { zoom });
+        if (drawn.systems.length) answer[list[n]] = { covered: drawn.covered, systems: drawn.systems };
+      } catch (err) {
+        if (err.code === 'offline') { // the drawing library can't load: every song prints as words
+          if (run === pdfMusic.run) exportMusicNote('music-missing');
+          answer = {};
+          return;
+        }
+        console.warn(`The music for "${doc.title}" couldn't be drawn for the PDF:`, err);
+      }
+      await new Promise(resolve => setTimeout(resolve, 0)); // a moment for the page between songs
+    }
+  } finally {
+    pdfFormatter.postMessage(['music', run, run === pdfMusic.run ? answer : null]);
+  }
+}
+
+// The line under Download when songs with music print as words (#175): null hides it
+function exportMusicNote(why) {
+  const note = document.getElementById('export_music_note');
+  if (!note) return;
+  note.hidden = !why;
+  note.textContent = why === 'music-narrow'
+    ? 'The columns are too narrow for sheet music, so the songs print as words. Fewer columns or smaller text makes room.'
+    : "The sheet music needs the internet the first time it's printed, so the songs print as words. Export again once you're online.";
 }
 function closeExport() {
   window.location.hash = window.location.hash.replace('?export', '');
