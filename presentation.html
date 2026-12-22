@@ -1574,6 +1574,67 @@
         background: radial-gradient(closest-side, rgba(var(--veil-rgb), .55), rgba(var(--veil-rgb), .35) 60%, rgba(var(--veil-rgb), 0));
         will-change: transform, opacity;
       }
+      /* Sheet music (#175). One part's music fills its slide, under the song's title (on its first slide) and the
+         part's name, and is drawn in the words' own color, so it reads on every screen's colors. presentation.js
+         draws it to the size of .music-slide, measured on a hidden slide; a mirror of another size shrinks it to
+         fit. A whole song's music sits under its title, with any part the music doesn't have as words below. */
+      .music-part {
+        position: absolute;
+        top: 1rem;
+        right: 1rem;
+        bottom: 1.25rem; /* above the thin bar at the bottom */
+        left: 1rem;
+        display: flex;
+        flex-direction: column;
+        font-size: 4.5vh;
+        line-height: 1.25;
+      }
+      .music-part stitle {
+        white-space: normal;
+      }
+      .music-part .song-info {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 1em;
+        font-size: 55%;
+      }
+      body.presentation .music-part .song-info > *, body.presentation .music-part copyright {
+        font-size: inherit; /* sized with the slide, not the words slides' x-large */
+        float: none;
+        padding-right: 0;
+      }
+      .music-part .song-info :empty {
+        display: none;
+      }
+      .music-part .music-label {
+        font-size: 60%;
+        font-style: italic;
+      }
+      body.presentation .music-part copyright {
+        font-size: 45%;
+        white-space: pre-line;
+      }
+      /* with a background (calm words), the small text stays above and below the music, not over it */
+      body.calm-words:not(.wholesong):not(.gridview) #slides .music-part .song-info,
+      body.calm-words:not(.wholesong):not(.gridview) #slides .music-part copyright {
+        position: static;
+        justify-content: center;
+      }
+      .music-slide {
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      .music-slide svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .music-whole svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin-bottom: .5em;
+      }
     </style>
     <title></title>
   </head>

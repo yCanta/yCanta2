@@ -30,6 +30,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/app-local.mjs` | Full click-through as alice: login, songs, songbooks; any page error fails |
 | `tests/ux-local.mjs` | UX-audit behaviors (Help overlay, menus, undo, export cards, icons) |
 | `tests/live-local.mjs` | Live sharing end-to-end: presenter tab + follower tab on `live.html` |
+| `tests/present-music-local.mjs` | Sheet music on the projector (#175), as alice: music starts off, `m` and the panel's switch, one part's tune with only its words, a part the music doesn't have as words, a part split over slides (an upright screen) and Space/arrows through them, a pickup refrain, Whole song and Grid, white on black, a smaller window, a mirror, and no music file in the presentation's data. Makes its own songs from `tests/music/` (the .mxl zipped in Node) and deletes them. Uses the app on `TEST_PORT` (default 8765, served from this folder if nothing is there) and its browser on `CDP_PORT` (default 9353) |
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
@@ -63,7 +64,7 @@ the app test time out, so reseed where shown.
 6. `node tests/app-local.mjs`
 7. `node database/seed-local-church.mjs`
 8. `node tests/ux-local.mjs`
-9. `node tests/live-local.mjs`
+9. `node tests/live-local.mjs` and `node tests/present-music-local.mjs`
 10. `node tests/space-order.mjs`, `node tests/chords.mjs`, `node tests/search.mjs` and `node tests/music.mjs`
 11. `node tests/music-local.mjs`
 

@@ -65,6 +65,10 @@ presentation_key_map = {
                   "Show/hide help and key bindings for presentation mode"],
   'C'         : [ function() {if(! isSearching()) toggleChords();},
                   "Toggle Chords on/off"   ],
+  'm'         : [ function() {if(! isSearching()) toggleMusic();},
+                  "Sheet music on/off, for songs that have it (#175)" ],
+  'M'         : [ function() {if(! isSearching()) toggleMusic();},
+                  "Sheet music on/off, for songs that have it (#175)" ],
   'w'         : [ function() {if(! isSearching()) toggleWholeSong();},
                   "Show the whole song, or one part at a time (#51)" ],
   'j'         : [ function() {if(! isSearching() && sharing) toggleJoin();},
@@ -412,8 +416,8 @@ function overflows(slide) {
     || [...slide.querySelectorAll('[dir="rtl"]')].some(el => el.scrollWidth > el.clientWidth);
 }
 
-// How big a slide's verse text would be (px), fitted to the screen the way scaleText fits a slide
-function fittedSize(item, lines, first, last) {
+// A hidden slide the size of the real one, to measure on (Bible verses, and sheet music's room: #175)
+function measureSlide() {
   let slide = document.getElementById('measure_slide');
   if (!slide) {
     slide = document.createElement('div');
@@ -424,6 +428,11 @@ function fittedSize(item, lines, first, last) {
     slide.innerHTML = '<div class="content"></div>';
     document.getElementById('slides').appendChild(slide);
   }
+  return slide;
+}
+// How big a slide's verse text would be (px), fitted to the screen the way scaleText fits a slide
+function fittedSize(item, lines, first, last) {
+  const slide = measureSlide();
   const content = slide.querySelector('.content');
   content.innerHTML = (first ? '<stitle>' + item.doc.title + '</stitle>' : '')
     + '<chunk type="bible">' + lines.join('') + '</chunk>'
@@ -457,7 +466,11 @@ function refitForSize() {
         if (inPresentation() && !isSearching()) { showChunk('passage'); shown = true; }
       }
     });
-    if (!shown && inPresentation() && slideBoxSize() !== fittedFor) scaleText();
+    if (!shown && inPresentation() && slideBoxSize() !== fittedFor) {
+      scaleText();
+      // sheet music is drawn again for the new size (#175)
+      if (part_music_html || (musicOn() && currentView() === 'whole' && songHasMusic(current_song))) showChunk('music');
+    }
   }, 250);
 }
 window.addEventListener('resize', refitForSize);
@@ -668,11 +681,12 @@ function openWindow() {
   }
   const page = new DOMParser().parseFromString(window.presentationSource, 'text/html');
   page.getElementById('data').setAttribute('data', 'mirror');
+  if (musicOn()) page.body.classList.add('music'); // sheet music, as on this screen (#175)
   win.document.write('<!DOCTYPE html>\n' + page.documentElement.outerHTML);
   win.document.close();
   secondary_windows.push(win);
   noteUse('mirror');
-  setTimeout(() => { updateMirror(win); renderMirrors(); }, 300);
+  setTimeout(() => { updateMirror(win); renderMirrors(); showMusic(); }, 300);
 }
 // The slide on screen here, in a mirrored window
 function updateMirror(win) {
@@ -681,8 +695,10 @@ function updateMirror(win) {
     const winDoc = win.document;
     // the part, or the whole song if that window shows whole songs (its own choice, #51)
     const whole = winDoc.body.classList.contains('wholesong');
+    // sheet music when that window has it on and the part has music drawn (#175)
+    const music = !whole && part_music_html && winDoc.body.classList.contains('music');
     winDoc.querySelector('#slides').innerHTML = '<div id="cur_slide" class="slide"><div class="content">'
-      + (whole ? wholeSongHtml() : part_slide_html) + '</div></div>';
+      + (whole ? wholeSongHtml() : music ? part_music_html : part_slide_html) + '</div></div>';
     winDoc.querySelector('#statusbar').innerHTML = document.getElementById('progress').outerHTML;
     win.scaleText();
     const card = winDoc.getElementById('joinCard');
@@ -700,6 +716,8 @@ function updateMirror(win) {
 function isMirror() { return document.getElementById('data').getAttribute('data') === 'mirror'; }
 const mirror_key_map = {
   'C': toggleChords,
+  'm': () => toggleMusic(), // sheet music here or not (#175)
+  'M': () => toggleMusic(),
   'w': toggleWholeSong,
   't': blackScreen,
   'f': whiteScreen,
@@ -1619,6 +1637,8 @@ function toggleHelp() {
       + switchHtml('fgText', 'White text', on('white'), 'whiteScreen(true)', 'f')
       + switchHtml('bgColor', 'Black background', on('black'), 'blackScreen(true)', 't')
       + switchHtml('chngChords', 'Chords', !on('nochords'), 'toggleChords(true)', 'C (capital)')
+      // sheet music (#175): only where the app's page can draw it (not a phone following, or a downloaded file)
+      + (musicApi() ? switchHtml('chngMusic', 'Music', on('music'), 'toggleMusic(true)', 'm: sheet music in place of the words, for songs that have it') : '')
       + switchHtml('chngMarker', 'Next-part arrow', !on('nomarker'), 'toggleMarker()', 'A small arrow on the part Space goes to')
       + '</div>';
     // This screen's background: a drawing, the pictures, or nothing. Each mirror picks its own (Screens &
@@ -1665,9 +1685,11 @@ function toggleHelp() {
     }
 
     // The keys worth knowing, each drawn as a keycap
+    const music = musicApi() ? [[['m'], 'Sheet music on or off, for songs that have it']] : []; // (#175)
     const keys = mirror ? [
       [['w'], 'Whole song, or one part'],
       [['C'], 'Chords on or off (capital C)'],
+      ...music,
       [['t'], 'Black background'], [['f'], 'White text'],
       [['h', '?'], 'This panel'], [['Esc'], 'Close this panel'],
     ] : [
@@ -1688,6 +1710,7 @@ function toggleHelp() {
       [['w'], 'Whole song, or one part'],
       [['g'], 'Grid, or one part'],
       [['C'], 'Chords on or off (capital C)'],
+      ...music,
       [['t'], 'Black background'], [['f'], 'White text'],
       ...(follower ? [] : [[['j'], 'While sharing: the QR code on the screens'], [['l'], 'Presentation Stats']]),
       [['h', '?'], 'This panel'],
@@ -1807,7 +1830,9 @@ function toggleMarker() {
 // the rest faded, and the part Space goes to marked. Handy for leaders on tablets. Moving still goes part by
 // part. (yCanta 1 had this as "Song mode".)
 let part_slide_html = ''; // the part on screen, as one slide: what a mirror showing parts gets
-function wholeSongHtml(song = current_song) {
+// music (#175): { svgs, covered } the song's page of music, put in after its title, and the parts it covers,
+// which then aren't shown again as words
+function wholeSongHtml(song = current_song, music = null) {
   if (!song || !song.doc) return '';
   const target = song === current_song ? spaceDestination(song) : null;
   let verse = 0;
@@ -1815,12 +1840,15 @@ function wholeSongHtml(song = current_song) {
   const first = parts.length ? parts[0].main.doc : song.doc;
   let html = titleHtml(first.title)
     + '<author>' + first.authors.join(', ') + '</author>'
-    + '<key>' + first.key + '</key>';
+    + '<key>' + first.key + '</key>'
+    + (music ? '<div class="music-whole">' + music.svgs + '</div>' : '');
   song.doc.content.forEach((chunk, i) => {
+    if (chunk[0].type === 'verse') verse++; // (counted for the parts in the music too)
+    if (music && music.covered.includes(i)) return;
     const classes = [i === song.chunk_index ? 'current' : '', i === target ? 'space-next' : ''].filter(Boolean).join(' ');
     const mark = classes ? ' class="' + classes + '"' : '';
     html += '<chunk type="' + chunk[0].type + '"' + mark + ' data-part="' + i + '"' + (parts[i].main.lang ? ' lang="' + escapeText(parts[i].main.lang) + '"' : '') + '>';
-    if (chunk[0].type === 'verse') html += '<span>' + (++verse) + ':</span>';
+    if (chunk[0].type === 'verse') html += '<span>' + verse + ':</span>';
     html += linesHtml(parts[i].main.chunk) + secondHtml(parts[i].second, false); // right to left where it's Arabic (#90)
     html += '</chunk>';
   });
@@ -1976,6 +2004,232 @@ function toggleChords(touch=false) {
     const chngChords = document.getElementById('chngChords');
     if (chngChords) chngChords.checked = !chngChords.checked;
   }
+}
+
+// ---- Sheet music on screen (#175). A song with music can show it in place of its words: m turns it on and
+// off, and it starts off in every presentation, so a song is never shown as music just because it has some.
+// One part at a time shows that part's tune with only that part's words under the notes (pickup notes before
+// it come along as a short first bar). A part too tall for the screen is drawn smaller, down to a size that's
+// still readable, and then goes over more than one slide, split between lines of music: Space and the arrows go
+// through those slides first, then on as usual. Whole song shows the song's page of music, with any part the
+// music doesn't have as words under it. The grid stays words. A part the music can't show (it isn't in the
+// music, or its words changed too much to fit) shows its words, with nothing said about it on the screen.
+// The app's page draws the music (Music, in music.js) from the song as it's saved there; this window only asks
+// for it, so the music file never goes into the presentation's data or its Download file. The notes are drawn in
+// the words' own color (currentColor), so the same drawing reads on a white screen, a black one, and in every
+// mirror. Mirrors show the music when this screen turns it on, and each can turn it off for itself (m in that
+// window, or its switch under Screens & Sharing). Phones following along (Live) always get words.
+let part_music_html = ''; // the part on screen as music, once drawn: what this screen and mirrors showing music get
+let musicToken = 0; // a newer slide wins over a drawing still on its way
+const musicAt = { song: null, index: -1, page: 0, count: 0, last: false }; // which slide of a part drawn over several
+const musicDocs = new Map(); // the songs as saved, with their music, read from the app: "song id|rev" → a promise
+
+// The app's Music, when there is one: in the app's page (not a phone following, or a downloaded presentation).
+// A mirror asks the window that opened it.
+function musicApi() {
+  try {
+    if (isMirror()) return window.opener && !window.opener.closed && typeof window.opener.musicApi === 'function' ? window.opener.musicApi() : null;
+    if (isFollower() || window.parent === window) return null;
+    return window.parent.Music || null;
+  } catch (err) { return null; }
+}
+const musicOn = () => document.body.classList.contains('music');
+function songHasMusic(song) { return !!(song && !song.passage && song.music === true && musicApi()); }
+// Is a mirror showing one part with music on? (A mirror's whole song is words.)
+function mirrorsWantMusic() {
+  return openMirrors().some(win => { try { const b = win.document.body.classList; return b.contains('music') && !b.contains('wholesong'); } catch (err) { return false; } });
+}
+// m: music on or off, on this screen and its mirrors (in a mirror: that mirror only)
+function toggleMusic(touch = false) {
+  if (isSearching() || !musicApi()) return;
+  const on = !musicOn();
+  document.body.classList.toggle('music', on);
+  if (!touch) { const box = document.getElementById('chngMusic'); if (box) box.checked = on; }
+  if (isMirror()) { try { window.opener.mirrorMusicChanged(window); } catch (err) { /* the main window is gone */ } return; }
+  if (on) noteUse('music');
+  openMirrors().forEach(win => {
+    try {
+      win.document.body.classList.toggle('music', on);
+      const help = win.document.getElementById('help'); // its own panel is made again next time, to match
+      if (help) help.remove();
+    } catch (err) { /* the mirror closed */ }
+  });
+  renderMirrors();
+  if (inPresentation() && current_song && !document.getElementById('pres_title')) showChunk('music');
+}
+// A mirror turned its music on or off: it gets the part as music, or as words
+function mirrorMusicChanged(win) {
+  updateMirror(win);
+  showMusic();
+  renderMirrors();
+}
+// The song as it's saved in the app, with its music, and only the parts on screen (comments are left out here,
+// so the part numbers match). The same version as the slides when it can, else the newest; null when its parts
+// don't match the ones on screen (the song changed: the new book is on its way).
+function musicDoc(song) {
+  const rev = (song.value && song.value.rev) || '';
+  const key = song.id + '|' + rev;
+  if (!musicDocs.has(key)) {
+    const appDb = window.parent.db;
+    const reading = (rev ? appDb.get(song.id, { rev }).catch(() => appDb.get(song.id)) : appDb.get(song.id)).then(doc => {
+      const content = (doc.content || []).filter(chunk => chunk[0].type !== 'comment');
+      return content.length === song.doc.content.length ? { ...doc, content } : null;
+    });
+    reading.catch(() => musicDocs.delete(key));
+    musicDocs.set(key, reading);
+  }
+  return musicDocs.get(key);
+}
+// What a part is called above its music, as on its words slide ("2:", "Chorus:")
+function musicLabel(song, index) {
+  const type = song.doc.content[index][0].type;
+  if (type === 'verse') return song.doc.content.slice(0, index + 1).filter(chunk => chunk[0].type === 'verse').length + ':';
+  return { chorus: 'Chorus:', 'pre-chorus': 'Pre-Chorus:', 'final chorus': 'Final Chorus:', bridge: 'Bridge:', ending: 'Ending:' }[type] || '';
+}
+// A part's slide of music: the song's title on its first slide, the copyright on its last
+function musicPartHtml(song, index, svg, first, last) {
+  const doc = song.doc;
+  return '<div class="music-part">'
+    + (first ? titleHtml(doc.title) + '<div class="song-info"><author>' + doc.authors.join(', ') + '</author><scripture_ref>'
+      + doc.scripture_ref.join(', ') + '</scripture_ref><key>' + doc.key + '</key></div>' : '')
+    + '<div class="music-label">' + escapeText(musicLabel(song, index)) + '</div>'
+    + '<div class="music-slide">' + svg.replace('<svg ', '<svg preserveAspectRatio="xMidYMin meet" ') + '</div>'
+    + (last ? copyrightHtml(song, []) : '') + '</div>';
+}
+// The room the music has on a slide (pixels), measured on the hidden slide laid out like the real one
+function musicBox(html) {
+  const content = measureSlide().querySelector('.content');
+  content.style.fontSize = '';
+  content.innerHTML = html;
+  const box = content.querySelector('.music-slide, .music-whole');
+  const size = { width: Math.floor(box.clientWidth), height: Math.floor(box.clientHeight) };
+  content.innerHTML = '';
+  return size;
+}
+// Which slide of the part's music shows: the first, unless this is the same part shown again (music turned on,
+// another view, the next slide of it, the book sent again); the last when going back into a part (←)
+function musicPlace(name) {
+  const keep = name === 'music' || name === 'music_page' || name === 'view' || name === undefined;
+  if (musicAt.song !== current_song || musicAt.index !== current_song.chunk_index || !keep) {
+    const back = musicAt.last && (musicOn() || mirrorsWantMusic());
+    Object.assign(musicAt, { song: current_song, index: current_song.chunk_index, page: back ? -1 : 0, count: 0 });
+  }
+  musicAt.last = false;
+}
+// How big the music is drawn, by the size of its words under the notes (OpenSheetMusicDisplay's words are 20
+// pixels at zoom 1): never smaller than a 30th of the screen's height, which still reads from the back of a room
+// (a 24 pixel word on a 720 pixel screen), and never bigger than an 18th. Between those, as big as fits one slide.
+// A screen held upright (a tablet) goes by its width instead, so a line of music still holds a few bars.
+const MUSIC_WORDS_PX = 20, MUSIC_SMALLEST = 1 / 30, MUSIC_BIGGEST = 1 / 18;
+const musicZooms = new Map(); // the size found for a part on a slide, so it's searched for once
+// A part's slides of music, as SVG text: drawn as big as fits the box ({width, height}) on one slide; when even the
+// smallest size doesn't fit, at that size and split between lines of music over as many slides as it takes.
+// [] when the part shows as words. index 'whole': the song's page of music at the smallest size, on one "slide"
+// as tall as it needs (Whole song scrolls).
+async function musicSlides(api, doc, index, box) {
+  const xml = index === 'whole' ? (await api.page(doc)).xml : await api.partXml(doc, index);
+  if (!xml) return [];
+  const screen = Math.min(window.innerHeight, window.innerWidth);
+  const zoomFor = px => Math.round(screen * px / MUSIC_WORDS_PX * 100) / 100;
+  const smallest = zoomFor(MUSIC_SMALLEST), biggest = zoomFor(MUSIC_BIGGEST);
+  const draw = zoom => api.svgs(xml, { width: box.width, zoom, color: 'currentColor' });
+  const key = [doc._id, doc._rev, index, box.width, box.height, screen].join('|');
+  let zoom = index === 'whole' ? smallest : musicZooms.get(key);
+  if (zoom === undefined) {
+    zoom = smallest;
+    if ((await draw(smallest)).height <= box.height) { // it fits: find the biggest size that still does
+      let fits = smallest, big = biggest;
+      if ((await draw(big)).height <= box.height) fits = big;
+      else for (let step = 0; step < 4; step++) {
+        const middle = Math.round(Math.sqrt(fits * big) * 100) / 100;
+        if ((await draw(middle)).height <= box.height) fits = middle; else big = middle;
+      }
+      zoom = fits;
+    }
+    if (musicZooms.size > 200) musicZooms.delete(musicZooms.keys().next().value);
+    musicZooms.set(key, zoom);
+  }
+  const drawn = await draw(zoom);
+  // lines of music onto slides, as many as fit on each; each slide is one SVG with its lines one under another
+  const slides = [];
+  let lines = [], used = 0;
+  for (const line of drawn.systems) {
+    if (index !== 'whole' && lines.length && used + line.height > box.height) { slides.push(lines); lines = []; used = 0; }
+    lines.push(line);
+    used += line.height;
+  }
+  if (lines.length) slides.push(lines);
+  return slides.map(list => {
+    let y = 0;
+    const inner = list.map(line => { const piece = line.svg.replace('<svg ', '<svg x="0" y="' + y + '" '); y += line.height; return piece; }).join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="' + box.width + '" height="' + y + '" viewBox="0 0 ' + box.width + ' ' + y + '" fill="currentColor">' + inner + '</svg>';
+  });
+}
+// Space, → and ← go through a part's slides of music before going on: true when that's what this key did
+function musicStep(dir) {
+  if (musicAt.song !== current_song || musicAt.index !== current_song.chunk_index || musicAt.count < 2 || !part_music_html) return false;
+  if (!(musicOn() && currentView() === 'part') && !mirrorsWantMusic()) return false;
+  const page = musicAt.page + dir;
+  if (page < 0 || page >= musicAt.count) return false;
+  musicAt.page = page;
+  showChunk('music_page');
+  return true;
+}
+// Draw the music for the slide on screen, where it's wanted: this screen (one part, or the whole song) and the
+// mirrors showing one part with music on. The words are already on screen; the music takes their place when it
+// comes (at once, when it was drawn before). The next parts are drawn ahead, so Space doesn't wait for them.
+async function showMusic() {
+  const token = ++musicToken;
+  const song = current_song;
+  if (!inPresentation() || !song || !song.doc || document.getElementById('pres_title') || !songHasMusic(song)) return;
+  const index = song.chunk_index, total = song.doc.content.length;
+  const wantPart = (musicOn() && currentView() === 'part') || mirrorsWantMusic();
+  const wantWhole = musicOn() && currentView() === 'whole';
+  if (!wantPart && !wantWhole) return;
+  const api = musicApi();
+  const stale = () => token !== musicToken || song !== current_song || index !== song.chunk_index;
+  let doc = null;
+  try { doc = await musicDoc(song); } catch (err) { console.warn("Couldn't read the song's music:", err); }
+  if (stale() || !doc) return;
+  if (wantPart) {
+    let pages = [];
+    try {
+      const box = musicBox(musicPartHtml(song, index, '', index === 0, index === total - 1));
+      pages = await musicSlides(api, doc, index, box);
+    } catch (err) { console.warn('Music:', err); } // offline the first time, or the file can't be read: words
+    if (stale()) return;
+    if (pages.length) {
+      musicAt.count = pages.length;
+      musicAt.page = musicAt.page < 0 ? pages.length - 1 : Math.min(musicAt.page, pages.length - 1);
+      const page = musicAt.page;
+      part_music_html = musicPartHtml(song, index, pages[page], index === 0 && page === 0, index === total - 1 && page === pages.length - 1);
+      if (musicOn() && currentView() === 'part') document.querySelector('#cur_slide .content').innerHTML = part_music_html;
+      openMirrors().forEach(updateMirror);
+      setTimeout(() => drawMusicAhead(token, doc), 200);
+    }
+  }
+  if (wantWhole && musicOn() && currentView() === 'whole') {
+    let pages = [], drawn = null;
+    try {
+      const box = musicBox(wholeSongHtml(song, { svgs: '', covered: [] }));
+      [drawn, pages] = await Promise.all([api.page(doc), musicSlides(api, doc, 'whole', box)]);
+    } catch (err) { console.warn('Music:', err); }
+    if (stale() || !musicOn() || currentView() !== 'whole' || !pages.length) return;
+    document.querySelector('#cur_slide .content').innerHTML = wholeSongHtml(song, { svgs: pages.join(''), covered: drawn.covered });
+    scaleText();
+  }
+}
+// The parts Space and → go to next, drawn ahead while this one is on screen
+function drawMusicAhead(token, doc) {
+  const song = current_song, api = musicApi();
+  if (token !== musicToken || !song || !api) return;
+  const total = song.doc.content.length;
+  const ahead = [spaceDestination(song), song.chunk_index + 1].filter((i, k, all) => i !== null && i >= 0 && i < total && i !== song.chunk_index && all.indexOf(i) === k);
+  ahead.reduce((chain, i) => chain.then(() => {
+    if (token !== musicToken) return;
+    const box = musicBox(musicPartHtml(song, i, '', i === 0, i === total - 1));
+    return musicSlides(api, doc, i, box).catch(() => {});
+  }), Promise.resolve());
 }
 
 // Which way a song line reads (#90): right to left when its first letter, not counting chords, is Arabic
@@ -2417,7 +2671,10 @@ function toggleSongVisible(evt) {
 function showChunk(name) {
   if(inPresentation()){
     resetText();
-    noteSung();
+    // music turned on or off, or the next slide of a part's music (#175): the same part, not sung again
+    if (name !== 'music' && name !== 'music_page') noteSung();
+    musicPlace(name);
+    part_music_html = ''; // (drawn again for this slide by showMusic, at the end)
 
     /*
     depending on chunk name, display and format the chunk
@@ -2492,6 +2749,9 @@ function showChunk(name) {
       else {
         pre_song = window.songbook.songs[window.songbook.song_index - 1];
       }
+      // a book of one song: its own last part, on a copy, so the part on screen stays where it is (#175: the
+      // sheet music, drawn after this, showed the first part)
+      if (pre_song === current_song) pre_song = { ...current_song };
       pre_song.chunk_index = pre_song.doc.content.length - 1;
       pre_chunk = pre_song.doc.content[pre_song.chunk_index];
     }
@@ -2506,6 +2766,7 @@ function showChunk(name) {
       else {
         post_song = window.songbook.songs[window.songbook.song_index + 1];
       }
+      if (post_song === current_song) post_song = { ...current_song }; // (a book of one song, as above)
       post_song.chunk_index = 0;
       post_chunk = post_song.doc.content[0];
     }
@@ -2542,6 +2803,7 @@ function showChunk(name) {
     noteFollowerMove(); // (#51)
     publishLive();
     if (name !== 'view' && name !== 'live') menuHintDone();
+    showMusic(); // the part as sheet music, where it's wanted (#175)
   }
   else {
     const song = chunk.parentNode;
@@ -2635,6 +2897,7 @@ function spaceDestination(song = current_song) {
 function spaceNext() {
   if (!inPresentation() || !current_song || !current_song.doc) return;
   if (document.getElementById('pres_title')) return nextChunk(); // the "Presenting" screen: the first song
+  if (musicStep(1)) return; // the next slide of this part's music first (#175)
   const target = spaceTarget();
   if (target === null) {
     if (current_song.passage || !current_song.doc.content.length) return nextSong();
@@ -2701,6 +2964,7 @@ function nextChunk(){
   if(! inPresentation()){ // presentation mode only
     return;
   }
+  if (!document.getElementById('pres_title') && musicStep(1)) return; // the next slide of this part's music first (#175)
   if(current_song.chunk_index == current_song.doc.content.length - 1) {
     nextSong();
   }
@@ -2739,6 +3003,10 @@ function prevSong(last=false){
 function prevChunk(){
   if(!inPresentation()){ // presentation mode only
     return;
+  }
+  if (!document.getElementById('pres_title')) {
+    if (musicStep(-1)) return; // the slide before in this part's music first (#175)
+    musicAt.last = true; // and the part before opens on its last slide of music
   }
   if(current_song.chunk_index == 0) {
     prevSong(true);
@@ -2894,6 +3162,14 @@ function scaleText() {
   document.querySelectorAll('.slide').forEach(slide => {
     const container = slide.querySelector(".content");
     container.style.marginTop = '';
+    // Sheet music (#175): one part's music is drawn to fit its slide, so its size isn't searched for. A whole
+    // song with music scrolls, its words at a readable size.
+    if (container.querySelector('.music-part')) { container.style.fontSize = ''; return; }
+    if (slide.id === 'cur_slide' && container.querySelector('.music-whole')) {
+      document.body.classList.add('wholescroll');
+      container.style.fontSize = Math.min(WHOLE_MAX_PX, Math.max(WHOLE_MIN_PX, window.innerHeight / 30)) + 'px';
+      return;
+    }
 
     var small     = 50;
     var big       = 1500;
@@ -3570,6 +3846,7 @@ function mirrorSet(index, what, value) {
     const body = win.document.body;
     if (what === 'view') win.setView(value);
     else if (what === 'bg') { win.mirrorBg = value; pictureMirror(win); }
+    else if (what === 'music') { body.classList.toggle('music', value); mirrorMusicChanged(win); } // (#175)
     else {
       const cls = { white: 'white', black: 'black', chords: 'nochords', marker: 'nomarker' }[what];
       body.classList.toggle(cls, what === 'chords' || what === 'marker' ? !value : value);
@@ -3598,7 +3875,8 @@ function renderMirrors() {
       + '<button type="button" class="btn" onclick="openMirrors()[' + i + '].close(); setTimeout(renderMirrors, 100)">Close it</button></div>'
       + '<div class="segmented">' + choice('part', 'One part') + choice('whole', 'Whole song') + '</div>'
       + '<div class="switches">' + sw('white', 'White text', body.contains('white')) + sw('black', 'Black background', body.contains('black'))
-      + sw('chords', 'Chords', !body.contains('nochords')) + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
+      + sw('chords', 'Chords', !body.contains('nochords')) + (musicApi() ? sw('music', 'Music', body.contains('music')) : '') // (#175)
+      + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
       + '<div class="picture-row bg-row"><span>Background</span><span class="segmented">' + bgOption('same', 'Same as main') + bgOption('', 'None')
       + bgOption('picture', 'Picture') + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span></div></div>';
   }).join('');
