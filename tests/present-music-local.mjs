@@ -219,6 +219,16 @@ try {
   const panel = await d.ev(`(() => { const D = ${P}.document; return { box: !!D.getElementById('chngMusic'), checked: D.getElementById('chngMusic') && D.getElementById('chngMusic').checked,
     key: [...D.querySelectorAll('#helpKeys .keys > div')].some(row => row.textContent.startsWith('m') && /Sheet music/.test(row.textContent)) }; })()`);
   ok(panel.box && !panel.checked && panel.key, 'Help & Settings has a Music switch (off) and lists the m key', panel);
+  // the first time with no internet (the drawing library can't be fetched): the words stay
+  const libLoaded = await d.ev(`!!window.opensheetmusicdisplay`);
+  if (!libLoaded) {
+    await d.ev(`Music._test.libFile('music-libs/not-there.js'), 'ok'`);
+    await d.ev(`${P}.toggleMusic(), 'ok'`);
+    await sleep(1500);
+    s = await slide();
+    ok(!s.music && s.words.length === 4 && !/music/i.test(s.text), "music on with no internet the first time: the words stay, nothing said", s);
+    await d.ev(`${P}.toggleMusic(), Music._test.libFile(), 'ok'`);
+  }
   // the switch turns it on
   await d.ev(`(() => { const box = ${P}.document.getElementById('chngMusic'); box.checked = true; box.dispatchEvent(new Event('change')); return 'ok'; })()`);
   await musicDrawn('the music, from the switch');
