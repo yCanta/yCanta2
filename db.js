@@ -447,63 +447,6 @@ const allSongsSoon = afterQuiet(() => {
   if (window.songbook?._id === 'sb-allSongs') loadSongbook('sb-allSongs', true).catch(() => {}); // a failure is already reported
 }, 400);
 
-// ---- Your profile changed on two devices at once (#175) ----
-// A person's profile (u- doc: how songs show, starred songs and songbooks, name, analytics) can be changed on
-// two devices before they sync. It happens most right after signing in: a pick (Words, Chords or Music) is
-// saved onto this device's old copy while the newer one is still downloading. The database then keeps both
-// copies as a hidden conflict and shows only one, so either the pick or the stars starred on the other device
-// were lost, and the view flipped back. Now the copies are joined into one, setting by setting, and the others
-// removed, so every device ends up with the joined copy:
-//   - a setting changed on one copy only keeps that change;
-//   - a list (starred songs, starred songbooks) keeps what either copy added and drops what either took away;
-//   - a setting changed on both copies keeps the pick made on this device, else the copy the database showed.
-// "Changed" is measured from the last copy both had (still on this device: old copies stay until the database
-// is compacted, which this app never does). Without it, every star is kept and a setting missing from one copy
-// takes the other's value.
-function joinProfiles(shown, other, base, otherWins) {
-  const out = { ...shown };
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const put = (key, value) => { if (value === undefined) delete out[key]; else out[key] = value; };
-  for (const key of new Set([...Object.keys(shown), ...Object.keys(other)])) {
-    const mine = shown[key], theirs = other[key], was = base ? base[key] : undefined;
-    if (same(mine, theirs)) continue;
-    if (Array.isArray(mine) || Array.isArray(theirs)) {
-      const a = Array.isArray(mine) ? mine : [], b = Array.isArray(theirs) ? theirs : [], before = Array.isArray(was) ? was : [];
-      const taken = item => before.includes(item) && (!a.includes(item) || !b.includes(item));
-      put(key, [...a, ...b.filter(item => !a.includes(item))].filter(item => !taken(item)));
-    } else if (!base) {
-      if (mine === undefined || otherWins) put(key, theirs);
-    } else if (same(mine, was)) put(key, theirs);       // only the other copy changed it
-    else if (!same(theirs, was) && otherWins) put(key, theirs); // both did: this device's pick
-  }
-  return out;
-}
-// Revisions this device saved by joining copies: the feed below lets them change how songs show (the joined
-// copy may hold another device's pick), without a "User Updated" note.
-const profileJoins = new Set();
-// Join the person's profile copies if the database holds more than one. database, id and ownRevs are there for
-// the tests; the app uses its own. Gives the joined copy's revision, or null when there was nothing to join.
-async function joinProfileConflicts(database = db, id = window.user?._id, ownRevs = ownUserRevs) {
-  if (!database || !id) return null;
-  const shown = await database.get(id, { conflicts: true, revs: true });
-  if (!shown._conflicts?.length) return null;
-  const history = doc => doc._revisions.ids.map((hash, i) => `${doc._revisions.start - i}-${hash}`);
-  const plain = ({ _id, _rev, _conflicts, _revisions, ...fields }) => fields;
-  const shownHistory = history(shown);
-  let joined = plain(shown);
-  for (const rev of shown._conflicts) {
-    const other = await database.get(id, { rev, revs: true });
-    const common = history(other).find(r => shownHistory.includes(r));
-    const base = common ? await database.get(id, { rev: common }).then(plain, () => null) : null;
-    joined = joinProfiles(joined, plain(other), base, ownRevs.has(rev) && !ownRevs.has(shown._rev));
-  }
-  const results = await database.bulkDocs([{ ...joined, _id: id, _rev: shown._rev },
-    ...shown._conflicts.map(rev => ({ _id: id, _rev: rev, _deleted: true }))]);
-  if (!results[0].ok) return null; // it changed meanwhile: that change comes through the feed and is joined then
-  profileJoins.add(results[0].rev);
-  return results[0].rev;
-}
-
 function dbChanges() {
   window.changeHandler = db.changes({
     since: 'now',
@@ -684,24 +627,17 @@ function dbChanges() {
       if (!window.users) window.users = {};
       window.users[change.doc._id] = change.doc.name;
 
-      if (change.doc._id === window.user._id) (async () => {
-        // Two copies of the profile that met (#175): they're joined first, and the joined copy comes back here
-        try {
-          if (await joinProfileConflicts()) return;
-        } catch (err) {
-          console.warn('Could not join the copies of your profile:', err);
-        }
-        const joined = profileJoins.has(change.doc._rev);
-        const savedHere = !joined && (ownUserRevs.saving || ownUserRevs.has(change.doc._rev));
+      if (change.doc._id === window.user._id) {
         const showBefore = songShowChoice();
         window.user = change.doc;
         updateUser();
         // How songs show (#175) was changed on another device: the open song follows. Only then: starring a
         // song or renaming yourself also saves this record, and must not undo a key pick (chords for this
         // song only) or flip the view back. A change saved here comes back too, so it is skipped the same
-        // way as the "User Updated" note below. Copies joined here may hold another device's pick.
-        if (!savedHere && songShowChoice() !== showBefore && !window.songEditing) applySongShow(songShowChoice());
-        if (!savedHere && !joined) { // not a setting just saved here (lib.js saveUserSettings)
+        // way as the "User Updated" note below.
+        if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev) && songShowChoice() !== showBefore
+            && !window.songEditing) applySongShow(songShowChoice());
+        if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
           notyf.info(`User Updated "${escapeHtml(change.doc.name)}"`, 'var(--edit-color)');
         }
         
@@ -734,7 +670,7 @@ function dbChanges() {
           window.songbook._id = '';
           loadSongbook('sb-favoriteSongs').catch(() => {}); // a failure is already reported
         }
-      })();
+      }
     }
     // Config changes
     else if (change.doc._id.startsWith('cfg-') && change.doc._id.includes(window.user._id)) {
@@ -1065,9 +1001,6 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
 
       // Setup db changes listener
       dbChanges();
-      // The download may have brought a copy of the profile that met this device's own (#175): join them now
-      // (the feed above started after the download, so it didn't see it). The joined copy comes through the feed.
-      joinProfileConflicts().catch(err => console.warn('Could not join the copies of your profile:', err));
       window.dbName = dbName.replace(/\(.+?\)/,'');
 
       // Clear login inputs

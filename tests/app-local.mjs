@@ -896,43 +896,6 @@ try {
   const noMusic = await remoteWhen(musicId, d => d._rev.startsWith('4-'));
   ok(noMusic._rev.startsWith('4-') && !('music' in noMusic), 'music: Remove then Save takes it off the server copy', noMusic._rev);
 
-  // 8b. A profile changed on two devices at once (#175): a Words/Chords/Music pick saved on this device's old copy
-  // while the server's newer copy (more stars) is still downloading made a hidden conflict, and the pick or the
-  // stars were lost. joinProfileConflicts joins the copies. Run in the page with two in-memory databases, the way
-  // PouchDB syncs them, several times (which copy the database shows first is down to the revision hashes).
-  const joins = await ev(`(async () => {
-    const out = [];
-    const fresh = name => new PouchDB(name + Math.random(), { adapter: 'memory' });
-    for (let trial = 0; trial < 6; trial++) {
-      const server = fresh('srv'), device = fresh('dev');
-      await server.put({ _id: 'u-amy', name: 'Amy', fav_songs: ['s-old'] });
-      await device.replicate.from(server);                      // the device synced last week
-      for (let i = 0; i <= trial % 2; i++) await server.upsert('u-amy', d => ({ ...d, fav_songs: [...d.fav_songs, 's-new' + i] }));
-      const saved = await device.upsert('u-amy', d => ({ ...d, showSongAs: 'music' })); // the pick, on the old copy
-      await device.sync(server);                                // the download, and the push
-      await joinProfileConflicts(device, 'u-amy', new Set([saved.rev]));
-      await device.sync(server);
-      const here = await device.get('u-amy', { conflicts: true }), there = await server.get('u-amy', { conflicts: true });
-      out.push(here.showSongAs === 'music' && here.fav_songs.length === 2 + trial % 2 && !here._conflicts && !there._conflicts && here._rev === there._rev);
-      await server.destroy(); await device.destroy();
-    }
-    // two devices offline: one takes a star away and adds one, the other adds one and changes the name
-    const server = fresh('srv'), a = fresh('a'), b = fresh('b');
-    await server.put({ _id: 'u-amy', name: 'Amy', fav_songs: ['s-old', 's-keep'] });
-    await a.replicate.from(server); await b.replicate.from(server);
-    const ra = await a.upsert('u-amy', d => ({ ...d, fav_songs: ['s-keep', 's-a'] }));
-    await b.upsert('u-amy', d => ({ ...d, fav_songs: [...d.fav_songs, 's-b'], name: 'Amy B' }));
-    await b.sync(server); await a.sync(server);
-    await joinProfileConflicts(a, 'u-amy', new Set([ra.rev]));
-    await a.sync(server); await b.sync(server);
-    const ja = await a.get('u-amy', { conflicts: true }), jb = await b.get('u-amy', { conflicts: true });
-    const two = { stars: ja.fav_songs.slice().sort().join(' '), name: ja.name, conflicts: !!(ja._conflicts || jb._conflicts), same: ja._rev === jb._rev };
-    await server.destroy(); await a.destroy(); await b.destroy();
-    return { out, two }; })()`);
-  ok(joins.out.length === 6 && joins.out.every(Boolean), "profile: a pick saved on the device's old copy during the download keeps both the pick and the other device's stars, with no conflict left", joins.out);
-  ok(joins.two.stars === 's-a s-b s-keep' && joins.two.name === 'Amy B' && !joins.two.conflicts && joins.two.same,
-    "profile: two devices offline: every star added stays, a star taken away goes, the new name stays, and both devices agree", joins.two);
-
   // 9. Each person gets their own copy of a church on a device (#139). Make an old-style shared copy (as
   // the app kept one before) holding alice's songs, a change the server never got, alice's device record
   // and eddie's. Signing in again with "Keep me logged in" makes "church_a(remote)~alice", started from
