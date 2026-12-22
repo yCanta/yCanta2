@@ -817,16 +817,10 @@ try {
     const shows = () => ev(`[...document.querySelectorAll('#song .song-show button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.show).join()`);
     const chordsShown = () => ev(`!document.getElementById('song').classList.contains('nochords')`);
     const note = () => ev(`(() => { const n = document.querySelector('#song .song-show-note'); return n && !n.hidden ? n.textContent : ''; })()`);
-    const saved = () => ev(`window.user.showSongAs || ''`);
-    const serverSaved = async want => {
-      for (let tries = 0; tries < 40; tries++) { // the profile goes up to the server by sync
-        if (((await req('GET', `${DB}/u-alice`)).json?.showSongAs || '') === want) return true;
-        await sleep(250);
-      }
-      return false;
-    };
-    await ev(`saveUserSettings({ showSongAs: '' }), 'ok'`); // start the way someone who never picked does
-    await sleep(500);
+    // The choice is kept on this device for this person (localStorage), never in the profile (#175)
+    const saved = () => ev(`localStorage.getItem(window.user._id + 'showSongAs') || ''`);
+    const profileRev = async () => (await req('GET', `${DB}/u-alice`)).json?._rev;
+    await ev(`localStorage.removeItem(window.user._id + 'showSongAs'), 'ok'`); // start the way someone who never picked does
 
     await openSong(sid);
     const row = await ev(`(() => { const r = document.querySelector('#song .song-card song .song-show-row'); return { labels: [...document.querySelectorAll('#song .song-show button')].map(b => b.textContent.trim()),
@@ -834,9 +828,11 @@ try {
     ok(JSON.stringify(row.labels) === '["Words","Chords","Music"]' && row.first, 'the switch: Words, Chords, Music, first thing under the song title', JSON.stringify(row));
     ok(!row.switchInKeyList, 'the switch: the Chords switch is gone from the Key list');
     ok(await shows() === 'words' && !await chordsShown(), 'the switch: someone who never picked sees Words, chords hidden');
+    const revBefore = await profileRev();
     await click('#song .song-show [data-show="chords"]');
-    ok(await shows() === 'chords' && await chordsShown() && await saved() === 'chords', 'the switch: Chords shows the chords and is saved in the profile', `${await shows()} ${await saved()}`);
-    ok(await serverSaved('chords'), 'the switch: the choice reaches the profile on the server (showSongAs)');
+    ok(await shows() === 'chords' && await chordsShown() && await saved() === 'chords', 'the switch: Chords shows the chords and is kept on this device', `${await shows()} ${await saved()}`);
+    await sleep(1500);
+    ok(await profileRev() === revBefore, 'the switch: picking never saves the profile', `${revBefore} ${await profileRev()}`);
 
     await openSong(sid2);
     const nc = await ev(`(() => { const b = document.querySelector('#song .song-show [data-show="chords"]'); return { disabled: b.getAttribute('aria-disabled'), title: b.title }; })()`);
@@ -864,15 +860,16 @@ try {
     ok(await shows() === 'chords' && await chordsShown(), 'the switch: starring the song (a profile save) does not undo that');
     await click('#song .star'); // star off again
 
-    // another device changes the choice: the open song follows; a change to something else does not move it
-    const profile = (await req('GET', `${DB}/u-alice`)).json;
-    await req('PUT', `${DB}/u-alice`, { ...profile, showSongAs: 'chords' });
-    await until(`window.user.showSongAs === 'chords'`, 'the other device\'s choice to sync down', 15000);
-    await sleep(400);
-    ok(await shows() === 'chords' && await chordsShown(), 'the switch: a choice made on another device is applied to the open song');
+    // each device keeps its own choice: a profile saved elsewhere, even one an earlier test build left a
+    // showSongAs on, doesn't change what this device shows
     await click('#song .song-show [data-show="words"]');
-    await sleep(1500);
-    ok(await shows() === 'words' && !await chordsShown(), 'the switch: Words stays after its own save comes back through sync');
+    const profile = (await req('GET', `${DB}/u-alice`)).json;
+    const put = await req('PUT', `${DB}/u-alice`, { ...profile, showSongAs: 'music' });
+    await until(`window.user._rev === '${put.json?.rev}'`, 'the profile saved elsewhere to sync down', 15000);
+    await sleep(400);
+    ok(await shows() === 'words' && !await chordsShown() && await saved() === 'words', 'the switch: a profile saved on another device does not change this device\'s choice', `${await shows()} ${await saved()}`);
+    const { showSongAs: _left, ...cleanProfile } = (await req('GET', `${DB}/u-alice`)).json;
+    await req('PUT', `${DB}/u-alice`, cleanProfile); // the profile as it was
 
     // Settings: the same choice
     await go('#', `!!document.getElementById('username_legend')`, 'home');
@@ -893,8 +890,7 @@ try {
     ok(!ed.rowShown && !ed.music, 'the editor: no Words, Chords, Music switch, and no music', JSON.stringify(ed));
     await go(`#${bid}&${sid}`, `document.querySelector('#song .song-card')?.dataset.id === '${sid}' && !document.querySelector('#song .edit_buttons')`, 'the song after the editor');
     ok(await ev(`!!document.querySelector('#song .song-show-row')?.getClientRects().length`) && await shows() === 'music', 'the switch: back from the editor it is there again, as picked');
-    await ev(`saveUserSettings({ showSongAs: '' }), 'ok'`); // leave the profile as it was
-    await sleep(500);
+    await ev(`localStorage.removeItem(window.user._id + 'showSongAs'), 'ok'`); // leave this device as it was
   }
 
   // ---- a phone: the swipe tip, once; the + menu turns into × ----

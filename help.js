@@ -24,8 +24,8 @@ Amazing grace, how sweet the sound</pre>
       <p>Press Enter twice to start a new part. Backspace at the start of a part joins it to the one above. Each part has a
       type (verse, chorus, bridge…) you can change. Drag a part to move it: with a finger, hold it still for a moment first.</p>`],
     ['Words, Chords or Music', `<p>Under a song's title, one switch picks how it shows: <b>Words</b> for singing,
-      <b>Chords</b> for guitar, and <b>Music</b> for sheet music. What you pick stays as you go from song to song, and
-      follows you to your other devices. You start on Words. Settings has the same choice, "When I open a song, show".</p>
+      <b>Chords</b> for guitar, and <b>Music</b> for sheet music. What you pick stays as you go from song to song. Each
+      device remembers its own pick, so your phone can show Words while a laptop shows Music. You start on Words. Settings has the same choice, "When I open a song, show".</p>
       <p>The Key button beside it changes the key. Picking a key while a song shows Words shows its chords, for that song
       only; your choice doesn't change. A song with no chords greys out Chords.</p>
       <p><b>Music</b> shows the song's sheet music where its words were, with the song's own words and chords under and

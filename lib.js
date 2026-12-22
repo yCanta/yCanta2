@@ -723,10 +723,7 @@ const cornerCard = new Notyf({
 // .saving: saves under way, since the feed can hear of one before upsert returns.
 const ownUserRevs = Object.assign(new Set(), { saving: 0 });
 async function saveUserSettings(fields, tries = 0) {
-  Object.assign(window.user, fields); // the screen uses it right away
-  // Right after signing in, the save waits for the server's copy of the profile, so it isn't made on an older
-  // copy on this device, which lost the pick or another device's stars (db.js profileCopyHere, #175)
-  await profileCopyHere();
+  Object.assign(window.user, fields);
   ownUserRevs.saving++;
   try {
     // Not on this device yet (a first sign-in still downloading): wait for it, so a bare record isn't made
@@ -4323,12 +4320,19 @@ function addToSongAdder(values) {
 }
 
 // ---- How a song shows: Words, Chords or Music (#175) ----
-// One switch under the song's title. The choice is saved in the person's profile (showSongAs on the u- doc),
-// so it follows them from song to song and from device to device. Someone who never picked sees Words.
+// One switch under the song's title. The choice is kept on this device for this person (like dark mode), so it
+// follows them from song to song. Each device keeps its own: someone may like Music on a laptop and Words on a
+// phone. It is not saved in their profile, so a pick never changes the profile record that syncs (#175).
+// Someone who never picked on this device sees Words.
 const SONG_SHOW_MODES = ['words', 'chords', 'music'];
+const songShowKey = () => (window.user?._id || '') + 'showSongAs';
 function songShowChoice() {
-  const saved = window.user?.showSongAs;
+  let saved = null;
+  try { saved = localStorage.getItem(songShowKey()); } catch (err) {} // the browser keeps nothing: Words
   return SONG_SHOW_MODES.includes(saved) ? saved : 'words';
+}
+function saveSongShow(mode) {
+  try { localStorage.setItem(songShowKey(), mode); } catch (err) {} // the browser keeps nothing: shown, not kept
 }
 
 // The switch's markup, put first in an open song's <song> by loadSong (db.js)
@@ -4347,7 +4351,7 @@ function songInEditor() {
     || location.hash.slice(1).split('&').some(piece => piece.startsWith('s-') && /\?edit\b/.test(piece));
 }
 
-// Show the open song as words, chords or music. save: the person picked it, so keep it in their profile.
+// Show the open song as words, chords or music. save: the person picked it, so keep it on this device.
 // A pick the song can't honor still shows something useful: Chords on a song with no chords shows Words,
 // and Music on a song with no music shows chords (or words) with one quiet line saying so, so someone going
 // through a set never lands on a blank page. What they picked stays saved either way.
@@ -4385,7 +4389,7 @@ function applySongShow(mode, { save = false } = {}) {
   songShowNote(note);
   if (showing === 'music') drawSongMusic(); // the words stay until the music is drawn
   else clearSongMusic();
-  if (save && mode !== songShowChoice()) saveUserSettings({ showSongAs: mode });
+  if (save) saveSongShow(mode);
 }
 
 // The quiet line under the switch: why the song shows the way it does ('' hides it)
@@ -4547,7 +4551,7 @@ function showSongShowSetting() {
   });
 }
 function setSongShowSetting(mode) {
-  saveUserSettings({ showSongAs: mode });
+  saveSongShow(mode);
   showSongShowSetting();
   applySongShow(mode); // a song left open follows at once
 }
