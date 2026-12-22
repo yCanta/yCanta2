@@ -219,6 +219,13 @@ try {
   const panel = await d.ev(`(() => { const D = ${P}.document; return { box: !!D.getElementById('chngMusic'), checked: D.getElementById('chngMusic') && D.getElementById('chngMusic').checked,
     key: [...D.querySelectorAll('#helpKeys .keys > div')].some(row => row.textContent.startsWith('m') && /Sheet music/.test(row.textContent)) }; })()`);
   ok(panel.box && !panel.checked && panel.key, 'Help & Settings has a Music switch (off) and lists the m key', panel);
+  // a book with no song with music offers neither (the panel made again as if no song had music)
+  const noMusicBook = await d.ev(`(() => { const W = ${P}, D = W.document, flags = W.songbook.songs.map(s => s.music);
+    W.songbook.songs.forEach(s => { s.music = false; }); D.getElementById('help').remove(); W.toggleHelp();
+    const out = { box: !!D.getElementById('chngMusic'), key: [...D.querySelectorAll('#helpKeys .keys > div')].some(row => /Sheet music/.test(row.textContent)) };
+    W.songbook.songs.forEach((s, i) => { s.music = flags[i]; }); D.getElementById('help').remove(); W.toggleHelp();
+    return out; })()`);
+  ok(!noMusicBook.box && !noMusicBook.key, 'a book with no music: no Music switch and no m key in Help & Settings', noMusicBook);
   // the first time with no internet (the drawing library can't be fetched): the words stay
   const libLoaded = await d.ev(`!!window.opensheetmusicdisplay`);
   if (!libLoaded) {

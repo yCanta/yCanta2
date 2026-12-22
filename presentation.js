@@ -1637,8 +1637,9 @@ function toggleHelp() {
       + switchHtml('fgText', 'White text', on('white'), 'whiteScreen(true)', 'f')
       + switchHtml('bgColor', 'Black background', on('black'), 'blackScreen(true)', 't')
       + switchHtml('chngChords', 'Chords', !on('nochords'), 'toggleChords(true)', 'C (capital)')
-      // sheet music (#175): only where the app's page can draw it (not a phone following, or a downloaded file)
-      + (musicApi() ? switchHtml('chngMusic', 'Music', on('music'), 'toggleMusic(true)', 'm: sheet music in place of the words, for songs that have it') : '')
+      // sheet music (#175): only where the app's page can draw it (not a phone following, or a downloaded file),
+      // and only when the book has a song with music
+      + (musicSwitch() ? switchHtml('chngMusic', 'Music', on('music'), 'toggleMusic(true)', 'm: sheet music in place of the words, for songs that have it') : '')
       + switchHtml('chngMarker', 'Next-part arrow', !on('nomarker'), 'toggleMarker()', 'A small arrow on the part Space goes to')
       + '</div>';
     // This screen's background: a drawing, the pictures, or nothing. Each mirror picks its own (Screens &
@@ -1685,7 +1686,7 @@ function toggleHelp() {
     }
 
     // The keys worth knowing, each drawn as a keycap
-    const music = musicApi() ? [[['m'], 'Sheet music on or off, for songs that have it']] : []; // (#175)
+    const music = musicSwitch() ? [[['m'], 'Sheet music on or off, for songs that have it']] : []; // (#175)
     const keys = mirror ? [
       [['w'], 'Whole song, or one part'],
       [['C'], 'Chords on or off (capital C)'],
@@ -2035,6 +2036,15 @@ function musicApi() {
 }
 const musicOn = () => document.body.classList.contains('music');
 function songHasMusic(song) { return !!(song && !song.passage && song.music === true && musicApi()); }
+// Does the book have a song with music? Only then do Help & Settings and the mirrors' rows offer a Music switch
+// (and list the m key): a church that never adds music never sees it. A mirror asks the window that opened it.
+function bookHasMusic() {
+  try {
+    if (isMirror()) return !!(window.opener && !window.opener.closed && typeof window.opener.bookHasMusic === 'function' && window.opener.bookHasMusic());
+    return !!(window.songbook && Array.isArray(songbook.songs) && songbook.songs.some(song => song && song.music === true));
+  } catch (err) { return false; }
+}
+const musicSwitch = () => !!musicApi() && bookHasMusic();
 // Is a mirror showing one part with music on? (A mirror's whole song is words.)
 function mirrorsWantMusic() {
   return openMirrors().some(win => { try { const b = win.document.body.classList; return b.contains('music') && !b.contains('wholesong'); } catch (err) { return false; } });
@@ -3875,7 +3885,7 @@ function renderMirrors() {
       + '<button type="button" class="btn" onclick="openMirrors()[' + i + '].close(); setTimeout(renderMirrors, 100)">Close it</button></div>'
       + '<div class="segmented">' + choice('part', 'One part') + choice('whole', 'Whole song') + '</div>'
       + '<div class="switches">' + sw('white', 'White text', body.contains('white')) + sw('black', 'Black background', body.contains('black'))
-      + sw('chords', 'Chords', !body.contains('nochords')) + (musicApi() ? sw('music', 'Music', body.contains('music')) : '') // (#175)
+      + sw('chords', 'Chords', !body.contains('nochords')) + (musicSwitch() ? sw('music', 'Music', body.contains('music')) : '') // (#175)
       + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
       + '<div class="picture-row bg-row"><span>Background</span><span class="segmented">' + bgOption('same', 'Same as main') + bgOption('', 'None')
       + bgOption('picture', 'Picture') + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span></div></div>';
