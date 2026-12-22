@@ -2522,6 +2522,24 @@ function historyRange(id) {
   return { startkey: `h-${id}|`, endkey: `h-${id}|￰`, include_docs: true };
 }
 
+// A song's sheet music file (#175) stays out of its kept old versions: every save (a typo fixed, a key
+// changed) would otherwise keep another copy of a file of up to 200 KB, and the Old versions window and the
+// nightly backups would carry them all. An old version keeps what the file was instead: its name, when and by
+// whom it was added, and a short fingerprint, so the Old versions window can tell two files apart.
+// Restoring an old version keeps the song's music as it is now (restoreVersion).
+function musicAbout(music) {
+  if (!music || typeof music !== 'object') return music;
+  const { mxl, ...about } = music;
+  if (typeof mxl === 'string' && mxl) about.fingerprint = musicFingerprint(music);
+  return about;
+}
+// A music file's fingerprint, from the file itself or from an old version's description of it
+function musicFingerprint(music) {
+  if (!music || typeof music !== 'object') return null;
+  if (typeof music.mxl === 'string' && music.mxl) return window.Music ? Music.fingerprint(music.mxl) : 'length ' + music.mxl.length;
+  return music.fingerprint || null;
+}
+
 // Keep a copy of version `rev` of doc `id`, from this device's copy of the database
 async function keepHistory(id, rev) {
   if (!rev || !HISTORY_KEPT.test(id)) return;
@@ -2533,6 +2551,7 @@ async function keepHistory(id, rev) {
     throw err;
   }
   const { _id, _rev, _deleted, _revisions, _revs_info, _conflicts, _attachments, ...version } = old;
+  if (version.music) version.music = musicAbout(version.music); // not the file itself (#175)
   const entry = { _id: historyId(id, rev), of: id, rev, replacedAt: Date.now(), replacedBy: window.user._id, version };
   if (_deleted) entry.deleted = true;
   try {
@@ -2600,6 +2619,11 @@ async function restoreVersion(entry) {
   if (entry.deleted) throw new Error('That version is a delete. Use the Trash to bring it back.');
   const now = await currentDoc(id);
   const restored = savedByMe({ ...entry.version, _id: id });
+  // The song's sheet music stays as it is now (#175): old versions don't keep the file, and yCanta's words are
+  // the ones that count, so today's music fits itself to the old words. A version from before the music was
+  // added doesn't take it off.
+  delete restored.music;
+  if (now?.music) restored.music = now.music;
   if (now) restored._rev = now._rev;
   if (now?.addedBy && !now._deleted) { // the words come back; who it belongs to stays (#120)
     restored.addedBy = now.addedBy;
@@ -2619,14 +2643,18 @@ function personName(userId) {
   return window.users?.[userId] || (userId || 'someone').replace(/^u-/, '');
 }
 
-// A readable view of one saved version of a song or songbook
-function versionSummary(id, v, titles) {
+// A readable view of one saved version of a song or songbook. before: the version saved before it, if any.
+function versionSummary(id, v, titles, before) {
   if (id.startsWith('s-')) {
     const chunks = (v.content || []).map(([info, lines]) =>
       `<p><small>${escapeHtml(info?.type || 'verse')}</small><br>${(lines || []).map(line => escapeHtml(lineText(line))).join('<br>')}</p>`);
+    // Versions that differ only in their music (#175) can be told apart: its name, and whether it's another file
+    // than the version before had (two files can have the same name)
+    const print = musicFingerprint(v.music), printBefore = musicFingerprint(before?.music);
+    const newFile = print && printBefore && print !== printBefore ? ' (another file than the version before)' : '';
     return `<p><b>${escapeHtml(v.title || '')}</b>${v.key ? ` <small>Key: ${escapeHtml(v.key)}</small>` : ''}<br>
       <small>${escapeHtml((v.authors || []).filter(Boolean).join(', '))}</small>${v.music?.name ? `<br>
-      <small>Music: ${escapeHtml(v.music.name)}</small>` : ''}</p>${chunks.join('')}`; // versions that differ only in their music (#175) can be told apart
+      <small>Music: ${escapeHtml(v.music.name)}${newFile}</small>` : ''}</p>${chunks.join('')}`;
   }
   // a song with a video picked for this songbook has a pin, as in the songbook (#152)
   const songs = (v.songrefs || []).map(ref => ref.id === 'section' ? escapeHtml(`— ${ref.title || 'Section'} —`)
@@ -2695,7 +2723,7 @@ async function showHistory(id, label) {
     html: `${offline}<ol class="history-list">${entries.map((entry, i) => `
       <li><details>
         <summary>${versionLabel(entry, entries[i + 1]?.version)}</summary>
-        <div class="history-version">${versionSummary(id, entry.version, titles)}</div>
+        <div class="history-version">${versionSummary(id, entry.version, titles, entries[i + 1]?.version)}</div>
         ${mayRestore && !entry.deleted ? `<button type="button" class="btn" data-restore="${i}">${icon('undo')} Make this the current version</button>` : ''}
       </details></li>`).join('')}</ol>`,
   });

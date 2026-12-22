@@ -39,7 +39,8 @@ Amazing grace, how sweet the sound</pre>
     ['Adding sheet music', `<p>A song can carry its sheet music. In MuseScore (or another music program), use File, Export,
       and pick MusicXML (.mxl). Then edit the song: under Language, <b>Add music</b> picks the file. The music is added when
       you save the song. <b>Download</b> gives the file back, to fix it in MuseScore; <b>Replace</b> picks another file in its
-      place; <b>Remove</b> takes the music off when you save.</p>
+      place; <b>Remove</b> takes the music off when you save. Old versions of a song keep its words, and only the name
+      of its music file: making an old version the current one keeps the song's music as it is now.</p>
       <p>yCanta's words win. The music file keeps the words it was made with, but yCanta puts the song's own words and
       chords under the notes, and refits them when you change a word. Under the Music line, a short report says which
       parts of the song were found in the music. While you type, a note under a part says how its words fit: a line with

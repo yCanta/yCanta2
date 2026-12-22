@@ -22,7 +22,8 @@ songbook, it saves a copy of the version being replaced, as `h-<doc id>|<revisio
 Only songs and songbooks have them; the nightly backups (`../backups/`) cover everything else. The rule checks that the name matches the doc and
 revision it says it copies, and that the person adding it is the one who replaced it. Only church admins
 can change or remove one. Devices send these up but never download them (the app's sync uses the selector
-`{"_id": {"$not": {"$regex": "^h-"}}}`); the "Old versions" window reads one doc's range from the server.
+`{"_id": {"$not": {"$regex": "^h-"}}}`); the "Old versions" window reads one doc's range from the server. An old version of a song never carries its sheet music file (`version.music.mxl`), for everyone, church
+admins too: it keeps only what the file was (name, when and by whom it was added, a fingerprint; #175).
 
 **Version groups** (`v-` docs, issue #90) link songs that are the same song in another language or another length.
 Each is one record, `v-<time><random>`, with `songs: { "<song id>": "<who added that song>" }`. Being in a group counts
@@ -37,7 +38,7 @@ compressed MusicXML file (.mxl) as base64 text and `name` its file name. Anyone 
 replace or remove it; the song rule above decides that. What the music may be is checked for everyone, church
 admins and server admins too, and on deleted songs as well (they still come down to every device): `mxl` must be
 base64 that starts like a zip (`UEs`) and is at most 280000 characters (about 200 KB, the same limit as
-`Music.MAX_MXL` in `music.js`), and `name` a name of 1 to 200 letters without `<` or `>`. A huge file would slow
+`Music.MAX_MXL` in `music.js`), and `name` a name of 1 to 200 letters without `<` or `>`. Nothing else may be inside `music`. A huge file would slow
 every phone that syncs the church. The rule doesn't open the file; the app checks that it's MusicXML when it's
 picked.
 

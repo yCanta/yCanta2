@@ -863,14 +863,35 @@ try {
   await ev(`location.hash = '#songbooks'`);
   await until(`location.hash === '#songbooks' && !window.songEditing`, 'the songbooks list');
   ok((await ev(`db.get('${musicId}').then(d => d.music?.name)`)) === 'old100.mxl', "music: the device's copy has it too");
+  // Old versions (#175): making the version from before the music was added the current one keeps the music,
+  // and the version it replaces is kept with what its music was (name, fingerprint), never the file itself
+  const restoredOld = await ev(`(async () => {
+    const { entries } = await loadHistory('${musicId}');
+    const first = entries.find(e => e.rev.startsWith('1-'));
+    if (!first) return { error: 'no version 1: ' + entries.map(e => e.rev).join() };
+    await restoreVersion(first);
+    const now = await db.get('${musicId}');
+    return { rev: now._rev, name: now.music?.name, file: /^UEs/.test(now.music?.mxl || '') }; })()`);
+  ok(restoredOld.rev?.startsWith('3-') && restoredOld.name === 'old100.mxl' && restoredOld.file,
+    'music: restoring a version from before the music was added keeps the music', restoredOld);
+  const keptTwo = await remoteWhen(`h-${musicId}|000002-${withMusic._rev.split('-')[1]}`, d => !!d.version);
+  ok(keptTwo.version?.music?.name === 'old100.mxl' && !('mxl' in (keptTwo.version?.music || {})) && !!keptTwo.version?.music?.fingerprint,
+    'music: the version it replaced keeps the music\'s name and fingerprint, not the file', JSON.stringify(keptTwo.version?.music || keptTwo));
+  const oldList = await ev(`(async () => {
+    await showHistory('${musicId}', 'Old 100th');
+    await new Promise(r => setTimeout(r, 500));
+    const text = [...document.querySelectorAll('.history-list .history-version')].map(v => v.textContent.replace(/\\s+/g, ' '));
+    document.querySelectorAll('dialog.task-dialog[open]').forEach(d => d.close());
+    return text; })()`);
+  ok(oldList.length === 2 && oldList[0].includes('Music: old100.mxl') && !oldList[1].includes('Music:'), 'music: the Old versions window names the music of the version that had it', oldList);
   await openMusicEditor();
   ok((await ev(`document.querySelector('#song .music-name')?.textContent`)) === 'old100.mxl', 'music: opened again, the editor shows the saved music');
   await click('#song .music-row [data-music="remove"]');
   ok((await ev(`document.querySelector('#song .music-report')?.innerText || ''`)).includes('comes off'), 'music: Remove says it comes off when saved');
   await click('#song .edit_buttons [data-save]');
-  await until(`!location.hash.includes('?edit') && !!document.querySelector('#song .song-card[data-rev^="3-"]')`, 'the song saved without its music');
-  const noMusic = await remoteWhen(musicId, d => d._rev.startsWith('3-'));
-  ok(noMusic._rev.startsWith('3-') && !('music' in noMusic), 'music: Remove then Save takes it off the server copy', noMusic._rev);
+  await until(`!location.hash.includes('?edit') && !!document.querySelector('#song .song-card[data-rev^="4-"]')`, 'the song saved without its music');
+  const noMusic = await remoteWhen(musicId, d => d._rev.startsWith('4-'));
+  ok(noMusic._rev.startsWith('4-') && !('music' in noMusic), 'music: Remove then Save takes it off the server copy', noMusic._rev);
 
   // 9. Each person gets their own copy of a church on a device (#139). Make an old-style shared copy (as
   // the app kept one before) holding alice's songs, a change the server never got, alice's device record

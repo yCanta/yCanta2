@@ -2046,7 +2046,7 @@ const Music = (function () {
     ready, syllables, injectHyphenator,
     fit, refit,
     keyFromName, keyFromFifths, respell, chordXml, splitLen, noteType,
-    has, langOf, supports, load, prepare, check, partName,
+    has, langOf, supports, load, prepare, check, partName, fingerprint,
     xml, page, partXml,
     lib, draw, svgs, slides, pdf,
     _test: { normWord, lcs, syllables, refitLine, respell, keyFromName, keyFromFifths, chordXml, splitLen, noteType,
