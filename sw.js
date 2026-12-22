@@ -7,6 +7,11 @@ const CACHE = `cache-and-update-${CACHE_VERSION}`;
 // makes different book files, change this name so devices fetch them again. (The list of books is fetched
 // again with each release: precacheBibleList.)
 const BIBLE_CACHE = 'bible-v1';
+// The sheet music libraries in music-libs/ (#175: OpenSheetMusicDisplay, svg-to-pdfkit, Hyphenopoly) are big and
+// only needed by songs with music, so they aren't saved at install. Each is fetched the first time it's needed and
+// kept here, in a cache a new release leaves alone, like the Bible's. Their file names carry their version, so a
+// new version is a new file: if music-libs/ ever changes a file without changing its name, change this name.
+const MUSIC_CACHE = 'music-v1';
 
 var prefetchedURLs = [
   './', // the start page, so an offline launch works
@@ -20,6 +25,7 @@ var prefetchedURLs = [
   'help.js',
   'sw.js',
   'myTransposer.js',
+  'music.js', // sheet music (#175); the libraries it loads are kept in MUSIC_CACHE when first used
   'toTextarea.js',
   'list.min.js',
   'import.js',
@@ -167,6 +173,27 @@ self.addEventListener('fetch', function(evt) {
     })));
   }
 
+  // A sheet music library (#175): from its own cache if it's there, else fetched and kept (never checked again:
+  // a new version has a new name). Kept only if it came whole: as long as the server said it was, and never empty.
+  if (url.pathname.includes('/music-libs/')) {
+    return evt.respondWith(caches.open(MUSIC_CACHE).then(cache => cache.match(evt.request, {ignoreSearch: true}).then(kept => {
+      if (kept) return kept;
+      return fetch(evt.request).then(response => {
+        if (response.ok) {
+          evt.waitUntil(response.clone().arrayBuffer().then(body => {
+            // The length the server gave, when it sent the file as it is (a compressed one's length is of the
+            // compressed copy, so it can't be compared)
+            const packed = (response.headers.get('Content-Encoding') || 'identity') !== 'identity';
+            const said = packed ? 0 : Number(response.headers.get('Content-Length'));
+            if (!body.byteLength || (said && said !== body.byteLength)) return; // cut off on the way: fetched again next time
+            return cache.put(evt.request, new Response(body, {headers: {'Content-Type': response.headers.get('Content-Type') || ''}}));
+          }).catch(() => {})); // a full disk: used now, just not kept
+        }
+        return response;
+      });
+    })));
+  }
+
   evt.respondWith(
     fromCache(evt.request).catch(() => fetch(evt.request))
   );
@@ -236,7 +263,7 @@ self.addEventListener('activate', function(event) {
       return Promise.all(
         cacheNames.map(function(cacheName) {
           // Dynamic Fix: Clears out ANY old cache that doesn't match our current cache name
-          if (cacheName !== CACHE && cacheName !== BIBLE_CACHE) { // the Bible's books stay (see BIBLE_CACHE)
+          if (cacheName !== CACHE && cacheName !== BIBLE_CACHE && cacheName !== MUSIC_CACHE) { // the Bible's books and the music libraries stay (see BIBLE_CACHE, MUSIC_CACHE)
             console.log(`Deleting old cache: ${cacheName}`);
             return caches.delete(cacheName);
           }

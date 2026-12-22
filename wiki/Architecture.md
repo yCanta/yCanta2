@@ -63,7 +63,8 @@ parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `Bibl
 (`bible-list.js`, the Bible in the Songbooks list, also assigned to `window.BibleList` so
 the presentation frame can find verses by their words), `Recordings` (`recordings.js`,
 the Bible recordings to listen along with, #173), `Transposer`
-(`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
+(`window.Transposer` in `myTransposer.js`), `Music` (`music.js`, sheet music, #175; also `window.Music` so a
+presentation frame can reach it). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over
 `Sortable.min.js` and a converted jQuery plugin. Everything else (`lib.js`, `db.js`,
@@ -106,6 +107,10 @@ receives every document change (local or synced) and dispatches by id prefix (se
    and `bible/translations.json`, which install fetches fresh (`precacheBibleList`) so the
    Bible opens offline on a new device. Add any new app-shell
    static file to `prefetchedURLs` (or `viewerURLs` if it belongs to the PDF viewer or PDF export).
+   The exception is the sheet music libraries in `music-libs/` (#175): they are big and only songs with music need
+   them, so they are fetched the first time they are used and kept in `MUSIC_CACHE`, which a release leaves alone
+   like `BIBLE_CACHE`. A file is kept only if it came whole. Their names carry their version, so a new version is a
+   new file.
 
 ## Bible recordings (#173)
 
@@ -139,3 +144,29 @@ recording in the YouTube player at the reading's first verse.
   repo. `playlist.tsv` is the video ids and titles, one video per line.
 - These files are not in `bible/` on purpose: the service worker keeps `bible/` files forever, and the timings may be
   fixed later. They load like any app file, cached and refreshed in the background.
+
+## Sheet music (#175)
+
+A song can carry its sheet music: a compressed MusicXML file (.mxl), saved as base64 text in the song's `music`
+field. The file keeps the words it was made with (so it still opens right in MuseScore); the app puts yCanta's own
+words and chords under the notes when it shows the music.
+
+- `music.js` (module `Music`) does the work, in sections: Files (`unzip`, `fromFile`), Reading (`read`, with
+  `walkMeasure` finding where everything in a bar starts), Words (`songLines`), Syllables (`syllables`, `ready`),
+  Matching (`fit`), Refit (`refit`), and Keys (`keyFromName`, `respell`, `chordXml`). `check` is what the song
+  editor will show ("Placed: Verse 1, Chorus.").
+- Matching: each part of the song is found in the music by its words (`lcs`, the longest run of words in common),
+  on whichever line of words under the notes has it (verse 2 is usually lyric line 2). Each line starts at its first
+  word found. Parts sung to the same notes are one tune, drawn once with their words stacked. A part the file
+  doesn't have is sung to the first part of its kind with as many lines; otherwise it shows as words.
+- Syllables: a word that's the same as the file's keeps the file's split. A new or changed one is split by
+  Hyphenopoly's English or Spanish patterns (`music-libs/hyphenopoly-6.1.0/`, loaded with `import()` the first
+  time), a fix list in `music.js` (`FIX`), and vowel rules for the short words the patterns never split.
+- Refit: a line with one or two more syllables than notes splits notes in two; one with fewer holds a syllable
+  over two notes. A part with a line that can't be fitted (three or more off, or a line added or taken away)
+  shows whole as words.
+- Music shows for English and Spanish songs only, for now (`supports`). The file is read straight through:
+  repeat signs and endings are not followed yet.
+- Building the MusicXML to draw and drawing it with OpenSheetMusicDisplay are the next step of #175; until then
+  `Music.xml`, `page`, `draw`, `svgs`, `slides` and `pdf` say they aren't built yet. `music.js` is not loaded
+  by `index.html` yet either.

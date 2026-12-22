@@ -19,3 +19,7 @@ User management is functional and it syncs all instances when connected to a cou
 * PouchDB v7.0.0 (http://pouchdb.com)
 * PouchDB-authentication (https://github.com/pouchdb-community/pouchdb-authentication/releases/tag/v1.1.3)
 * PouchDB in-memory plugin 7.0.0 (https://github.com/rvagg/memdown)
+* Sheet music (#175), in `music-libs/`, unchanged from the npm registry and fetched only when a song's music is first shown:
+  * OpenSheetMusicDisplay 3.0.0 (https://github.com/opensheetmusicdisplay/opensheetmusicdisplay), BSD-3-Clause (`music-libs/opensheetmusicdisplay-3.0.0.LICENSE.txt`)
+  * svg-to-pdfkit 0.1.8 (https://github.com/alafr/SVG-to-PDFKit), MIT (`music-libs/svg-to-pdfkit-0.1.8.LICENSE.txt`)
+  * Hyphenopoly 6.1.0 (https://github.com/mnater/Hyphenopoly), MIT (`music-libs/hyphenopoly-6.1.0/LICENSE`): its `hyphenopoly.module.js` and the English (`en-us`) and Spanish (`es`) patterns

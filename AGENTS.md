@@ -16,7 +16,7 @@ show X") into files and function names. Then:
 ## Ground rules
 
 - **Do not edit vendored libraries.** Anything ending in `.min.js`, plus
-  `pdfkit.standalone.js`, `pdfjs-2.8.335-dist/`, `fonts/`, is third-party
+  `pdfkit.standalone.js`, `pdfjs-2.8.335-dist/`, `fonts/`, `music-libs/`, is third-party
   (see README.md's Libraries list). Don't grep those, or `Public Domain.json`
   (one giant line): they drown the search.
 - **No bundler**: everything is flat, top-level `function`/`const` in global scope.
@@ -24,7 +24,9 @@ show X") into files and function names. Then:
   `window.songbook`, `window.roles`, `window.church`, …). Adding a module means a new
   `<script>` tag in `index.html`, an IIFE returning one global (see `live.js`,
   `bible.js`, `myTransposer.js` for the pattern), **and adding the file to
-  `prefetchedURLs` in `sw.js`** so offline installs cache it.
+  `prefetchedURLs` in `sw.js`** so offline installs cache it. The one exception: the big
+  sheet music libraries in `music-libs/` (#175) are fetched when first used and kept in
+  `MUSIC_CACHE`, so they are not in `prefetchedURLs`.
 - **Comments here are written for non-technical readers**, deliberately — plain words,
   often explaining *why* and citing an issue number (`#84`). Match that style; don't
   write terse jargon comments.
@@ -54,8 +56,8 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 - **Before a production push**: run the full test order once (`wiki/Testing.md`), bump
   `CACHE_VERSION` in `sw.js`, then ask.
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
-  push. While working, check changes by hand in the browser. The three quick tests that need
-  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`) are fine whenever you change the
+  push. While working, check changes by hand in the browser. The four quick tests that need
+  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`, `tests/music.mjs`) are fine whenever you change the
   code they cover.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
   when the commit reaches `master`, before anyone has it). Close an issue once the change
@@ -107,6 +109,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | The Bible in the Songbooks list (chapters, full-text search) | `bible-list.js` (module `BibleList`) |
 | Listening to a Bible reading (recordings, the lit verse) | `recordings.js` (module `Recordings`), `recordings/` (built by `node recordings/build.mjs`; caption files stay out of the repo), and the "Listening along" section of `lib.js` |
 | Chord transposing | `myTransposer.js` (module `Transposer`) |
+| Sheet music (#175): reading a song's MusicXML, fitting its words, syllables | `music.js` (module `Music`); its libraries are in `music-libs/` |
 | Drag & drop, floating dialogs | `sortable.js` (helper over `Sortable.min.js`) |
 | Server-side save rules (run by CouchDB itself) | `database/validate.js`, `database/live-validate.js` |
 | Accounts helper, nightly backups, analytics server | `accounts-backend/`, `backups/`, `analytics-backend/` (`.gs` = Apps Script) |
