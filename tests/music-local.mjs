@@ -331,6 +331,55 @@ try {
   ok(every.length >= 10 && every.every(Boolean), `every one of the ${every.length} kinds of music built parses and draws`, every);
   ok(d.errors.length === 0, 'no page errors', d.errors);
 
+  // ---------- music files that would hurt: a zip bomb, a damaged file, a UTF-16 file ----------
+  // A .mxl small enough for the save rules whose zip says its music is 1000 bytes, but that unzips to 40 MB:
+  // opening it stops at 5 MB with plain words, and never shows the zip library's own message.
+  await d.open(APP + '/tests/music.html');
+  await d.ev(SETUP);
+  const bomb = await d.ev(`(async () => {
+    const big = '<?xml version="1.0"?><score-partwise version="3.1"><part-list/>' + ' '.repeat(40 * 1024 * 1024) + '</score-partwise>';
+    const zip = new JSZip();
+    zip.file('mimetype', 'application/vnd.recordare.musicxml', { compression: 'STORE' });
+    zip.file('score.musicxml', big);
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+    const dv = new DataView(bytes.buffer);
+    for (let i = 0; i + 30 < bytes.length; i++) { // the zip's two headers say the music is 1000 bytes
+      const sig = dv.getUint32(i, true);
+      if (sig === 0x04034b50 && dv.getUint32(i + 22, true) > 5e6) dv.setUint32(i + 22, 1000, true);
+      if (sig === 0x02014b50 && dv.getUint32(i + 24, true) > 5e6) dv.setUint32(i + 24, 1000, true);
+    }
+    let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const mxl = btoa(s);
+    const out = { size: mxl.length, rule: mxl.length <= Music.MAX_MXL && mxl.length % 4 === 0 && /^UEs[A-Za-z0-9+\\/]+={0,2}$/.test(mxl) };
+    try { await Music.unzip(mxl); out.got = 'opened'; } catch (err) { out.got = err.code + ': ' + err.message; }
+    // the editor's Add music, picking the same file
+    const file = { name: 'bomb.mxl', arrayBuffer: async () => bytes.buffer };
+    try { await Music.fromFile(file); out.picked = 'opened'; } catch (err) { out.picked = err.code; }
+    // a zip whose music is damaged inside (its packed bytes changed)
+    const good = await JSZip.loadAsync(S.old100.music.mxl, { base64: true });
+    const raw = await new JSZip().file('score.musicxml', await good.file('score.musicxml').async('string')).generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    for (let i = 60; i < 90; i++) raw[i] ^= 0x55;
+    let t = ''; for (let i = 0; i < raw.length; i++) t += String.fromCharCode(raw[i]);
+    try { await Music.unzip(btoa(t)); out.damaged = 'opened'; } catch (err) { out.damaged = err.code + ': ' + err.message; }
+    return out; })()`);
+  ok(bomb.rule && bomb.got === 'too-big-inside: ' + 'This music file is too big to open: it holds more than 5 MB of music.',
+    'a small .mxl that unzips to 40 MB (its zip says 1000 bytes) is stopped at 5 MB, in plain words', bomb);
+  ok(bomb.picked === 'too-big-inside', 'and the song editor refuses it the same way', bomb.picked);
+  ok(/^unreadable: This music file/.test(bomb.damaged) && !/bug|crc|zip/i.test(bomb.damaged), 'a damaged music file says so in plain words, not the zip library\'s', bomb.damaged);
+  // A plain MusicXML file saved as UTF-16 is kept as UTF-8 inside the .mxl, and its first line says UTF-8
+  const utf16 = await d.ev(`(async () => {
+    const text = (await T.fixture('old100.musicxml')).replace(/encoding="[^"]*"/, 'encoding="UTF-16"');
+    const bytes = new Uint8Array(2 + text.length * 2);
+    bytes[0] = 0xFF; bytes[1] = 0xFE;
+    for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); bytes[2 + i * 2] = c & 255; bytes[3 + i * 2] = c >> 8; }
+    const made = await Music.fromFile({ name: 'a.musicxml', arrayBuffer: async () => bytes.buffer });
+    const zip = await JSZip.loadAsync(made.mxl, { base64: true });
+    const raw = await zip.file('score.musicxml').async('uint8array');
+    const inside = new TextDecoder('utf-8').decode(raw);
+    return { utf8: raw[1] !== 0, says: (/encoding="([^"]*)"/.exec(inside.slice(0, 100)) || [])[1], same: inside === text.replace('encoding="UTF-16"', 'encoding="UTF-8"'),
+      back: (await Music.unzip(made.mxl)) === inside }; })()`);
+  ok(utf16.utf8 && utf16.says === 'UTF-8' && utf16.same && utf16.back, 'a UTF-16 MusicXML file is kept as UTF-8, and its first line says UTF-8', utf16);
+
   // ---------- with no internet the first time ----------
   await d.open(APP + '/tests/music.html');
   const offline = await d.ev(`(async () => { Music._test.libFile('music-libs/not-there.js');

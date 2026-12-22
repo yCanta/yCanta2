@@ -84,32 +84,60 @@ const Music = (function () {
     return zipWait;
   }
 
+  // One file inside a zip, unzipped a piece at a time, and given up as soon as it passes `most` bytes. A zip can
+  // say a file is small and still unzip to hundreds of megabytes (a "zip bomb"): a 200 KB .mxl can hold 150 MB
+  // of spaces. The size the zip says is never trusted; the bytes are counted as they come out (#175).
+  function readCapped(entry, most) {
+    return new Promise((resolve, reject) => {
+      const pieces = [];
+      let size = 0, done = false;
+      const stop = err => { if (!done) { done = true; reject(err); } };
+      let stream;
+      try { stream = entry.internalStream('uint8array'); }
+      catch (err) { stop(musicError('unreadable')); return; }
+      stream.on('data', piece => {
+        if (done) return;
+        size += piece.length;
+        if (size > most) { stream.pause(); stop(musicError('too-big-inside')); return; }
+        pieces.push(piece);
+      });
+      stream.on('error', () => { stream.pause(); stop(musicError('unreadable')); });
+      stream.on('end', () => {
+        if (done) return;
+        done = true;
+        const bytes = new Uint8Array(size);
+        let at = 0;
+        for (const piece of pieces) { bytes.set(piece, at); at += piece.length; }
+        resolve(bytes);
+      });
+      stream.resume();
+    });
+  }
+
   // Which file inside an .mxl is the music: the one its META-INF/container.xml names, else the first
   // .musicxml or .xml file outside META-INF. None means it isn't a MusicXML file (a MuseScore .mscz, say).
   async function scorePath(zip) {
     const container = zip.file('META-INF/container.xml');
     if (container) {
-      const named = /full-path\s*=\s*["']([^"']+)["']/.exec(await container.async('string'));
+      // A file list is a few lines: 64 KB is plenty, and keeps a lying one from unzipping forever too
+      const named = /full-path\s*=\s*["']([^"']+)["']/.exec(decodeText(await readCapped(container, 64 * 1024)));
       if (named && zip.file(named[1]) && /\.(musicxml|xml)$/i.test(named[1])) return named[1];
     }
     return Object.keys(zip.files).find(name => !zip.files[name].dir && !/^META-INF\//i.test(name) && /\.(musicxml|xml)$/i.test(name)) || null;
   }
 
-  // A saved song's music (base64 .mxl) back to MusicXML text.
+  // A saved song's music (base64 .mxl) back to MusicXML text. Whatever goes wrong inside the zip, the person
+  // is told in plain words (SAY), never the zip library's own message.
   async function unzip(base64) {
     const JSZip = await needZip();
-    let zip;
-    try { zip = await JSZip.loadAsync(base64, { base64: true }); }
-    catch (err) { throw musicError('unreadable'); }
-    const path = await scorePath(zip);
-    if (!path) throw musicError('not-musicxml');
-    const entry = zip.file(path);
-    // The size the zip says the file is, checked before opening it, when JSZip tells it
-    const said = entry._data && entry._data.uncompressedSize;
-    if (said > MAX_XML) throw musicError('too-big-inside');
-    const text = await entry.async('string');
-    if (text.length > MAX_XML) throw musicError('too-big-inside');
-    return text;
+    try {
+      const zip = await JSZip.loadAsync(base64, { base64: true });
+      const path = await scorePath(zip);
+      if (!path) throw musicError('not-musicxml');
+      return decodeText(await readCapped(zip.file(path), MAX_XML));
+    } catch (err) {
+      throw err && err.code && SAY[err.code] ? err : musicError('unreadable');
+    }
   }
 
   function checkKind(xml) {
@@ -122,6 +150,13 @@ const Music = (function () {
     if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(bytes);
     if (bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder('utf-16be').decode(bytes);
     return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  // The music is always kept as UTF-8 inside the .mxl, so the file's first line has to say so. A file that was
+  // UTF-16 (or said another encoding) keeps its words, and its first line is changed to match, so MuseScore
+  // reads the given-back file right (#175).
+  function saysUtf8(xml) {
+    return String(xml).replace(/^﻿/, '').replace(/^(<\?xml\b[^>]*?\bencoding\s*=\s*)(["'])[^"']*\2/, '$1$2UTF-8$2');
   }
 
   function toBase64(bytes) {
@@ -139,7 +174,7 @@ const Music = (function () {
     const zip = new JSZip();
     zip.file('mimetype', 'application/vnd.recordare.musicxml', { compression: 'STORE' });
     zip.file('META-INF/container.xml', CONTAINER);
-    zip.file('score.musicxml', xml);
+    zip.file('score.musicxml', saysUtf8(xml)); // JSZip writes text as UTF-8
     return zip.generateAsync({ type: 'base64', compression: 'DEFLATE' });
   }
 
@@ -154,7 +189,7 @@ const Music = (function () {
       xml = await unzip(mxl);
       checkKind(xml);
     } else {
-      xml = decodeText(bytes);
+      xml = saysUtf8(decodeText(bytes));
       if (xml.length > MAX_XML) throw musicError('too-big-inside');
       checkKind(xml);
       mxl = await zipXml(xml);
