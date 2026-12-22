@@ -52,6 +52,15 @@ onmessage = function(e) {
     return;
   }
   console.log('Message received from main script');
+  // A new export replaces any older one still waiting for its sheet music (#175). Drawing music can take minutes
+  // when its library loads over a bad connection, and every export after it (Hide too) waited in line behind it.
+  // The older one is told "no music" now, so it stops and this one goes ahead; the export page drops its late
+  // answer (the run numbers).
+  for (const run of Object.keys(music_waiting)) {
+    const waiting = music_waiting[run];
+    delete music_waiting[run];
+    waiting(null);
+  }
   last_export = last_export.then(async function() {
     // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
     const missing = await load_script_fonts(e.data[0]);

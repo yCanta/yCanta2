@@ -13,6 +13,7 @@
 //   - columns too narrow for music: words, and a line under Download says why;
 //   - two PDFs asked for one right after the other: only the newer one is made, with the newer settings (the older
 //     one's music is dropped);
+//   - a Show PDF whose music never comes (the music library stuck loading) doesn't hold up a Hide PDF after it;
 //   - no page errors.
 // It deletes what it made.
 //
@@ -332,6 +333,19 @@ try {
     'two quick PDFs: the one made has the newer settings (two columns)', firstPeo.map(t => Math.round(t.x)));
   const noteAfter = await d.ev(`document.getElementById('export_music_note').hidden`);
   ok(noteAfter, 'the narrow-columns line goes once the music fits again');
+
+  // ---------- music that never comes doesn't hold up the next PDF ----------
+  // (the music library loading over a bad connection can take minutes: here it never answers at all)
+  await d.ev(`(() => { window.realMusicPdf = Music.pdf; Music.pdf = () => new Promise(() => {});
+    window.pdfTalk = []; const music = document.getElementById('display_music');
+    music.value = 'yes'; music.dispatchEvent(new Event('change', { bubbles: true })); generatePdf(); return 'ok'; })()`);
+  await d.until(`window.pdfTalk.some(m => m[0] === 'music-width')`, 'the Show PDF asking for music', 30000);
+  await d.ev(`(() => { window.pdfTalk = []; const music = document.getElementById('display_music');
+    music.value = 'no'; music.dispatchEvent(new Event('change', { bubbles: true })); generatePdf(); return 'ok'; })()`);
+  const hideAfter = await d.until(`window.pdfTalk.some(m => m[0] === 'pdf')`, 'the Hide PDF', 20000).then(() => true, () => false);
+  const hideTalk = await d.ev(`window.pdfTalk.map(m => m[0])`);
+  await d.ev(`Music.pdf = window.realMusicPdf; 'ok'`);
+  ok(hideAfter && !hideTalk.includes('music-width'), "a Hide PDF doesn't wait for a Show PDF whose music never comes", hideTalk);
 
   // ---------- a book with no music: no Music row ----------
   await d.ev(`location.hash = '#sb-eddie-1?export'; 'ok'`);
