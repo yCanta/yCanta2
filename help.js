@@ -29,6 +29,18 @@ Amazing grace, how sweet the sound</pre>
       <p>The Key button beside it changes the key. Picking a key while a song shows Words shows its chords, for that song
       only; your choice doesn't change. A song with no chords greys out Chords. If you pick Music for a song that has no
       music, you see its chords (or words) with a short note saying so.</p>`],
+    ['Adding sheet music', `<p>A song can carry its sheet music. In MuseScore (or another music program), use File, Export,
+      and pick MusicXML (.mxl). Then edit the song: under Language, <b>Add music</b> picks the file. The music is added when
+      you save the song. <b>Download</b> gives the file back, to fix it in MuseScore; <b>Replace</b> picks another file in its
+      place; <b>Remove</b> takes the music off when you save.</p>
+      <p>yCanta's words win. The music file keeps the words it was made with, but yCanta puts the song's own words and
+      chords under the notes, and refits them when you change a word. Under the Music line, a short report says which
+      parts of the song were found in the music. While you type, a note under a part says how its words fit: a line with
+      one or two syllables more or less than the notes still fits (a note is split, or a syllable is held over two notes),
+      and a verse the music doesn't have is sung to the notes of the first verse with as many lines. A note in red means that part will show as
+      words instead: a line is three or more syllables off, a line was added or taken out, or the part isn't in the
+      music at all. No note means it fits as it is.</p>
+      <p>Music shows for songs in English and Spanish, for now.</p>`],
     ['Finding a song', `<p>Search looks at a whole song: its title, words, author, scripture, category and more. Capital
       letters and accents don't matter.</p>
       <p>No quotes: what you type is found as one phrase, like <b>amazing grace</b>. With quotes, it works like Gmail search:

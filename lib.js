@@ -4109,7 +4109,10 @@ function makeChunksSortable(songElement) {
         chunk.classList.remove('contenteditable-disabled');
         chunk.setAttribute('contenteditable', 'true');
       });
-      if (evt.oldIndex !== evt.newIndex) landed(evt.item);
+      if (evt.oldIndex !== evt.newIndex) {
+        landed(evt.item);
+        scheduleMusicMarks(); // the parts' order changes how they fit the music (#175)
+      }
     },
   });
 }
@@ -4627,7 +4630,215 @@ function addLangRow(songElement, doc) {
   }).catch(err => console.error("Couldn't count the church's languages:", err));
 }
 
+// ---- Sheet music in the song editor (#175) ----
+// A song's music is a compressed MusicXML file (.mxl) kept in the song's `music` field (music.js reads it). The
+// editor's Music row, under Language, adds one, gives the saved file back (Download, to fix it in MuseScore),
+// replaces it, or takes it off. Under the row, a report says which parts of the song were found in the music and
+// which can't be, and while the words are typed each part gets a short note when its words no longer fit the notes.
+// The notes sit beside the part's text, never in it, and Save leaves them out (prepSaveSong).
+//
+// A picked file waits here, not in the song, until this editor's own Save. It belongs to this edit of this song
+// only: Cancel, Reset or leaving the editor throws it away, and nothing else that saves songs (an import, say)
+// can pick it up, because prepSaveSong hands it to saveSong itself.
+//   window.songEditMusic: null, {songId, music: {mxl, name, added, addedBy}}, or {songId, remove: true}
+window.songEditMusic = null;
+// The music this edit has now: a file picked here, none when it's being taken off, else the song's saved music
+function editorMusic() {
+  const pending = window.songEditMusic;
+  if (pending && pending.songId === window.song?._id) return pending.remove ? null : pending.music;
+  return window.Music?.has(window.song) ? window.song.music : null;
+}
+// For songEditState: what this edit changed about the music, if anything, so leaving asks first
+function editorMusicState() {
+  const pending = window.songEditMusic;
+  if (!pending) return '';
+  return pending.remove ? 'remove' : `${pending.music.name}|${pending.music.mxl.length}|${pending.music.added}`;
+}
+// Leaving the editor throws a picked file away (Save has used it by then; Cancel and a confirmed leave both get here)
+window.addEventListener('hashchange', () => setTimeout(() => { if (!window.songEditing) window.songEditMusic = null; }, 0));
+
+function addMusicRow(songElement) {
+  if (!window.Music || songElement.querySelector('.music-row')) return;
+  const after = songElement.querySelector('.lang-row') || songElement.querySelector('categories');
+  if (!after) return;
+  after.insertAdjacentHTML('afterend', `<div class="music-row">
+      <span class="music-label">Music:</span>
+      <span class="music-name" hidden></span>
+      <span class="music-buttons"></span>
+      <input type="file" class="music-file" accept=".mxl,.musicxml,.xml" hidden>
+    </div>
+    <div class="ref-note music-report" role="status" hidden></div>`);
+  const row = songElement.querySelector('.music-row');
+  const file = row.querySelector('.music-file');
+  row.addEventListener('click', e => {
+    const button = e.target.closest('[data-music]');
+    if (!button) return;
+    if (button.dataset.music === 'pick') file.click();
+    else if (button.dataset.music === 'download') downloadEditorMusic();
+    else if (button.dataset.music === 'remove') removeEditorMusic();
+  });
+  file.addEventListener('change', () => {
+    const picked = file.files[0];
+    file.value = ''; // so the same file can be picked again
+    if (picked) pickEditorMusic(picked);
+  });
+  // Parts added, joined, taken out or dragged into a new order, and languages added or taken off, change the fit
+  const song = songElement.querySelector('song');
+  if (song) new MutationObserver(scheduleMusicMarks).observe(song, { childList: true });
+  const langs = songElement.querySelector('.lang-row .lang-box');
+  if (langs) new MutationObserver(scheduleMusicMarks).observe(langs, { childList: true });
+  drawMusicRow();
+}
+// The Music row as it is now: the file's name and Download, Replace and Remove, or Add music
+function drawMusicRow() {
+  const row = document.querySelector('#song .music-row');
+  if (!row) return;
+  const music = editorMusic();
+  const name = row.querySelector('.music-name');
+  name.textContent = music ? music.name : ''; // anyone who edits the song names the file: always shown as text, never as page code
+  name.hidden = !music;
+  row.querySelector('.music-buttons').innerHTML = music
+    ? '<button type="button" class="btn btn-tiny" data-music="download" title="Save this music file, to open it in MuseScore">Download</button>'
+      + '<button type="button" class="btn btn-tiny" data-music="pick" title="Pick another music file in its place">Replace</button>'
+      + '<button type="button" class="btn btn-tiny" data-music="remove" title="Take the music off this song">Remove</button>'
+    : '<button type="button" class="btn btn-tiny" data-music="pick" title="Add the song\'s sheet music: a MusicXML file (.mxl) from MuseScore or another music program">Add music</button>';
+  refreshMusicMarks();
+}
+async function pickEditorMusic(file) {
+  const songId = window.song?._id;
+  let made;
+  try {
+    made = await Music.fromFile(file);
+  } catch (err) {
+    showError(err?.message || "This music file couldn't be used.");
+    return;
+  }
+  if (!window.songEditing || window.song?._id !== songId) return; // the editor closed while the file was read
+  // The save rules want a name of 200 letters or less, without < or > (database/validate.js)
+  let name = String(made.name || '').replace(/[<>]/g, '').trim() || 'music.mxl';
+  if (name.length > 200) name = name.slice(0, 196) + '.mxl';
+  window.songEditMusic = { songId, music: { mxl: made.mxl, name, added: Date.now(), addedBy: window.user?._id } };
+  drawMusicRow();
+}
+function removeEditorMusic() {
+  window.songEditMusic = window.Music?.has(window.song) ? { songId: window.song._id, remove: true } : null; // a file only picked here just goes
+  drawMusicRow();
+}
+// The music file as it was picked or saved, under its own name
+function downloadEditorMusic() {
+  const music = editorMusic();
+  if (!music) return;
+  let bytes;
+  try {
+    const text = atob(music.mxl);
+    bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  } catch (err) {
+    showError("This music file couldn't be downloaded: it's damaged.");
+    return;
+  }
+  download(bytes, music.name || 'music.mxl', 'application/vnd.recordare.musicxml');
+}
+// The song's parts as they are in the editor now, the way Save will keep them: [[{type}, [line HTML…]]…]
+function currentEditorContent() {
+  const holder = document.createElement('template');
+  return [...document.querySelectorAll('#song .song-card song > .wrap')].map(wrap => {
+    const chunk = wrap.querySelector('chunk');
+    holder.innerHTML = chunk ? editedChunkLines(chunk) : '';
+    const lines = [...holder.content.querySelectorAll('line')].map(line => line.innerHTML.replace(/\n/g, '')).filter(html => html.trim());
+    return [{ type: (wrap.querySelector('select[name="types"]')?.value || chunk?.getAttribute('type') || 'verse').toLowerCase() }, lines];
+  });
+}
+// The notes for one part of the song, from Music's fit: [{text, problem}]. Nothing when it fits as it is.
+function musicPartNotes(part, content) {
+  if (part.status === 'comment' || part.reason === 'empty') return [];
+  if (part.reason === 'not-in-file') return [{ text: 'Not in the music: this part will show as words.', problem: true }];
+  const lineSays = line => `Line ${line.index + 1}: ${String(line.say || '').replace(/: shows as words$/, '')}.`;
+  if (part.status === 'words') {
+    const bad = part.lines.filter(line => line.level === 'bad');
+    return [...bad.map(line => ({ text: lineSays(line), problem: true })),
+      { text: bad.length ? 'So this part will show as words, not music.'
+        : "This part's lines don't line up with the music (a line was added or taken out), so it will show as words.", problem: true }];
+  }
+  const notes = [];
+  if (part.borrowedFrom != null) notes.push({ text: `Not in the music: sung to the music of ${Music.partName(content, part.borrowedFrom)}.` });
+  part.lines.filter(line => line.level === 'warn').forEach(line => notes.push({ text: lineSays(line) }));
+  return notes;
+}
+// While words are typed: check again once the typing stops for a moment
+let musicMarksTimer = null;
+function scheduleMusicMarks() {
+  clearTimeout(musicMarksTimer);
+  if (!window.songEditing || !editorMusic()) return;
+  musicMarksTimer = setTimeout(refreshMusicMarks, 400);
+}
+document.addEventListener('input', e => {
+  if (e.target.closest?.('#song chunk.pre')) scheduleMusicMarks();
+});
+document.addEventListener('change', e => { // a part's type
+  if (e.target.matches?.('#song .wrap > select[name="types"]')) scheduleMusicMarks();
+});
+// The report under the Music row, and each part's note, from Music.check on the words as they are now
+let musicMarksRun = 0;
+async function refreshMusicMarks() {
+  clearTimeout(musicMarksTimer);
+  const card = document.querySelector('#song .song-card');
+  const report = card?.querySelector('.music-report');
+  if (!report) return;
+  const run = ++musicMarksRun;
+  const music = editorMusic();
+  const pending = window.songEditMusic?.songId === window.song?._id ? window.songEditMusic : null;
+  const clearNotes = () => card.querySelectorAll('.music-fit').forEach(note => note.remove());
+  if (!music) {
+    clearNotes();
+    report.hidden = !pending?.remove;
+    report.textContent = pending?.remove ? 'The music comes off this song when you save.' : '';
+    return;
+  }
+  const content = currentEditorContent();
+  const langs = [...card.querySelectorAll('.lang-row [data-lang]')].map(chip => chip.dataset.lang);
+  const song = { ...window.song, content, music };
+  if (pending) song._id = `${window.song._id}~picked${pending.music.added}`; // a picked file is read on its own, not mixed up with the saved one
+  if (langs.length) song.langs = langs;
+  else delete song.langs; // the church's usual language (or what the letters show)
+  let result;
+  try {
+    result = await Music.check(song, content);
+  } catch (err) {
+    console.error("Couldn't check the music against the words:", err);
+    result = { problem: 'unreadable', summary: [Music.SAY.unreadable], fit: null, placed: [], cantPlace: [], notInMusic: [] };
+  }
+  if (run !== musicMarksRun || !card.isConnected) return; // a newer check has started, or the editor closed
+  // The report: Placed, Couldn't place (in red), Not in the music, in the order Music.check says them
+  const kinds = [];
+  if (!result.problem) {
+    if (result.placed.length) kinds.push('');
+    if (result.cantPlace.length) kinds.push('problem');
+    if (result.notInMusic.length) kinds.push('');
+  }
+  const lines = [];
+  if (pending) lines.push(['', 'Not saved yet: the music is added to the song when you save.']);
+  result.summary.forEach((text, i) => lines.push([result.problem ? 'problem' : kinds[i] || '', text]));
+  if (!result.problem && !result.summary.length) lines.push(['problem', "The song has no words to find in the music yet, so it shows as words."]);
+  report.innerHTML = lines.map(([kind, text]) => `<div${kind ? ` class="${kind}"` : ''}>${escapeHtml(text)}</div>`).join('');
+  report.hidden = false;
+  // Each part's notes, under its words
+  clearNotes();
+  if (!result.fit || result.problem) return;
+  const wraps = [...card.querySelectorAll('song > .wrap')];
+  result.fit.parts.forEach((part, i) => {
+    if (!wraps[i]) return;
+    musicPartNotes(part, content).forEach(note => {
+      const p = document.createElement('p');
+      p.className = 'row-hint music-fit' + (note.problem ? ' problem' : '');
+      p.textContent = note.text;
+      wraps[i].append(p);
+    });
+  });
+}
+
 async function editSong() {
+  window.songEditMusic = null; // a file picked in an earlier edit (or before a Reset) isn't this edit's
   await loadSong(window.song._id);
   if (window.song._deleted) { // a deleted song is restored, not edited (#69); this only happens with a typed ?edit link
     notyf.error('This song was deleted. Restore it to edit it.', 'red');
@@ -4640,7 +4851,7 @@ async function editSong() {
     <div class="edit_buttons save-bar">
       <button data-song data-reset class="btn" title="Throw away your changes and start this song's edit over" onclick="resetSongEdit()">Reset</button>
       <a ${window.song._id === 's-new-song' ? 'data-songbook' : 'data-song'} data-cancel class="btn"
-              onclick="window.songEditing=false; delete window.song; window.location.hash=this.getAttribute('href');">Cancel</a>
+              onclick="window.songEditing=false; window.songEditMusic=null; delete window.song; window.location.hash=this.getAttribute('href');">Cancel</a>
       <button data-song data-save class="btn" onclick="prepSaveSong(this)">Save</button>
     </div>`; // Reset off at the left, away from the others; Cancel, then Save at the right, as in the app's dialogs
   
@@ -4716,6 +4927,7 @@ async function editSong() {
   // its languages (#90), under its categories
   await loadChurchLang();
   addLangRow(songElement, window.song);
+  addMusicRow(songElement); // its sheet music (#175), under its languages
 
   songCategories.addEventListener('click', function() {
     const songEdit = document.getElementById('song-edit');
@@ -4841,6 +5053,7 @@ function songEditState() {
     [...document.querySelectorAll('#categories [type="checkbox"]')].map(box => box.checked),
     !!document.getElementById('ccli-checkbox')?.checked,
     [...card.querySelectorAll('.lang-row [data-lang]')].map(chip => chip.dataset.lang), // #90
+    editorMusicState(), // a music file picked, or Remove (#175)
   ]);
 }
 function songEditChanged() { return !window.songEditSnapshot || songEditState() !== window.songEditSnapshot; }
@@ -5177,6 +5390,8 @@ async function prepSaveSong() {
   const editor = document.querySelector('#song .song-card'); // the card: its header holds the title
   const songElement = editor.cloneNode(true);
   songElement.querySelectorAll('.edit-hint').forEach(hint => hint.remove()); // the editor's how-to, not the song
+  // the music row, its report and the notes on each part (#175) aren't the song either
+  songElement.querySelectorAll('.music-row, .music-report, .music-fit').forEach(el => el.remove());
   const ccliCheckbox = document.getElementById('ccli-checkbox');
   const ccliElement = songElement.querySelector('cclis');
 
@@ -5195,11 +5410,13 @@ async function prepSaveSong() {
     ccliElement.textContent = '';
   }
 
-  // Save the song
+  // Save the song, with a music file picked or removed in this edit of it (#175)
   const openSong = window.song;
+  const musicChange = window.songEditMusic?.songId === openSong._id ? window.songEditMusic : null;
   try {
     delete window.song;
-    await saveSong(openSong._id, songElement);
+    await saveSong(openSong._id, songElement, true, { music: musicChange });
+    window.songEditMusic = null;
     clearStickyError('save the song'); // an earlier failed try's message
   } catch (error) {
     // Back to the editor, edits intact

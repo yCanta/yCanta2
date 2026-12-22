@@ -2106,8 +2106,10 @@ async function changeOwnPassword(username, change) {
 }
 
 // songElement: the open song's card (its title is in the card's header), or a song read from a yCanta v1 file
-// (its title is in <stitle>)
-function saveSong(song_id, songElement = document.querySelector('#song .song-card'), change_url = true) {
+// (its title is in <stitle>). music: the song editor's change to the song's sheet music (#175), handed in by
+// prepSaveSong: {music: {mxl, name, added, addedBy}} for a file picked, {remove: true} to take it off. Without it
+// (every other save, a yCanta 1 import too) the song keeps the music it has.
+function saveSong(song_id, songElement = document.querySelector('#song .song-card'), change_url = true, { music = null } = {}) {
 
   return new Promise(async (resolve, reject) => {
     let new_song = false;
@@ -2158,6 +2160,10 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
         if (langs.length) song.langs = langs;
         else delete song.langs; // the church's usual language
       }
+
+      // Its sheet music (#175), only when the editor's Save changed it
+      if (music?.remove) delete song.music;
+      else if (music?.music) song.music = { ...music.music };
 
       // The search text is built when the song is shown (#90, songSearchText in lib.js), not saved
       delete song.search;
@@ -2615,7 +2621,8 @@ function versionSummary(id, v, titles) {
     const chunks = (v.content || []).map(([info, lines]) =>
       `<p><small>${escapeHtml(info?.type || 'verse')}</small><br>${(lines || []).map(line => escapeHtml(lineText(line))).join('<br>')}</p>`);
     return `<p><b>${escapeHtml(v.title || '')}</b>${v.key ? ` <small>Key: ${escapeHtml(v.key)}</small>` : ''}<br>
-      <small>${escapeHtml((v.authors || []).filter(Boolean).join(', '))}</small></p>${chunks.join('')}`;
+      <small>${escapeHtml((v.authors || []).filter(Boolean).join(', '))}</small>${v.music?.name ? `<br>
+      <small>Music: ${escapeHtml(v.music.name)}</small>` : ''}</p>${chunks.join('')}`; // versions that differ only in their music (#175) can be told apart
   }
   // a song with a video picked for this songbook has a pin, as in the songbook (#152)
   const songs = (v.songrefs || []).map(ref => ref.id === 'section' ? escapeHtml(`— ${ref.title || 'Section'} —`)

@@ -2067,11 +2067,25 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
    box looks like a text box (the filter chips' thin edge) with the languages in it as chips and the typing after
    them, and it's only as wide as what's in it. What can be added drops down right under it, as a menu: the
    account menu's items, each with a "+", over the page like the app's other layers. */
-.song .edit .lang-row {
+.song .edit .lang-row,
+.song .edit .music-row { /* the song's sheet music (#175), the same way under it: "Music:", the file's name, its buttons */
   display: flex;
   align-items: center;
   gap: .4rem;
   margin-bottom: 1rem;
+}
+.song .edit .music-row {
+  flex-wrap: wrap; /* a long file name, then the buttons, on a phone */
+}
+.song .edit .music-row .music-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.song .edit .music-row .btn-tiny {
+  margin: 0 !important; /* the row's gap spaces them */
+}
+.song .edit .music-report {
+  margin-top: -.5rem; /* close under the row it reports on */
 }
 .lang-row .lang-field {
   position: relative;

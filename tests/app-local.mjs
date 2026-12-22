@@ -795,6 +795,65 @@ try {
   ok(adminView.alice === 'admin' && adminView.eddie === 'editor' && adminView.leo === 'viewer' && !/older|tag/i.test(adminView.text),
     'Admin panel: levels come from the lists only, with no note about older tags', JSON.stringify({ ...adminView, text: adminView.text.slice(0, 200) }));
 
+  // 8. Sheet music in the song editor (#175): a song with the Old 100th's words gets the Old 100th's MusicXML
+  // (tests/music/old100.musicxml, public domain). The report says where its verses go, Save puts the music on
+  // the server copy, and Remove takes it off again.
+  const OLD100 = [['All people that on earth do dwell,', 'Sing to the Lord with cheerful voice;', 'Him serve with fear, his praise forth tell;', 'Come ye before him and rejoice.'],
+    ['The Lord, ye know, is God indeed;', 'Without our aid he did us make;', 'We are his folk, he doth us feed,', 'And for his sheep he doth us take.']];
+  const musicId = `s-${Date.now()}-music`;
+  const musicNow = Date.now();
+  const musicPut = await req(as('alice'), 'PUT', `${DB}/${musicId}`, {
+    _id: musicId, title: `${RUN} Old 100th`, authors: ['William Kethe'], scripture_ref: [''], introduction: '', key: 'G', categories: [''],
+    cclis: false, copyright: '', yt: '', chords: '', langs: ['en'], content: OLD100.map(lines => [{ type: 'verse' }, lines]),
+    added: musicNow, addedBy: 'u-alice', edited: musicNow, editedBy: 'u-alice' });
+  if (musicPut.status === 201) made.push(musicId);
+  ok(musicPut.status === 201, 'music: a song with the Old 100th words is made on the server', JSON.stringify(musicPut.json));
+  await until(`db.get('${musicId}').then(() => true, () => false)`, 'the Old 100th song to reach this browser', 20000);
+  const openMusicEditor = async () => {
+    await ev(`location.hash = '#sb-allSongs&${musicId}'`);
+    await until(`document.querySelector('#song .song-card')?.dataset.id === '${musicId}'`, 'the Old 100th song');
+    await ev(`location.hash = '#sb-allSongs&${musicId}?edit'`);
+    await until(`!!document.querySelector('#song .music-row') && window.songEditing`, "the song editor's Music row");
+    await sleep(1000); // the columns finish moving
+  };
+  await openMusicEditor();
+  ok((await ev(`document.querySelector('#song .music-row').innerText`)).includes('Add music'), 'music: a song without music offers Add music');
+  const { root } = await send('DOM.getDocument', { depth: -1 });
+  const { nodeId: fileInput } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#song .music-file' });
+  await send('DOM.setFileInputFiles', { nodeId: fileInput, files: [join(ROOT, 'tests', 'music', 'old100.musicxml')] });
+  await until(`/Placed/.test(document.querySelector('#song .music-report')?.innerText || '')`, 'the music report', 15000).catch(() => {});
+  const musicReport = await ev(`document.querySelector('#song .music-report')?.innerText || ''`);
+  ok(musicReport.includes('Placed: Verse 1, Verse 2.'), 'music: the report says where the verses go', musicReport);
+  ok((await ev(`document.querySelector('#song .music-name')?.textContent`)) === 'old100.mxl', 'music: the row shows the file, compressed (.mxl)');
+  // a verse three syllables too long gets a red note under it, outside its words
+  await ev(`(() => { const c = document.querySelectorAll('#song song > .wrap chunk')[1]; c.textContent = c.textContent.replace('he did us make;', 'he did make every one of us;');
+    c.dispatchEvent(new InputEvent('input', { bubbles: true })); return 'ok'; })()`);
+  await until(`!!document.querySelector('#song song > .wrap .music-fit.problem')`, 'the note on the changed verse', 5000).catch(() => {});
+  ok(await ev(`(() => { const n = document.querySelector('#song song > .wrap .music-fit.problem'); return !!n && !n.closest('chunk') && n.closest('.wrap') === document.querySelectorAll('#song song > .wrap')[1]; })()`),
+    'music: a line three syllables too long gets a red note under its verse');
+  await ev(`(() => { const c = document.querySelectorAll('#song song > .wrap chunk')[1]; c.textContent = c.textContent.replace('he did make every one of us;', 'he did us make;');
+    c.dispatchEvent(new InputEvent('input', { bubbles: true })); return 'ok'; })()`);
+  await until(`!document.querySelector('#song .music-fit')`, 'the note to go', 5000).catch(() => {});
+  await click('#song .edit_buttons [data-save]');
+  await until(`!location.hash.includes('?edit') && !!document.querySelector('#song .song-card[data-rev^="2-"]')`, 'the song saved with its music');
+  const withMusic = await remoteWhen(musicId, d => !!d.music);
+  ok(withMusic.music?.name === 'old100.mxl' && /^UEs/.test(withMusic.music.mxl || '') && withMusic.music.addedBy === 'u-alice', 'music: Save puts it on the server copy',
+    JSON.stringify({ ...withMusic.music, mxl: withMusic.music?.mxl?.length }));
+  ok(JSON.stringify(withMusic.content) === JSON.stringify(OLD100.map(lines => [{ type: 'verse' }, lines])), 'music: the words are saved as they were, without the notes');
+  // read back (this test signs in without "Keep me logged in", so a page reload would sign out): away and back,
+  // the editor shows the saved file from the device's copy
+  await ev(`location.hash = '#songbooks'`);
+  await until(`location.hash === '#songbooks' && !window.songEditing`, 'the songbooks list');
+  ok((await ev(`db.get('${musicId}').then(d => d.music?.name)`)) === 'old100.mxl', "music: the device's copy has it too");
+  await openMusicEditor();
+  ok((await ev(`document.querySelector('#song .music-name')?.textContent`)) === 'old100.mxl', 'music: opened again, the editor shows the saved music');
+  await click('#song .music-row [data-music="remove"]');
+  ok((await ev(`document.querySelector('#song .music-report')?.innerText || ''`)).includes('comes off'), 'music: Remove says it comes off when saved');
+  await click('#song .edit_buttons [data-save]');
+  await until(`!location.hash.includes('?edit') && !!document.querySelector('#song .song-card[data-rev^="3-"]')`, 'the song saved without its music');
+  const noMusic = await remoteWhen(musicId, d => d._rev.startsWith('3-'));
+  ok(noMusic._rev.startsWith('3-') && !('music' in noMusic), 'music: Remove then Save takes it off the server copy', noMusic._rev);
+
   // 9. Each person gets their own copy of a church on a device (#139). Make an old-style shared copy (as
   // the app kept one before) holding alice's songs, a change the server never got, alice's device record
   // and eddie's. Signing in again with "Keep me logged in" makes "church_a(remote)~alice", started from
