@@ -1903,7 +1903,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   padding-bottom: 1rem;
   margin-bottom: -1rem;
 }
-/* The Key button and the Chords switch under a song's title (#143). The button shows the key, so the
+/* The Key button under a song's title (#143). The button shows the key, so the
    <key> itself only shows while editing the song. */
 #keyToggleFilter > key {
   display: none;
@@ -1912,8 +1912,25 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   display: inline-block;
 }
 #song.edit #keyToggle,
-#song.edit #keyToggleFilter .switch,
 #song.edit .transpose-keys {
+  display: none;
+}
+/* The Words, Chords, Music switch under a song's title (#175). The editor shows plain words and chords
+   whatever was picked, so it has no switch. */
+.song-show-row {
+  margin: 0 0 .75rem;
+}
+.song-show .icon {
+  margin-right: .2rem;
+  vertical-align: -.15em;
+}
+.song-show-note {
+  margin: -.25rem 0 .75rem;
+  color: var(--light-text-color);
+  font-size: .9em;
+}
+#song.edit .song-show-row,
+#song.edit .song-show-note {
   display: none;
 }
 #keyToggle {
@@ -1952,7 +1969,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   cursor: pointer;
   user-select: none;
 }
-#keyToggleFilter .switch, /* beside the key and in the Preview: quieter */
+/* in the Preview: quieter */
 #chunkPreview .switch {
   font-size: .9em;
   color: var(--light-text-color);
@@ -3264,6 +3281,11 @@ body.present.songList #presentation {
 .seg button[aria-pressed="true"] {
   background: var(--song-color);
   font-weight: bold;
+}
+.seg button[aria-disabled="true"] { /* a choice this song can't give (Chords on a song with no chords) */
+  opacity: .45;
+  box-shadow: none;
+  cursor: default;
 }
 .seg button:focus-visible {
   outline: 2px solid var(--text-color);

@@ -145,6 +145,14 @@
                 </div><br>
               </div>
               <div class="content">
+                <b>When I open a song, show</b><br><br>
+                <span class="seg" id="show_song_as" role="group" aria-label="When I open a song, show">
+                  <button type="button" data-show="words" aria-pressed="true" onclick="setSongShowSetting('words')">Words</button>
+                  <button type="button" data-show="chords" aria-pressed="false" onclick="setSongShowSetting('chords')">Chords</button>
+                  <button type="button" data-show="music" aria-pressed="false" onclick="setSongShowSetting('music')">Music</button>
+                </span><br><br>
+              </div>
+              <div class="content">
                 <label>
                   <b>Font Size:</b> <output id="fontSizeOutput">16px</output><br><br>
                   <input type="range" min="12" max="22" value="16" id="fontSize" name="fontSize" list="tickmarks" onchange="document.getElementById('fontSizeOutput').value=this.value+'px'; document.documentElement.style.fontSize = this.value+'px'; localStorage.setItem(window.user._id+'fontSize', this.value); logData('fontSize', this.value);" style="width:100%; display: block;">

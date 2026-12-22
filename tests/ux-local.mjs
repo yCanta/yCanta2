@@ -801,6 +801,102 @@ try {
   ok(await ev(`JSON.parse(localStorage.getItem('spanishSkips.' + window.dbName) || '[]').every(i => !i.startsWith('s-${ts}-'))`), 'one at a time: skips are kept on this device, tagged songs are not among them');
   await sleep(400);
 
+  // ---- the Words, Chords, Music switch under a song's title (#175) ----
+  {
+    const sid = `s-${now}-sw1`, sid2 = `s-${now}-sw2`, bid = `sb-${now}-sw`;
+    const chordy = id => ({ _id: id, title: `${RUN} Chordy`, authors: ['UX Author'], scripture_ref: [''], introduction: '', key: 'G', categories: [''],
+      cclis: false, copyright: '', yt: '', chords: 'chords', search: `t:${RUN} Chordy\0`,
+      content: [[{ type: 'verse' }, ['<c>G</c>Amazing <c>C</c>grace, how sweet']]], added: now, addedBy: 'u-alice', edited: now, editedBy: 'u-alice' });
+    const plain = { ...chordy(sid2), title: `${RUN} Plain`, chords: '', search: `t:${RUN} Plain\0`, content: [[{ type: 'verse' }, ['Just words here']]] };
+    const rs = [await req('PUT', `${DB}/${sid}`, chordy(sid)), await req('PUT', `${DB}/${sid2}`, plain),
+      await req('PUT', `${DB}/${bid}`, { _id: bid, title: `${RUN} Switch Book`, songrefs: [{ id: sid, status: 'n' }, { id: sid2, status: 'n' }],
+        added: now, addedBy: 'u-alice', edited: now, editedBy: 'u-alice' })];
+    [sid, sid2, bid].forEach((docId, i) => rs[i].status === 201 && made.push(docId));
+    await until(`db.get('${bid}').then(() => true, () => false)`, 'the switch test songbook to reach this browser', 20000);
+    const openSong = id => go(`#${bid}&${id}`, `document.querySelector('#song .song-card')?.dataset.id === '${id}'`, 'the song');
+    const shows = () => ev(`[...document.querySelectorAll('#song .song-show button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.show).join()`);
+    const chordsShown = () => ev(`!document.getElementById('song').classList.contains('nochords')`);
+    const note = () => ev(`(() => { const n = document.querySelector('#song .song-show-note'); return n && !n.hidden ? n.textContent : ''; })()`);
+    const saved = () => ev(`window.user.showSongAs || ''`);
+    const serverSaved = async want => {
+      for (let tries = 0; tries < 40; tries++) { // the profile goes up to the server by sync
+        if (((await req('GET', `${DB}/u-alice`)).json?.showSongAs || '') === want) return true;
+        await sleep(250);
+      }
+      return false;
+    };
+    await ev(`saveUserSettings({ showSongAs: '' }), 'ok'`); // start the way someone who never picked does
+    await sleep(500);
+
+    await openSong(sid);
+    const row = await ev(`(() => { const r = document.querySelector('#song .song-card song .song-show-row'); return { labels: [...document.querySelectorAll('#song .song-show button')].map(b => b.textContent.trim()),
+      first: r?.previousElementSibling === null, switchInKeyList: !!document.getElementById('chordSwitch') || !!document.querySelector('#keyToggleFilter .switch') }; })()`);
+    ok(JSON.stringify(row.labels) === '["Words","Chords","Music"]' && row.first, 'the switch: Words, Chords, Music, first thing under the song title', JSON.stringify(row));
+    ok(!row.switchInKeyList, 'the switch: the Chords switch is gone from the Key list');
+    ok(await shows() === 'words' && !await chordsShown(), 'the switch: someone who never picked sees Words, chords hidden');
+    await click('#song .song-show [data-show="chords"]');
+    ok(await shows() === 'chords' && await chordsShown() && await saved() === 'chords', 'the switch: Chords shows the chords and is saved in the profile', `${await shows()} ${await saved()}`);
+    ok(await serverSaved('chords'), 'the switch: the choice reaches the profile on the server (showSongAs)');
+
+    await openSong(sid2);
+    const nc = await ev(`(() => { const b = document.querySelector('#song .song-show [data-show="chords"]'); return { disabled: b.getAttribute('aria-disabled'), title: b.title }; })()`);
+    ok(nc.disabled === 'true' && /no chords/.test(nc.title) && await shows() === 'words', 'the switch: a song with no chords greys out Chords and shows Words', JSON.stringify(nc));
+    await click('#song .song-show [data-show="chords"]');
+    ok(await shows() === 'words' && await saved() === 'chords', 'the switch: tapping the greyed Chords does nothing, and the saved choice stays Chords');
+    await openSong(sid);
+    ok(await shows() === 'chords' && await chordsShown(), 'the switch: the choice carries to the next song that has chords');
+
+    await click('#song .song-show [data-show="music"]');
+    ok(await shows() === 'music' && await note() === 'No music for this song. Showing chords.' && await chordsShown() && await saved() === 'music',
+      'the switch: Music on a song with no music shows its chords with a quiet line, and is saved', `${await shows()} | ${await note()}`);
+    await openSong(sid2);
+    ok(await note() === 'No music for this song. Showing words.' && !await chordsShown(), 'the switch: the same on a song with no chords says it shows words', await note());
+    await openSong(sid);
+    await click('#song .song-show [data-show="words"]');
+    ok(await note() === '' && await shows() === 'words' && !await chordsShown(), 'the switch: Words hides the chords and the line');
+
+    // a key picked in Words shows the chords for this song only, and nothing else undoes that (the star saves the profile too)
+    await click('#keyToggle');
+    await click('#keyToggleContainer .transpose-keys a:not(.selected)');
+    ok(await shows() === 'chords' && await chordsShown() && await saved() === 'words', 'the Key list: picking a key in Words shows chords for this song, not saved', `${await shows()} ${await saved()}`);
+    await click('#song .star');
+    await sleep(1500);
+    ok(await shows() === 'chords' && await chordsShown(), 'the switch: starring the song (a profile save) does not undo that');
+    await click('#song .star'); // star off again
+
+    // another device changes the choice: the open song follows; a change to something else does not move it
+    const profile = (await req('GET', `${DB}/u-alice`)).json;
+    await req('PUT', `${DB}/u-alice`, { ...profile, showSongAs: 'chords' });
+    await until(`window.user.showSongAs === 'chords'`, 'the other device\'s choice to sync down', 15000);
+    await sleep(400);
+    ok(await shows() === 'chords' && await chordsShown(), 'the switch: a choice made on another device is applied to the open song');
+    await click('#song .song-show [data-show="words"]');
+    await sleep(1500);
+    ok(await shows() === 'words' && !await chordsShown(), 'the switch: Words stays after its own save comes back through sync');
+
+    // Settings: the same choice
+    await go('#', `!!document.getElementById('username_legend')`, 'home');
+    await click('#username_legend');
+    await click('#account_menu [data-open="appSettings"]');
+    await sleep(500);
+    const setting = () => ev(`[...document.querySelectorAll('#show_song_as button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.show).join()`);
+    ok(await setting() === 'words', 'settings: "When I open a song, show" has the saved choice pressed', await setting());
+    await click('#show_song_as [data-show="chords"]');
+    ok(await setting() === 'chords' && await saved() === 'chords', 'settings: picking Chords there saves it', `${await setting()} ${await saved()}`);
+    await openSong(sid);
+    ok(await shows() === 'chords' && await chordsShown(), 'settings: the next song opens as Chords');
+
+    // the editor has no switch and never shows music, whatever was picked
+    await click('#song .song-show [data-show="music"]');
+    await go(`#${bid}&${sid}?edit`, `!!document.querySelector('#song .edit_buttons') && document.getElementById('song').classList.contains('edit')`, 'the song editor');
+    const ed = await ev(`(() => { const r = document.querySelector('#song .song-show-row'); return { rowShown: !!r && r.getClientRects().length > 0, music: document.getElementById('song').classList.contains('music') }; })()`);
+    ok(!ed.rowShown && !ed.music, 'the editor: no Words, Chords, Music switch, and no music', JSON.stringify(ed));
+    await go(`#${bid}&${sid}`, `document.querySelector('#song .song-card')?.dataset.id === '${sid}' && !document.querySelector('#song .edit_buttons')`, 'the song after the editor');
+    ok(await ev(`!!document.querySelector('#song .song-show-row')?.getClientRects().length`) && await shows() === 'music', 'the switch: back from the editor it is there again, as picked');
+    await ev(`saveUserSettings({ showSongAs: '' }), 'ok'`); // leave the profile as it was
+    await sleep(500);
+  }
+
   // ---- a phone: the swipe tip, once; the + menu turns into × ----
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, screenWidth: 390, screenHeight: 844 });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

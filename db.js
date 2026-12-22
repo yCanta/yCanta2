@@ -624,8 +624,15 @@ function dbChanges() {
       window.users[change.doc._id] = change.doc.name;
 
       if (change.doc._id === window.user._id) {
+        const showBefore = songShowChoice();
         window.user = change.doc;
         updateUser();
+        // How songs show (#175) was changed on another device: the open song follows. Only then: starring a
+        // song or renaming yourself also saves this record, and must not undo a key pick (chords for this
+        // song only) or flip the view back. A change saved here comes back too, so it is skipped the same
+        // way as the "User Updated" note below.
+        if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev) && songShowChoice() !== showBefore
+            && !window.songEditing) applySongShow(songShowChoice());
         if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
           notyf.info(`User Updated "${escapeHtml(change.doc.name)}"`, 'var(--edit-color)');
         }
@@ -2303,9 +2310,10 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
           ${song_rev ? `<p class="rev-note">Old version${song.editedBy ? ', saved by ' + escapeHtml(window.users?.[song.editedBy] || song.editedBy.replace(/^u-/, '')) : ''}${song.edited ? ', ' + formatDate(song.edited) : ''}.</p>` : ''}
           ${deleted ? `<p class="deleted-note">Deleted${song.deletedBy ? ' by ' + escapeHtml(window.users?.[song.deletedBy] || song.deletedBy.replace(/^u-/, '')) : ''}${song.deletedAt ? ', ' + formatDate(song.deletedAt) : ''}.
             ${song.deletedAt && canEdit(song) ? `<button class="btn btn-tiny" onclick="restoreOpenSong(this)">${icon('undo')} Restore</button>` : ''}</p>` : ''}
+          ${!side ? songShowRowHtml() : ''}
           <authors><author>${shown.authors.join('</author>, <author>')}</author></authors>
           <scripture_ref><scrip_ref>${shown.scripture_ref.join('</scrip_ref>, <scrip_ref>')}</scrip_ref></scripture_ref>
-          ${!side ? `<span id="keyToggleContainer"><span id="keyToggleFilter">` : ''}<key>${shown.key}</key>${!side ? `<button id="keyToggle" type="button" aria-expanded="false" title="Change the key">Key: <b class="key-name">${shown.key}</b><span class="chevron" aria-hidden="true"></span></button><label class="switch" hidden><input type="checkbox" id="chordSwitch"><span class="switch-track" aria-hidden="true"></span>Chords</label></span></span>` : ''}
+          ${!side ? `<span id="keyToggleContainer"><span id="keyToggleFilter">` : ''}<key>${shown.key}</key>${!side ? `<button id="keyToggle" type="button" aria-expanded="false" title="Change the key">Key: <b class="key-name">${shown.key}</b><span class="chevron" aria-hidden="true"></span></button></span></span>` : ''}
           <categories><cat>${shown.categories.sort().join('</cat>, <cat>')}</cat></categories>
           <cclis>${(song.cclis ? (!isNaN(song.cclis) ? 'CCLI Song #: ' + shown.cclis : 'In CCLI') : '')}</cclis>
           ${!side && song._id !== 's-new-song' ? '<p class="version-overlap" hidden></p>' : ''}
@@ -2398,7 +2406,7 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
       document.querySelector('#song .edit_buttons')?.remove();
 
       if (!song_rev) {
-        bindKeyAndChords();
+        bindKeyAndShow();
         showVersionPill(); // its other versions (#90), once they're read
       }
       if (document.getElementById('dialog').style.display === "block" && 

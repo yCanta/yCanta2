@@ -1366,15 +1366,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   });
 
-  // chord toggling
-  document.body.addEventListener('click', function(e) {
-    if (e.target.classList.contains('toggle-chords')) {
-      const shown = !document.getElementById('song').classList.toggle('nochords');
-      const chordSwitch = document.getElementById('chordSwitch');
-      if (chordSwitch) chordSwitch.checked = shown;
-    }
-  });
-
   // The Present button: delegated, because #present is re-created each time a songbook renders. It always
   // presents in the page (#53): a second screen gets a mirrored window from the presentation's help, and
   // "Download" there makes a file that opens anywhere.
@@ -1796,6 +1787,7 @@ async function updateUser() {
     html += `${word[0]}<span class="closing">${word.substring(1)} </span>`;
   }
   usernameContainer.innerHTML = html;
+  showSongShowSetting(); // Settings: how songs show (#175)
 
   // Build user profile content
   // the pencil beside the name changes it (the name others see)
@@ -4320,14 +4312,95 @@ function addToSongAdder(values) {
   if (item?.elm) bindAdderSong(item.elm);
 }
 
-// Under an open song: the Key button opens and closes the key list, and picking a key closes it and shows
-// the chords. The Chords switch, there only when the song has chords, shows and hides them (#143).
-function bindKeyAndChords() {
+// ---- How a song shows: Words, Chords or Music (#175) ----
+// One switch under the song's title. The choice is saved in the person's profile (showSongAs on the u- doc),
+// so it follows them from song to song and from device to device. Someone who never picked sees Words.
+const SONG_SHOW_MODES = ['words', 'chords', 'music'];
+function songShowChoice() {
+  const saved = window.user?.showSongAs;
+  return SONG_SHOW_MODES.includes(saved) ? saved : 'words';
+}
+
+// The switch's markup, put first in an open song's <song> by loadSong (db.js)
+function songShowRowHtml() {
+  return `<div class="song-show-row"><span class="seg song-show" role="group" aria-label="Show this song as">`
+    + `<button type="button" data-show="words" aria-pressed="false">Words</button>`
+    + `<button type="button" data-show="chords" aria-pressed="false">Chords</button>`
+    + `<button type="button" data-show="music" aria-pressed="false">${icon('music')} Music</button>`
+    + `</span></div><p class="song-show-note" hidden></p>`;
+}
+
+// Is this song being edited? loadSong runs for the editor before the page says so (editSong calls it first),
+// so the address is checked too. The editor shows plain words and chords, whatever was picked.
+function songInEditor() {
+  return !!window.songEditing || !!document.getElementById('song')?.classList.contains('edit')
+    || location.hash.slice(1).split('&').some(piece => piece.startsWith('s-') && /\?edit\b/.test(piece));
+}
+
+// Show the open song as words, chords or music. save: the person picked it, so keep it in their profile.
+// A pick the song can't honor still shows something useful: Chords on a song with no chords shows Words,
+// and Music on a song with no music shows chords (or words) with one quiet line saying so, so someone going
+// through a set never lands on a blank page. What they picked stays saved either way.
+function applySongShow(mode, { save = false } = {}) {
+  const songColumn = document.getElementById('song');
+  const row = songColumn?.querySelector('.song-show');
+  if (!row) return;
+  if (songInEditor()) { // the editor never draws music, and hides the switch
+    songColumn.classList.remove('music');
+    return;
+  }
+  if (!SONG_SHOW_MODES.includes(mode)) mode = 'words';
+  const hasChords = !!row.closest('song')?.querySelector('c');
+  const hasMusic = !!(window.Music?.has && window.Music.has(window.song)); // music.js arrives later in #175
+  let showing = mode === 'chords' && !hasChords ? 'words' : mode;
+  let note = '';
+  if (mode === 'music' && !hasMusic) {
+    showing = hasChords ? 'chords' : 'words';
+    note = `No music for this song. Showing ${showing}.`;
+  }
+  songColumn.classList.toggle('nochords', showing === 'words');
+  songColumn.classList.toggle('music', showing === 'music');
+  const picked = mode === 'chords' && !hasChords ? 'words' : mode; // the button that looks pressed
+  row.querySelectorAll('button[data-show]').forEach(button => {
+    button.setAttribute('aria-pressed', button.dataset.show === picked);
+    if (button.dataset.show === 'chords') { // not disabled: a disabled button can't show its note or be reached by Tab
+      button.setAttribute('aria-disabled', !hasChords);
+      button.title = hasChords ? '' : 'This song has no chords';
+    }
+  });
+  const noteEl = songColumn.querySelector('.song-show-note');
+  if (noteEl) { noteEl.textContent = note; noteEl.hidden = !note; }
+  if (save && mode !== songShowChoice()) saveUserSettings({ showSongAs: mode });
+}
+
+// Settings card: "When I open a song, show". The pressed button is the saved choice (updateUser calls this).
+function showSongShowSetting() {
+  const choice = songShowChoice();
+  document.querySelectorAll('#show_song_as button').forEach(button => {
+    button.setAttribute('aria-pressed', button.dataset.show === choice);
+  });
+}
+function setSongShowSetting(mode) {
+  saveUserSettings({ showSongAs: mode });
+  showSongShowSetting();
+  applySongShow(mode); // a song left open follows at once
+}
+
+// Under an open song: the Words, Chords, Music switch, and the Key button, which opens and closes the key
+// list. Picking a key closes the list; if the song is showing words, it shows chords for this song only
+// (the key is only worth picking to see chords or music), without changing what's saved (#143, #175).
+function bindKeyAndShow() {
   const container = document.getElementById('keyToggleContainer');
   const keyButton = document.getElementById('keyToggle');
   if (!container || !keyButton) return;
   const songColumn = document.getElementById('song');
-  const chordSwitch = document.getElementById('chordSwitch');
+  const showRow = songColumn.querySelector('.song-show');
+  showRow?.addEventListener('click', event => {
+    const button = event.target.closest('button[data-show]');
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
+    applySongShow(button.dataset.show, { save: true });
+  });
+  applySongShow(songShowChoice());
   // The key list is one stop for Tab, and none while it's closed (#68): its picked key, or the first
   const keyLinks = () => [...container.querySelectorAll('.transpose-keys a')];
   const tabStop = () => container.querySelector('.transpose-keys a.selected') || keyLinks()[0];
@@ -4361,18 +4434,11 @@ function bindKeyAndChords() {
       if (open && !open.contains(e.target)) document.getElementById('keyToggle')?.click();
     }, true);
   }
-  const setChords = show => {
-    songColumn.classList.toggle('nochords', !show);
-    chordSwitch.checked = show;
-  };
   keyButton.addEventListener('click', event => {
     const open = !container.classList.contains('active');
     setOpen(open);
     if (open && event.detail === 0) tabStop()?.focus({ preventScroll: true }); // opened from the keyboard
   });
-  chordSwitch.closest('label').hidden = !container.closest('song')?.querySelector('c');
-  chordSwitch.checked = !songColumn.classList.contains('nochords');
-  chordSwitch.addEventListener('change', () => setChords(chordSwitch.checked));
   // After a key is picked, keyboard users go back to the Key button; a tap or click leaves no focus ring
   let byKeyboard = false;
   container.addEventListener('keydown', () => { byKeyboard = true; });
@@ -4381,7 +4447,8 @@ function bindKeyAndChords() {
     onPick: name => {
       keyButton.querySelector('.key-name').textContent = name;
       setOpen(false);
-      setChords(true);
+      const showing = showRow?.querySelector('[aria-pressed="true"]')?.dataset.show || 'words';
+      applySongShow(showing === 'words' ? 'chords' : showing); // not saved: only this song, for now
       if (byKeyboard) keyButton.focus({ preventScroll: true });
       else document.activeElement?.blur();
     },
