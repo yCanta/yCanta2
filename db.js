@@ -624,9 +624,13 @@ function dbChanges() {
       window.users[change.doc._id] = change.doc.name;
 
       if (change.doc._id === window.user._id) {
+        const before = window.user;
         window.user = change.doc;
         updateUser();
-        if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
+        // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
+        const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
+          key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
+        if (!onlyLastUsed && !ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
           notyf.info(`User Updated "${escapeHtml(change.doc.name)}"`, 'var(--edit-color)');
         }
         
@@ -968,6 +972,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       setLoginState({ route: !firstDownload });
 
       // Setup sync for remote databases
+      let upToDate = true; // this device's copy has the server's latest, or there was no server to ask
       if(willDownload) { // no remoteDb: logged in from this device's copy
         console.log('doing a onetime sync...');
         const status = downloadStatus({ first: firstDownload, tip: firstDownload && !keepLoggedIn });
@@ -983,6 +988,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
         }
         document.documentElement.classList.remove('first-download');
         status.finish(downloaded);
+        upToDate = downloaded;
         console.log('sync complete');
         await setUpSyncHandler();
         setLoginState();
@@ -991,6 +997,11 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       // Setup db changes listener
       dbChanges();
       window.dbName = dbName.replace(/\(.+?\)/,'');
+
+      // The day this person last used yCanta, on their profile (noteLastUsed in lib.js), with analytics on or off.
+      // Only once the download is done: saved over an old copy of the profile, it could undo a change made on
+      // another device, like a new favorite.
+      if (upToDate) noteLastUsed();
 
       // Clear login inputs
       document.querySelectorAll('#login input').forEach(input => {
@@ -1482,6 +1493,42 @@ function setPersonLevel(sec, name, level) {
 
 const levelLabels = { viewer: 'User', editor: 'Editor', admin: 'Church admin' };
 
+// Everyone's profile in this church, by sign-in name, from this device's copy (sync keeps it current). The
+// Admin list reads the day each person last used yCanta from it (lastUsed, saved by noteLastUsed in lib.js).
+async function churchProfiles() {
+  try {
+    const result = await db.allDocs({ include_docs: true, startkey: 'u-', endkey: 'u-￰' });
+    return new Map(result.rows.filter(row => row.doc).map(row => [row.id.slice(2), row.doc]));
+  } catch (err) {
+    console.warn("Couldn't read the profiles:", err);
+    return new Map();
+  }
+}
+
+// The grey line under a name in the Admin list: when they last used yCanta ("Used today", "Used Dec 20").
+// Server admins also see "Analytics off" for anyone who turned it off, since the analytics sheet is theirs.
+function lastUsedHtml(profile) {
+  let text;
+  let title = '';
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(profile?.lastUsed || '');
+  if (!profile) {
+    text = "Hasn't signed in yet";
+  } else if (!day) {
+    text = 'Last used: no date yet';
+    title = "yCanta keeps the day each person last used it. They haven't used it since it started keeping it.";
+  } else {
+    const date = new Date(+day[1], day[2] - 1, +day[3]);
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const thisYear = date.getFullYear() === new Date().getFullYear();
+    text = profile.lastUsed === localDay() ? 'Used today'
+      : profile.lastUsed === localDay(yesterday) ? 'Used yesterday'
+      : 'Used ' + date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }) });
+  }
+  if (window.church?.serverAdmin && profile?.analytics === false) text += ' · Analytics off';
+  return `<small class="export-more-summary"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</small>`;
+}
+
 // The Admin panel: this church's people. The list is folded shut behind a bar that says who's there (its Remove,
 // Reset password and level menus are a click away, not out in the open), and a click on the bar opens it. It starts
 // shut each time Admin is opened (fresh), and stays as it was while it redraws after a change.
@@ -1512,6 +1559,7 @@ async function loadAllUsers(fresh = false) {
   // Server admins may reset a church admin's password too, unless that person is also a server admin
   // (their sign-in lives in the server's settings, so resetting their account wouldn't change it)
   const serverAdmins = window.church.serverAdmin ? await getServerAdminNames() : null;
+  const profiles = await churchProfiles();
   const canReset = (name, level) => name !== me && (level !== 'admin' || (serverAdmins && !serverAdmins.includes(name)));
 
   // the bar: how many, and how many at each level ("5 people: 1 church admin, 1 editor, 3 users")
@@ -1533,7 +1581,7 @@ async function loadAllUsers(fresh = false) {
     // Fixed columns (name, password, level, remove), with an empty spot where a button doesn't apply,
     // so the level menus line up in every row
     return `<li data-name="${escapeHtml(name)}">
-      <span class="person-name">${escapeHtml(name)}${self ? ' (you)' : ''}</span>
+      <span class="person-name">${escapeHtml(name)}${self ? ' (you)' : ''}${lastUsedHtml(profiles.get(name))}</span>
       ${canReset(name, level) ? `<button onclick="resetChurchPassword(this)" title="Set a new password for ${escapeHtml(name)}">${icon('reset')} Reset password</button>` : '<span></span>'}
       <select aria-label="Level for ${escapeHtml(name)}" onchange="setChurchPersonLevel(this)"${self && !window.church.serverAdmin ? ' disabled title="Ask another church admin to change your own level"' : ''}>${options}</select>
       ${self ? '<span></span>' : '<button onclick="removeChurchPerson(this)">' + icon('trash') + ' Remove</button>'}

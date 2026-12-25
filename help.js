@@ -15,6 +15,12 @@ const HELP_SECTIONS = [
     ['Your menu', `<p>Your name at the top right opens a menu: this Help, My Profile, Settings (light or dark mode, text
       size, importing songs), Categories, the Trash, and Logout. Each one opens its card on the home page. Editors also
       see Song tools: Find versions, and Find Spanish songs to tag the songs in Spanish.</p>`],
+    ['Your information', `<p>While "Send Analytics" is on in Settings, yCanta sends the yCanta team how it gets used: the
+      pages you open, your kind of device, your city (from your internet address), and things like edits and exports. It
+      helps us make yCanta better. Turn it off and none of that is sent.</p>
+      <p>Your profile, which stays in your church's database, keeps the day you last used yCanta, even with analytics
+      off. Only the day, not the time or the device. Your church admins see it next to your name in the Admin panel, so
+      they can tell who still uses yCanta.</p>`],
   ]},
   { id: 'songs', title: 'Songs', items: [
     ['Typing a song', `<p>Open a song and choose Edit (in its menu button). Put chords on their own line, above the words they

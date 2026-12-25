@@ -749,6 +749,19 @@ function setAnalytics(on) {
   if (on) logData('analytics', true);
 }
 
+// The day this person last used yCanta, as "2026-12-24" on their own profile (lastUsed), so church admins can
+// see who still uses it (Admin's users list). It is kept even with analytics off: it stays in the church's own
+// database, like "updated by" on a song, and is never sent to the analytics sheet. Only the day, not the time
+// or the device, and saved at most once a day, since each save goes to every device in the church.
+function localDay(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+function noteLastUsed() {
+  const today = localDay();
+  if (window.user?.lastUsed === today) return;
+  saveUserSettings({ lastUsed: today }); // not awaited: sign-in doesn't wait on it
+}
+
 // Once for each person (on their user record, so not again on their other devices): what analytics sends, and
 // where to turn it off. A click opens that switch; closing it is enough to have seen it.
 function showAnalyticsNotice() {
