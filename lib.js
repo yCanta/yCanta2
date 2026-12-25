@@ -753,13 +753,18 @@ function setAnalytics(on) {
 // see who still uses it (Admin's users list). It is kept even with analytics off: it stays in the church's own
 // database, like "updated by" on a song, and is never sent to the analytics sheet. Only the day, not the time
 // or the device, and saved at most once a day, since each save goes to every device in the church.
+// The sync calls this each time it has caught up with the server (setUpSyncHandler in db.js), so it's only saved
+// on an up-to-date copy of the profile. A church that's only on this device has no sync, and nobody to show it to.
 function localDay(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 function noteLastUsed() {
+  if (!window.loggedin || !window.user?._id) return;
   const today = localDay();
-  if (window.user?.lastUsed === today) return;
-  saveUserSettings({ lastUsed: today }); // not awaited: sign-in doesn't wait on it
+  // Only ever later: a device with its clock wrong, or across a time zone, doesn't move it back.
+  // (Days written this way sort in date order as plain text.)
+  if (window.user.lastUsed && window.user.lastUsed >= today) return;
+  saveUserSettings({ lastUsed: today }); // not awaited: nothing waits on it
 }
 
 // Once for each person (on their user record, so not again on their other devices): what analytics sends, and

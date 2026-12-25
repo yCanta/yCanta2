@@ -972,7 +972,6 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       setLoginState({ route: !firstDownload });
 
       // Setup sync for remote databases
-      let upToDate = true; // this device's copy has the server's latest, or there was no server to ask
       if(willDownload) { // no remoteDb: logged in from this device's copy
         console.log('doing a onetime sync...');
         const status = downloadStatus({ first: firstDownload, tip: firstDownload && !keepLoggedIn });
@@ -988,7 +987,6 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
         }
         document.documentElement.classList.remove('first-download');
         status.finish(downloaded);
-        upToDate = downloaded;
         console.log('sync complete');
         await setUpSyncHandler();
         setLoginState();
@@ -997,11 +995,6 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       // Setup db changes listener
       dbChanges();
       window.dbName = dbName.replace(/\(.+?\)/,'');
-
-      // The day this person last used yCanta, on their profile (noteLastUsed in lib.js), with analytics on or off.
-      // Only once the download is done: saved over an old copy of the profile, it could undo a change made on
-      // another device, like a new favorite.
-      if (upToDate) noteLastUsed();
 
       // Clear login inputs
       document.querySelectorAll('#login input').forEach(input => {
@@ -1122,8 +1115,12 @@ function setUpSyncHandler() {
     }).on('denied', reportDenied).on('change', function (change) {
       console.log('Synced some stuff:', change.direction, change.change.docs_written, 'docs');
       // yo, something changed!
-    }).on('paused', function (info) {
-      // replication was paused, usually because of a lost connection
+    }).on('paused', function (err) {
+      // Paused with no error: this device has everything the server has, and the server everything from here.
+      // That's when the day this person last used yCanta is saved (noteLastUsed in lib.js): saved over an old
+      // copy of their profile, it could undo a change made on another device, like turning analytics off.
+      // Paused with an error: the connection was lost, and it tries again by itself.
+      if (!err) noteLastUsed();
     }).on('active', function (info) {
       // replication was resumed
     }).on('complete', function (err) {
@@ -1511,13 +1508,13 @@ function lastUsedHtml(profile) {
   let text;
   let title = '';
   const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(profile?.lastUsed || '');
+  const date = day && new Date(+day[1], day[2] - 1, +day[3]);
   if (!profile) {
     text = "Hasn't signed in yet";
-  } else if (!day) {
+  } else if (!date || localDay(date) !== profile.lastUsed) { // none, or not a real day (like 2026-13-45)
     text = 'Last used: no date yet';
     title = "yCanta keeps the day each person last used it. They haven't used it since it started keeping it.";
   } else {
-    const date = new Date(+day[1], day[2] - 1, +day[3]);
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const thisYear = date.getFullYear() === new Date().getFullYear();
