@@ -1,7 +1,7 @@
 /**
  * yCanta daily email to church admins (#178).
  *
- * Once a day, each church admin gets one email about what changed in their church since the last one (usually
+ * Once a day, each church's admins get one email together about what changed in it since the last one (usually
  * the past day): songs added, deleted, put back from the Trash, and edited (who, and how many times), and people
  * added to the church, taken off it, or moved to another level. A day with no changes sends nothing.
  *
@@ -81,8 +81,7 @@ function sendAdminSummaries() {
 }
 
 // One church: read what changed since last time, email its admins if anything did, and note how far it read.
-// If no email could go, the note stays where it was, so the next run tries the same changes again. Once one has
-// gone, the note moves on even if a later one fails, so nobody gets the same changes twice.
+// The note is saved only after the email goes, so if it can't go, the next run tries the same changes again.
 function summarizeChurch(db) {
   const path = encodeURIComponent(db);
   const last = loadSummaryState(db);
@@ -111,19 +110,13 @@ function summarizeChurch(db) {
     if (to.length && MailApp.getRemainingDailyQuota() - to.length < SUMMARY_MAIL_RESERVE) {
       throw new Error('Not enough emails left for today. It tries again tomorrow.');
     }
-    const subject = summarySubject(db, summary);
-    const body = summaryText(db, summary, last.at);
-    const htmlBody = summaryHtml(db, summary, last.at);
-    let sent = 0;
-    try {
-      to.forEach(function (email) {
-        MailApp.sendEmail({ to: email, subject: subject, name: 'yCanta', body: body, htmlBody: htmlBody });
-        sent++;
+    // One email to all the church's admins together, so they see who else got it and can reply to each other.
+    // (Google counts each address toward the day's emails.) If it fails, nobody got it, so the place stays.
+    if (to.length) {
+      MailApp.sendEmail({
+        to: to.join(','), subject: summarySubject(db, summary), name: 'yCanta',
+        body: summaryText(db, summary, last.at), htmlBody: summaryHtml(db, summary, last.at),
       });
-    } catch (err) {
-      if (!sent) throw err;
-      saveSummaryState(db, { seq: read.seq, at: startedAt, people: people });
-      throw new Error('Sent to ' + sent + ' of ' + to.length + ' admins, then: ' + (err && err.message || err));
     }
     console.log(db + ': ' + plural(summary.count, 'change') + ', emailed to ' + plural(to.length, 'admin'));
   }
@@ -388,7 +381,7 @@ function summaryIntro(db, since) {
   return 'What changed in yCanta for ' + db + ' since the last email (' + summaryWhen(since) + ', New York time):';
 }
 function summaryFooter(db) {
-  return 'You get this because you are a church admin of ' + db + '. It goes to the recovery email in your yCanta ' +
+  return 'You get this because you are a church admin of ' + db + ', with the other admins who get it. It goes to the recovery email in your yCanta ' +
     'profile, and only on days something changed. To stop it, open yCanta, press your name at the top right, ' +
     'choose Admin, and turn off "Daily email of changes".';
 }

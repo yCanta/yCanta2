@@ -183,7 +183,7 @@ check('a failed run keeps its place', props['SUMMARY_' + DB] === before);
 sandbox.sendAdminSummaries();
 check('the next run sends what the failed ones missed', sentMail.length === 3 && /Edit Me \(eddie\)/.test(sentMail[2].body), sentMail[2]?.body.split('\n').find(l => l.includes('Edit Me')));
 
-// ---- a sending failure after the first email: the place moves on, so nobody gets the same changes twice
+// ---- two admins: one email, to both together
 await setLevel('eddie', 'admin');
 {
   const doc = (await req(as('admin'), 'GET', '/_users/org.couchdb.user:eddie')).json;
@@ -191,20 +191,27 @@ await setLevel('eddie', 'admin');
   doc.email_sig = sandbox.emailSignature('eddie', doc.email);
   await req(as('admin'), 'PUT', '/_users/org.couchdb.user:eddie', doc);
 }
-sandbox.sendAdminSummaries(); // (eddie becoming an admin is itself a change)
-const sendEmail = sandbox.MailApp.sendEmail;
-let sends = 0;
-sandbox.MailApp.sendEmail = msg => { if (++sends > 1) throw new Error('Google said no'); sendEmail(msg); };
-editMe = await save('alice', edit(editMe, 'alice'));
-before = props['SUMMARY_' + DB];
-threw = '';
-try { sandbox.sendAdminSummaries(); } catch (err) { threw = err.message; }
-sandbox.MailApp.sendEmail = sendEmail;
-check('a failure after one email went says so', /Sent to 1 of 2 admins/.test(threw), threw.slice(0, 80));
-check('...and moves its place on', props['SUMMARY_' + DB] !== before);
-const count = sentMail.length;
-sandbox.sendAdminSummaries();
-check('...so the next run sends nothing again', sentMail.length === count);
+{
+  const count = sentMail.length;
+  sandbox.sendAdminSummaries(); // (eddie becoming an admin is itself a change)
+  const both = sentMail.slice(count);
+  check('two admins get one email together', both.length === 1 && both[0].to === `${EMAIL},eddie@example.test`, JSON.stringify(both.map(m => m.to)));
+  check('...which says the other admins get it too', /with the other admins who get it/.test(both[0]?.body || ''));
+}
+// a failed send: nobody got it, so the place stays and the next run sends it
+{
+  const sendEmail = sandbox.MailApp.sendEmail;
+  sandbox.MailApp.sendEmail = () => { throw new Error('Google said no'); };
+  editMe = await save('alice', edit(editMe, 'alice'));
+  before = props['SUMMARY_' + DB];
+  threw = '';
+  try { sandbox.sendAdminSummaries(); } catch (err) { threw = err.message; }
+  sandbox.MailApp.sendEmail = sendEmail;
+  check('a failed send throws and keeps its place', /Google said no/.test(threw) && props['SUMMARY_' + DB] === before, threw.slice(0, 80));
+  const count = sentMail.length;
+  sandbox.sendAdminSummaries();
+  check('...and the next run sends it', sentMail.length === count + 1 && /Edit Me \(alice\)/.test(sentMail[count]?.body || ''));
+}
 await setLevel('eddie', 'editor');
 sandbox.sendAdminSummaries(); // pass over eddie's level change
 

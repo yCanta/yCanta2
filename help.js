@@ -25,8 +25,8 @@ const HELP_SECTIONS = [
       still uses yCanta.</p>`],
     ['Church admins: the daily email', `<p>Each morning, church admins get an email about what changed in their church since
       the last one, usually the past day: songs added, deleted, put back from the Trash or edited (who saved each one, and
-      how many times), and people added, removed or moved to another level. Days with no changes send nothing. Each admin
-      gets their own email; nobody is copied.</p>
+      how many times), and people added, removed or moved to another level. Days with no changes send nothing. It's one
+      email to all of the church's admins together, so you see who else got it.</p>
       <p>It goes to the recovery email in My Profile, so add one there to get it. To stop it, open Admin in your menu and
       turn off "Daily email of changes". That only changes it for you, and only in this church.</p>`],
   ]},

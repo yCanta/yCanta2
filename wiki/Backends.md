@@ -18,7 +18,8 @@ rules, and testing instructions — treat those READMEs as the source of truth.
 and password resets (scoped to their church via `created_for`), self-service password
 changes, signed recovery emails (`email_sig`), and one-time forgot-password codes.
 
-A second file, `Summary.gs`, sends each church admin a **daily email of changes** (#178):
+A second file, `Summary.gs`, sends each church's admins one **daily email of changes**
+together (#178):
 songs added, deleted, put back and edited (who, and how many times, from the `h-` docs'
 `replacedBy`, counting only copies whose revision is in the song's `_revisions` and already
 replaced, since members can add `h-` docs outside the app), and people added, removed or

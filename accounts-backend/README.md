@@ -51,8 +51,9 @@ can read their lists. It can't change any church's list, see server settings, or
 
 ## Daily email to church admins (`Summary.gs`, #178)
 
-A second file in the same project. Every morning around 6 (New York time), each church admin gets an email of
-their own (nobody is copied) about what changed in their church since the last one, usually the past day:
+A second file in the same project. Every morning around 6 (New York time), each church's admins get one email
+together (all on the To line, so they see who else got it) about what changed in it since the last one, usually
+the past day:
 
 - songs added, deleted, and put back from the Trash, and who did it;
 - songs edited: who saved each one, and how many times;
@@ -82,9 +83,9 @@ reachable from the web app: only its daily trigger, or the editor, runs it.
   over by itself if its saved place stops making sense (a church put back from a backup into a new database). To
   start a church over by hand, delete its `SUMMARY_` properties.
 - **If something goes wrong:** a church that fails doesn't stop the others, and Apps Script emails the project's
-  owner. If no email went, its place isn't moved, so the next run tries the same changes again. If some went
-  before the failure, its place moves on, so nobody gets the same changes twice. It always leaves 30 of Google's
-  daily emails for password and email codes, and sends nothing for a church unless all its admins' emails fit.
+  owner. If the email couldn't go, its place isn't moved, so the next run tries the same changes again. Google
+  counts each address on an email toward the day's limit; it always leaves 30 for password and email codes, and
+  sends nothing for a church unless all its admins fit.
   A second run while one is going stops at once. A run starts no new church after 4.5 minutes (Apps Script stops
   runs at 6); the churches that waited longest go first next time.
 
