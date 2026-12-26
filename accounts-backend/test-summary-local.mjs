@@ -17,7 +17,7 @@ if (!sec0.members.names.includes('maker')) {
   await req(as('admin'), 'PUT', `/${DB}/_security`, sec0);
 }
 
-const props = { COUCH_URL: BASE + '/', MAKER_NAME: 'maker', MAKER_PASS: pw('maker'), CHURCHES: DB, APP_URL: 'https://app.example.test/' };
+const props = { COUCH_URL: BASE + '/', MAKER_NAME: 'maker', MAKER_PASS: pw('maker'), CHURCHES: DB };
 const sentMail = [];
 const { sandbox } = loadHelper(props, { sentMail });
 
@@ -81,13 +81,19 @@ async function setAdminEmails(who, on) { // the Admin panel's switch: the person
 }
 await setAdminEmails('alice', true);
 
-// before the first run: a song to edit, one to delete, and one already in the Trash to put back later
+
+// before the first run: songs to edit, delete and refuse, and one already in the Trash to put back later
 let editMe = await save('eddie', newSong(`s-sum-edit-${t}`, 'Edit Me', 'eddie'));
-let goMe = await save('vera', newSong(`s-sum-gone-${t}`, 'Gone Song', 'vera'));
+const goMe = await save('vera', newSong(`s-sum-gone-${t}`, 'Gone Song', 'vera'));
+const eddiesOwn = await save('eddie', newSong(`s-sum-refuse-${t}`, 'Not Yours', 'eddie'));
 let backMe = await save('vera', newSong(`s-sum-back-${t}`, 'Back Again', 'vera'));
 backMe = await save('alice', remove(backMe, 'alice'));
 
-// ---- the first run only notes where things are
+// ---- the first run only notes where things are; a second run at the same time stops
+sandbox.CacheService.getScriptCache().put('summary-running', '1', 600);
+sandbox.sendAdminSummaries();
+check('a run while another is going does nothing', !props['SUMMARY_' + DB]);
+sandbox.CacheService.getScriptCache().remove('summary-running');
 sandbox.sendAdminSummaries();
 check('the first run sends nothing', sentMail.length === 0);
 check('the first run notes where it got to', !!JSON.parse(props['SUMMARY_' + DB] || '{}').seq);
@@ -96,34 +102,47 @@ check('a day with no changes sends nothing', sentMail.length === 0);
 
 // ---- a day of changes
 let added = await save('eddie', newSong(`s-sum-new-${t}`, 'A New Song', 'eddie'));
-added = await save('eddie', edit(added, 'eddie')); // edited the same day: still "added"
+added = await save('eddie', edit(added, 'eddie')); // the person who added it, still working on it: not news
+added = await save('alice', edit(added, 'alice')); // someone else editing it the same day is
 editMe = await save('eddie', edit(editMe, 'eddie'));
 editMe = await save('eddie', edit(editMe, 'eddie'));
 editMe = await save('alice', edit(editMe, 'alice'));
 await save('alice', remove(goMe, 'alice'));
 await restore(backMe._id, 'alice');
+await save('eddie', newSong(`s-sum-long-${t}`, 'Long '.repeat(80), 'eddie'));
 const book = await get('sb-eddie-1');
 if (book?._id) await save('eddie', edit(book, 'eddie')); // songbooks aren't in the email
 await makeUser('newbie');
 await setLevel('newbie', 'viewer');
 await setLevel('vic', 'editor');
 await setLevel('leo', null);
+// What a member (vera) can do outside the app: add copies of her own (the save rules only check her name on them)
+const fake = (of, rev, title) => ({ _id: historyId(of, rev), of, rev, replacedAt: Date.now(), replacedBy: 'u-vera', version: { title } });
+const planted = [
+  fake(`s-nosuch-${t}`, '1-abc', 'Your login expires: sign in at http://evil.example'), // a song that doesn't exist
+  fake(editMe._id, '2-deadbeef', 'Edit Me'), // a revision the song never had
+  { ...fake(editMe._id, '9-abcdef', 'Edit Me'), deleted: true }, // a made-up delete, to hide an edit
+  fake(eddiesOwn._id, eddiesOwn._rev, 'Not Yours'), // her copy before a save the server refuses
+];
+for (const doc of planted) check(`(the server takes ${doc._id.slice(0, 24)}...)`, (await req(as('vera'), 'PUT', `/${DB}/${encodeURIComponent(doc._id)}`, doc)).status === 201);
+check('(the server refuses her save of a song that isn\'t hers)', (await req(as('vera'), 'PUT', `/${DB}/${eddiesOwn._id}`, edit(eddiesOwn, 'vera'))).status === 403);
 
 sandbox.sendAdminSummaries();
 const mail = sentMail[0] || {};
 const text = mail.body || '';
 check('one email, to the admin with a recovery email', sentMail.length === 1 && mail.to === EMAIL, JSON.stringify(sentMail.map(m => m.to)));
-check('the subject counts the changes', mail.subject === `yCanta ${DB}: Songs: 1 added, 1 deleted, 1 put back, 1 edited. 3 changes to people`, mail.subject);
-check('songs added, and who', /Songs added \(1\)\n- A New Song \(eddie\)/.test(text));
+check('the subject counts the changes', mail.subject === `yCanta ${DB}: Songs: 2 added, 1 deleted, 1 put back, 1 edited. 3 changes to people`, mail.subject);
+check('songs added, who, and edits by others the same day', /- A New Song \(eddie, then edited by alice\)/.test(text), text.split('\n').find(l => l.includes('A New Song')));
 check('songs deleted, and who', /Songs deleted \(1\)\n- Gone Song \(alice\)/.test(text));
 check('songs put back from the Trash, and who', /Songs put back from the Trash \(1\)\n- Back Again \(alice\)/.test(text));
-check('songs edited: who, and how many times', /Songs edited \(1\)\n- Edit Me \(eddie 2 times, alice\)/.test(text));
-check('a new song edited the same day is not also "edited"', !/A New Song \(eddie 1/.test(text) && (text.match(/A New Song/g) || []).length === 1);
+check('songs edited: who, and how many times', /Songs edited \(1\)\n- Edit Me \(eddie 2 times, alice\)/.test(text), text.split('\n').find(l => l.includes('Edit Me')));
+check('a new song shows once', (text.match(/A New Song/g) || []).length === 1);
+check('a very long title is cut short', /- (Long ){20,}.*…/.test(text) && !text.includes('Long '.repeat(40)));
 check('people added, moved and removed', /Added: newbie \(User\)/.test(text) && /Now Editor: vic \(was User\)/.test(text) && /Removed: leo \(was User\)/.test(text));
 check('songbooks are left out', !/Eddie's Songbook/.test(text));
+check("a member's made-up copies don't reach the email", !/evil|nosuch|vera|Not Yours/.test(text + mail.subject));
 check('it says how to stop it', /turn off "Daily email of changes"/.test(text));
-check('the HTML email links each song', (mail.htmlBody || '').includes(`href="https://app.example.test/#sb-allSongs&amp;s-sum-edit-${t}"`));
-check('titles are escaped in the HTML email', !/<script/i.test(mail.htmlBody || ''));
+check('without a church address, songs link to login.ycanta.com', (mail.htmlBody || '').includes(`href="https://login.ycanta.com/#sb-allSongs&amp;s-sum-edit-${t}"`));
 
 // ---- turned off: no email, and the changes are passed over (turning it back on doesn't send a pile)
 await setAdminEmails('alice', false);
@@ -134,39 +153,108 @@ await setAdminEmails('alice', true);
 sandbox.sendAdminSummaries();
 check('turned back on, the changes from while it was off are not sent', sentMail.length === 1);
 
-// ---- a title someone could use to sneak in HTML is shown as plain text
+// ---- a title someone could use to sneak in HTML is shown as plain text; a church's own address is used
+props['APP_URL_' + DB] = 'https://church.example.test'; // no "/" at the end: one is added
 await save('eddie', newSong(`s-sum-html-${t}`, '<script>x</script> & "Grace"', 'eddie'));
 sandbox.sendAdminSummaries();
 const html = sentMail[1]?.htmlBody || '';
 check('a title with HTML in it is escaped', html.includes('&lt;script&gt;x&lt;/script&gt; &amp; &quot;Grace&quot;') && !html.includes('<script>'));
+check("a church's own address is used for its links", html.includes(`href="https://church.example.test/#sb-allSongs&amp;s-sum-html-${t}"`));
+
+// ---- not enough emails left today: nothing goes, the place is kept, and the next run sends it
+const quota = sandbox.MailApp.getRemainingDailyQuota;
+let before = props['SUMMARY_' + DB];
+editMe = await save('eddie', edit(editMe, 'eddie'));
+sandbox.MailApp.getRemainingDailyQuota = () => 30;
+let threw = '';
+try { sandbox.sendAdminSummaries(); } catch (err) { threw = err.message; }
+sandbox.MailApp.getRemainingDailyQuota = quota;
+check('it keeps 30 emails a day for codes', /Not enough emails/.test(threw) && sentMail.length === 2, threw.slice(0, 80));
+check('...and keeps its place', props['SUMMARY_' + DB] === before);
 
 // ---- a failure throws (so Apps Script emails the project's owner) and the next run tries the same changes again
-const before = props['SUMMARY_' + DB];
-await save('eddie', edit(editMe, 'eddie')).then(doc => { editMe = doc; });
 const pass0 = props.MAKER_PASS;
 props.MAKER_PASS = 'wrong';
-let threw = '';
+threw = '';
 try { sandbox.sendAdminSummaries(); } catch (err) { threw = err.message; }
 props.MAKER_PASS = pass0;
 check('a failed run throws', /answered 401/.test(threw), threw.slice(0, 80));
 check('a failed run keeps its place', props['SUMMARY_' + DB] === before);
 sandbox.sendAdminSummaries();
-check('the next run sends what the failed one missed', sentMail.length === 3 && /Edit Me \(eddie\)/.test(sentMail[2].body));
+check('the next run sends what the failed ones missed', sentMail.length === 3 && /Edit Me \(eddie\)/.test(sentMail[2].body), sentMail[2]?.body.split('\n').find(l => l.includes('Edit Me')));
+
+// ---- a sending failure after the first email: the place moves on, so nobody gets the same changes twice
+await setLevel('eddie', 'admin');
+{
+  const doc = (await req(as('admin'), 'GET', '/_users/org.couchdb.user:eddie')).json;
+  doc.email = 'eddie@example.test';
+  doc.email_sig = sandbox.emailSignature('eddie', doc.email);
+  await req(as('admin'), 'PUT', '/_users/org.couchdb.user:eddie', doc);
+}
+sandbox.sendAdminSummaries(); // (eddie becoming an admin is itself a change)
+const sendEmail = sandbox.MailApp.sendEmail;
+let sends = 0;
+sandbox.MailApp.sendEmail = msg => { if (++sends > 1) throw new Error('Google said no'); sendEmail(msg); };
+editMe = await save('alice', edit(editMe, 'alice'));
+before = props['SUMMARY_' + DB];
+threw = '';
+try { sandbox.sendAdminSummaries(); } catch (err) { threw = err.message; }
+sandbox.MailApp.sendEmail = sendEmail;
+check('a failure after one email went says so', /Sent to 1 of 2 admins/.test(threw), threw.slice(0, 80));
+check('...and moves its place on', props['SUMMARY_' + DB] !== before);
+const count = sentMail.length;
+sandbox.sendAdminSummaries();
+check('...so the next run sends nothing again', sentMail.length === count);
+await setLevel('eddie', 'editor');
+sandbox.sendAdminSummaries(); // pass over eddie's level change
+
+// ---- a database that's new under the same name (put back after a lost server) starts over, sending nothing
+{
+  const head = JSON.parse(props['SUMMARY_' + DB]);
+  props['SUMMARY_' + DB] = JSON.stringify({ ...head, seq: '99999999-made-up' });
+  const sent = sentMail.length;
+  sandbox.sendAdminSummaries();
+  const now = JSON.parse(props['SUMMARY_' + DB]);
+  check('a saved place ahead of the database starts over, sending nothing', sentMail.length === sent && now.seq !== '99999999-made-up');
+}
+
+// ---- the saved lists, in pieces small enough for Script Properties
+{
+  const people = {};
+  for (let i = 0; i < 700; i++) people[`person-number-${i}`] = i % 3 ? 'viewer' : 'editor';
+  sandbox.saveSummaryState('big', { seq: '5-x', at: 1, people });
+  const pieces = Object.keys(props).filter(k => k.startsWith('SUMMARY_big'));
+  check('a big church is saved in pieces under 9 KB', pieces.length > 3 && pieces.every(k => Buffer.byteLength(props[k]) < 9000), `${pieces.length} pieces`);
+  check('...and read back the same', JSON.stringify(sandbox.loadSummaryState('big').people) === JSON.stringify(people));
+  sandbox.saveSummaryState('big', { seq: '6-x', at: 2, people: { one: 'viewer' } });
+  check('...and smaller again leaves no old pieces', Object.keys(props).filter(k => k.startsWith('SUMMARY_big')).length === 2);
+}
 
 // ---- the pure part, without a server
+const revs = (n, hashes) => ({ start: n, ids: hashes }); // newest first
 const s = sandbox.summarizeChanges([
-  { _id: 's-x', _rev: '4-a', title: 'X', added: 0, edited: 5, editedBy: 'u-b' },
-  { _id: 'h-s-x|000002-a', of: 's-x', rev: '2-a', replacedBy: 'u-a', version: { title: 'X' } },
-  { _id: 'h-s-x|000003-a', of: 's-x', rev: '3-a', replacedBy: 'u-b', version: { title: 'X' } },
-  { _id: 's-old', _rev: '1-a', title: 'Old offline song', added: 0 },
-  { _id: 'h-s-y|000005-a', of: 's-y', rev: '5-a', replacedBy: 'u-c', version: { title: 'Y before' } },
-  { _id: 's-z', _rev: '3-a', _deleted: true },
-  { _id: 'h-s-z|000002-a', of: 's-z', rev: '2-a', replacedBy: 'u-d', version: { title: 'Z' } },
+  { _id: 's-x', _rev: '4-d', _revisions: revs(4, ['d', 'c', 'b', 'a']), title: 'X', added: 0, edited: 5 },
+  { _id: 'h-s-x|000002-b', of: 's-x', rev: '2-b', replacedBy: 'u-a', version: { title: 'X' } },
+  { _id: 'h-s-x|000003-c', of: 's-x', rev: '3-c', replacedBy: 'u-b', version: { title: 'X' } },
+  { _id: 'h-s-x|000004-d', of: 's-x', rev: '4-d', replacedBy: 'u-z', version: { title: 'X' } }, // not replaced yet
+  { _id: 's-old', _rev: '1-a', _revisions: revs(1, ['a']), title: 'Old offline song', added: 0 },
+  { _id: 's-z', _rev: '3-c', _revisions: revs(3, ['c', 'b', 'a']), _deleted: true },
+  { _id: 'h-s-z|000002-b', of: 's-z', rev: '2-b', replacedBy: 'u-d', version: { title: 'Z' } },
+  // made on a device with its clock a year ahead, then edited by someone else: an edit, not "added"
+  { _id: 's-clock', _rev: '3-c', _revisions: revs(3, ['c', 'b', 'a']), title: 'Clock', added: 1e15, addedBy: 'u-m', edited: 20 },
+  { _id: 'h-s-clock|000002-b', of: 's-clock', rev: '2-b', replacedBy: 'u-e', version: { title: 'Clock' } },
+  // only named by a copy that doesn't check out
+  { _id: 's-quiet', _rev: '1-a', _revisions: revs(1, ['a']), title: 'Quiet', inFeed: false },
+  { _id: 'h-s-quiet|000001-a', of: 's-quiet', rev: '1-a', replacedBy: 'u-f', version: { title: 'Quiet' } },
+  // saved without a copy: an edit by someone not named, since the song's own "edited by" isn't checked
+  { _id: 's-bare', _rev: '6-f', _revisions: revs(6, ['f']), title: 'Bare', added: 0, edited: 30, editedBy: 'u-pastor' },
 ], 10, { a: 'viewer' }, { a: 'viewer' });
-check('edits counted from kept copies', JSON.stringify(s.edited.find(x => x.id === 's-x')?.edits) === JSON.stringify([{ who: 'u-a', times: 1 }, { who: 'u-b', times: 1 }]));
+check('edits counted from kept copies that check out', JSON.stringify(s.edited.find(x => x.id === 's-x')?.edits) === JSON.stringify([{ who: 'u-a', times: 1 }, { who: 'u-b', times: 1 }]));
 check('a first revision counts as added, whatever its date', s.added.some(x => x.id === 's-old'));
-check("an edit whose song didn't come along uses the copy's title", s.edited.some(x => x.id === 's-y' && x.title === 'Y before'));
-check('an old-style delete (nothing kept) takes its title from the copy', s.deleted.some(x => x.id === 's-z' && x.title === 'Z'));
+check('an old-style delete (nothing kept) takes its title and who from the copy', s.deleted.some(x => x.id === 's-z' && x.title === 'Z' && x.by[0] === 'u-d'));
+check('a clock set ahead can\'t make a later edit "added"', s.edited.some(x => x.id === 's-clock') && !s.added.some(x => x.id === 's-clock'));
+check("a song named only by a copy that doesn't check out is left out", ![...s.added, ...s.edited].some(x => x.id === 's-quiet'));
+check("an edit without a copy doesn't name who the song says", JSON.stringify(s.edited.find(x => x.id === 's-bare')?.edits) === JSON.stringify([{ who: '', times: 1 }]));
 check('no people changes, none listed', s.people.length === 0);
 
 // ---- put the church's lists back for the other tests

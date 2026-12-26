@@ -51,31 +51,42 @@ can read their lists. It can't change any church's list, see server settings, or
 
 ## Daily email to church admins (`Summary.gs`, #178)
 
-A second file in the same project. Every morning around 6 (New York time), each church admin gets one email about
-what changed in their church since the last one:
+A second file in the same project. Every morning around 6 (New York time), each church admin gets an email of
+their own (nobody is copied) about what changed in their church since the last one, usually the past day:
 
 - songs added, deleted, and put back from the Trash, and who did it;
 - songs edited: who saved each one, and how many times;
 - people added to the church, removed, or moved to another level.
 
-A day with no changes sends nothing. Songbooks, comments and settings are left out.
+A day with no changes sends nothing. Songbooks, comments and settings are left out. Each song is a link that opens
+it, at `https://login.ycanta.com/` unless the church has its own address (`APP_URL_<church>`, below): a link only
+works where the admin is signed in.
 
 It lives here, not in the backups project, because this project already has what it needs: the church list
 (`CHURCHES`), an account that can read each church, the admins' **confirmed** recovery emails (only this helper
 can read accounts, and only emails confirmed with a code count), and permission to send email. Nothing in it is
 reachable from the web app: only its daily trigger, or the editor, runs it.
 
-- **Who gets it:** each church admin on the church's list who has a confirmed recovery email (added in My Profile).
-  An admin turns it off for themself in the app: Admin, "Daily email of changes". That saves `adminEmails: false`
-  on their profile in that church. Turned back on, it doesn't send what came in while it was off.
+- **Who gets it:** church admins named on the church's list (the first 10) who have a confirmed recovery email
+  (added in My Profile). Server admins and admins by role aren't named there, so they don't get it. An admin turns
+  it off for themself in the app: Admin, "Daily email of changes". That saves `adminEmails: false` on their
+  profile in that church. Turned back on, it doesn't send what came in while it was off.
 - **How it knows what changed:** after each run it notes how far the church's list of changes (CouchDB's
-  `_changes`) had got, in a Script Property named `SUMMARY_<church>`, with the church's lists as they were. The
-  next run reads only songs and their kept old versions (`h-` docs) saved after that. Each kept old version says
-  who saved over it, so each one is one edit. The first run for a church only notes where things are and sends
-  nothing. To start a church over, delete its `SUMMARY_` property.
-- **If something goes wrong:** a church that fails doesn't stop the others; its place isn't moved, so the next
-  run tries the same changes again, and Apps Script emails the project's owner. It always leaves 25 of Google's
-  daily emails for password codes.
+  `_changes`) had got, in a Script Property named `SUMMARY_<church>`, and the church's lists as they were, in
+  `SUMMARY_<church>_P1`, `_P2`... (pieces, since one property holds only 9 KB). The next run reads only songs and
+  their kept old versions (`h-` docs) saved after that. The app keeps a copy before each song save, and the save
+  rules make the copy name its saver, so each copy is one edit by that person. Anyone can add a copy outside the
+  app, though, so a copy counts only if its version is in the song's real history and has been replaced: a made-up
+  one, or one for a save the server refused, is left out, and titles always come from the song itself.
+- **Starting over:** the first run for a church only notes where things are and sends nothing. It also starts
+  over by itself if its saved place stops making sense (a church put back from a backup into a new database). To
+  start a church over by hand, delete its `SUMMARY_` properties.
+- **If something goes wrong:** a church that fails doesn't stop the others, and Apps Script emails the project's
+  owner. If no email went, its place isn't moved, so the next run tries the same changes again. If some went
+  before the failure, its place moves on, so nobody gets the same changes twice. It always leaves 30 of Google's
+  daily emails for password and email codes, and sends nothing for a church unless all its admins' emails fit.
+  A second run while one is going stops at once. A run starts no new church after 4.5 minutes (Apps Script stops
+  runs at 6); the churches that waited longest go first next time.
 
 ## One-time setup
 
@@ -104,8 +115,9 @@ For the daily email to church admins (once, after the steps above):
 6. Add a file named **Summary** (Files > + > Script) and paste in `Summary.gs`. Paste the new `appsscript.json` too:
    it adds permission to make its own triggers (`script.scriptapp`). The web app needs no new deployment, since
    `doPost` hasn't changed; time triggers always run the newest saved code.
-7. Optional: Script Property `APP_URL`, the app's address ending in `/` (e.g. `https://ycanta.canaanf.org/`).
-   With it, each song in the email is a link that opens it.
+7. For each church whose people use the app at its own address, a Script Property `APP_URL_<church>` with that
+   address, e.g. `APP_URL_canaan` = `https://ycanta.canaanf.org/`. The song links in its email go there. Without
+   one, they go to `https://login.ycanta.com/`.
 8. Choose `sendAdminSummaries` and Run. Google asks to allow the new permission. This first run sends nothing: it
    notes where each church is.
 9. Choose `installSummaryTrigger` and Run once. Triggers (the clock icon) then shows a daily `sendAdminSummaries`.

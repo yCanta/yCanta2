@@ -43,7 +43,9 @@ Pick what to put back. Each one is saved as a new version, so what it replaces i
 
 If the server itself is lost: set up a new, empty database, sign in as a server admin, and use **copy the whole
 backup in** in the same window. That loads every document exactly as it was, revisions, old versions, save rules
-and (if ticked) the church's lists included.
+and (if ticked) the church's lists included. Then, in the accounts helper's project, delete that church's
+`SUMMARY_` Script Properties, so the daily email to its admins starts fresh instead of reporting the copied-in
+songs as changes (it usually notices by itself, but not always; see `../accounts-backend/README.md`).
 
 ## Testing
 
