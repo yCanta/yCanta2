@@ -18,8 +18,16 @@ rules, and testing instructions — treat those READMEs as the source of truth.
 and password resets (scoped to their church via `created_for`), self-service password
 changes, signed recovery emails (`email_sig`), and one-time forgot-password codes.
 
+A second file, `Summary.gs`, sends each church admin a **daily email of changes** (#178):
+songs added, deleted, put back and edited (who, and how many times, from the `h-` docs'
+`replacedBy`), and people added, removed or moved to another level (from comparing
+`_security` with the copy it noted). It reads `_changes` from where it stopped (Script
+Property `SUMMARY_<church>`), sends to admins' confirmed recovery emails (`trustedEmail`),
+and skips an admin whose profile says `adminEmails: false` (the Admin panel's switch,
+`setAdminEmails` in `lib.js`). It runs from a daily trigger, never from the web app.
+
 - Local dev/test: `local-shim.mjs`, `serve-local.mjs` (`http://localhost:8790`, mail at
-  `/mail`), `test-local.mjs`.
+  `/mail`), `test-local.mjs`, `test-summary-local.mjs` (the daily email).
 - **Details & setup**: [`accounts-backend/README.md`](../accounts-backend/README.md).
 
 ## `backups/` — nightly backups (Apps Script)

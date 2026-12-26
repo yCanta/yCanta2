@@ -1,4 +1,4 @@
-// Runs Code.gs unchanged in Node, with stand-ins for the Apps Script services, for LOCAL testing only.
+// Runs Code.gs and Summary.gs (the daily email to church admins) unchanged in Node, with stand-ins for the Apps Script services, for LOCAL testing only.
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
@@ -31,6 +31,7 @@ export function loadHelper(props, { logRows = [], sentMail = [], cacheStore = ne
       computeDigest: (alg, text) => [...require_crypto().createHash('sha256').update(String(text), 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)),
       getUuid: () => require_crypto().randomUUID(),
       computeHmacSha256Signature: (value, key) => [...require_crypto().createHmac('sha256', key).update(String(value), 'utf8').digest()].map(b => (b > 127 ? b - 256 : b)),
+      formatDate: date => date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC', // the real one follows the format and time zone
     },
     CacheService: { getScriptCache: () => ({
       get: k => cacheStore.get(k) ?? null,
@@ -53,7 +54,8 @@ export function loadHelper(props, { logRows = [], sentMail = [], cacheStore = ne
     Date, JSON, Math,
   };
   vm.createContext(sandbox);
-  vm.runInContext(readFileSync(new URL('./Code.gs', import.meta.url), 'utf8'), sandbox);
+  // one Apps Script project, two files that share their functions
+  for (const file of ['./Code.gs', './Summary.gs']) vm.runInContext(readFileSync(new URL(file, import.meta.url), 'utf8'), sandbox);
   return { sandbox, sheets, cacheStore, call: body => JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify(body) } }).text) };
 }
 

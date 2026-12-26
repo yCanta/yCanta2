@@ -20,6 +20,7 @@ and [Testing](Testing.md).
 | "Old versions / restoring a song" | `db.js` `showHistory`, `restoreSongRev`, `keepHistory` (`h-` docs) |
 | "Backups / Restore from a backup" | `db.js` `restoreFromBackup`, `backupDifferences`; nightly job `backups/Backup.gs` |
 | "Accounts, passwords, forgot-password" | `db.js` login section + `postToHelper` → `accounts-backend/Code.gs` (Apps Script) |
+| "The daily email to church admins (songs added, deleted, edited; people)" | `accounts-backend/Summary.gs` (`sendAdminSummaries`, `summarizeChanges`), run by a daily trigger in the accounts helper's project; the Admin panel's switch is `setAdminEmails` in `lib.js` (`adminEmails` on the profile) (#178) |
 | "Admin panel (people, roles, church language, Bible)" | `db.js` `loadAllUsers`, `addChurchPerson`, `changeUserPassword`; church language, the presentation Bible, whether the Bible shows in Songbooks and which Bible recordings are on are the `settings` doc (`setChurchLang`, `setChurchBible`, `setChurchBibleList`, `setChurchRecording`; the Bible card's summary is `showChurchBibleNote`) |
 | "The Help pages" | `help.js` — `HELP_SECTIONS` is the user-facing copy; update it for UX changes |
 | "Importing songs" | `import.js` (`importSongV1`, `importSongV2`) |

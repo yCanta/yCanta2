@@ -749,6 +749,13 @@ function setAnalytics(on) {
   if (on) logData('analytics', true);
 }
 
+// The Admin panel's "Daily email of changes" switch (#178): a church admin's own choice, on their profile in this
+// church, so it follows them to every device. Missing means on. The accounts helper reads it each morning before
+// it emails the church's admins (accounts-backend/Summary.gs).
+function setAdminEmails(on) {
+  saveUserSettings({ adminEmails: on });
+}
+
 // The day this person last used yCanta, as "2026-12-24" on their own profile (lastUsed), so church admins can
 // see who still uses it (Admin's users list). It is kept even with analytics off: it stays in the church's own
 // database, like "updated by" on a song, and is never sent to the analytics sheet. Only the day, not the time

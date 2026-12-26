@@ -109,7 +109,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | Chord transposing | `myTransposer.js` (module `Transposer`) |
 | Drag & drop, floating dialogs | `sortable.js` (helper over `Sortable.min.js`) |
 | Server-side save rules (run by CouchDB itself) | `database/validate.js`, `database/live-validate.js` |
-| Accounts helper, nightly backups, analytics server | `accounts-backend/`, `backups/`, `analytics-backend/` (`.gs` = Apps Script) |
+| Accounts helper (and its daily email to church admins, `Summary.gs`), nightly backups, analytics server | `accounts-backend/`, `backups/`, `analytics-backend/` (`.gs` = Apps Script) |
 
 ## Testing
 

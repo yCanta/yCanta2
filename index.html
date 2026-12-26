@@ -199,6 +199,12 @@
                 <label for="church_lang"><b>Usual language of songs</b></label>
                 <div><select id="church_lang" onchange="setChurchLang(this)"></select></div>
               </div>
+              <!-- The daily email to church admins about what changed (#178, sent by accounts-backend/Summary.gs). Each
+                   admin's own choice, kept on their profile in this church (adminEmails, lib.js setAdminEmails) -->
+              <div class="content">
+                <label class="switch"><input type="checkbox" id="admin_emails" checked onchange="setAdminEmails(this.checked)"><span class="switch-track" aria-hidden="true"></span><b>Daily email of changes</b></label>
+                <div>Each morning: songs added, deleted or edited the day before, and people added or removed. Nothing on days without changes. It goes to the recovery email in My Profile.</div>
+              </div>
               <!-- The nightly backups (db.js restoreFromBackup), folded shut like the users list -->
               <details class="export-more backup-fold">
                 <summary><span class="export-more-title">Backups</span> <small class="export-more-summary">A copy of this church is saved every night. Put back songs, songbooks or lists from one.</small></summary>

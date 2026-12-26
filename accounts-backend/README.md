@@ -49,6 +49,34 @@ The accounts-only account is an admin of the `_users` database, and a plain memb
 can read their lists. It can't change any church's list, see server settings, or make a server admin. It
 **can** reset any non-server-admin's password, so its password belongs only in Script Properties.
 
+## Daily email to church admins (`Summary.gs`, #178)
+
+A second file in the same project. Every morning around 6 (New York time), each church admin gets one email about
+what changed in their church since the last one:
+
+- songs added, deleted, and put back from the Trash, and who did it;
+- songs edited: who saved each one, and how many times;
+- people added to the church, removed, or moved to another level.
+
+A day with no changes sends nothing. Songbooks, comments and settings are left out.
+
+It lives here, not in the backups project, because this project already has what it needs: the church list
+(`CHURCHES`), an account that can read each church, the admins' **confirmed** recovery emails (only this helper
+can read accounts, and only emails confirmed with a code count), and permission to send email. Nothing in it is
+reachable from the web app: only its daily trigger, or the editor, runs it.
+
+- **Who gets it:** each church admin on the church's list who has a confirmed recovery email (added in My Profile).
+  An admin turns it off for themself in the app: Admin, "Daily email of changes". That saves `adminEmails: false`
+  on their profile in that church. Turned back on, it doesn't send what came in while it was off.
+- **How it knows what changed:** after each run it notes how far the church's list of changes (CouchDB's
+  `_changes`) had got, in a Script Property named `SUMMARY_<church>`, with the church's lists as they were. The
+  next run reads only songs and their kept old versions (`h-` docs) saved after that. Each kept old version says
+  who saved over it, so each one is one edit. The first run for a church only notes where things are and sends
+  nothing. To start a church over, delete its `SUMMARY_` property.
+- **If something goes wrong:** a church that fails doesn't stop the others; its place isn't moved, so the next
+  run tries the same changes again, and Apps Script emails the project's owner. It always leaves 25 of Google's
+  daily emails for password codes.
+
 ## One-time setup
 
 On the CouchDB server, as a server admin:
@@ -71,9 +99,23 @@ resets stop working everywhere. `{"action":"status"}` shows `readsChurches` for 
 5. Deploy > New deployment > Web app, execute as **me**, access **Anyone**. Authorize it (it asks to reach other
    websites, send email as you, and edit this sheet), and put the web app URL in `window.accountsURL` in `db.js`.
 
+For the daily email to church admins (once, after the steps above):
+
+6. Add a file named **Summary** (Files > + > Script) and paste in `Summary.gs`. Paste the new `appsscript.json` too:
+   it adds permission to make its own triggers (`script.scriptapp`). The web app needs no new deployment, since
+   `doPost` hasn't changed; time triggers always run the newest saved code.
+7. Optional: Script Property `APP_URL`, the app's address ending in `/` (e.g. `https://ycanta.canaanf.org/`).
+   With it, each song in the email is a link that opens it.
+8. Choose `sendAdminSummaries` and Run. Google asks to allow the new permission. This first run sends nothing: it
+   notes where each church is.
+9. Choose `installSummaryTrigger` and Run once. Triggers (the clock icon) then shows a daily `sendAdminSummaries`.
+
 ## Testing
 
 - `test-local.mjs` runs `Code.gs` unchanged in Node against the local test CouchDB (see `../database/`), with
-  stand-ins for the Apps Script services in `local-shim.mjs`.
+  stand-ins for the Apps Script services in `local-shim.mjs` (which loads `Summary.gs` too, as one project).
+- `test-summary-local.mjs` checks the daily email: saves songs the way the app does, changes the church's lists,
+  and checks what the email says, who gets it, and when nothing is sent. Seed first:
+  `node database/seed-local-church.mjs && node accounts-backend/test-summary-local.mjs`.
 - `serve-local.mjs` serves it at `http://localhost:8790` for the app's local test page. Emails it would send
   are kept at `http://localhost:8790/mail` instead.

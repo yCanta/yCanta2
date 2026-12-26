@@ -47,6 +47,9 @@ Backend-adjacent tests (need the same seeded CouchDB):
 - `accounts-backend/test-local.mjs` and `backups/test-local.mjs` — run their `.gs`
   code unchanged in Node via shims; backups writes to `backups/local-test-output/`
   (gitignored). Seed first: `node database/seed-local-church.mjs && node backups/test-local.mjs`.
+- `accounts-backend/test-summary-local.mjs`: the daily email to church admins (#178): saves
+  songs the way the app does, changes the church's lists, and checks the email and who gets
+  it. It makes the helper's `maker` account itself. Seed first, like the backups test.
 
 ## The full run before a production push
 
@@ -56,7 +59,7 @@ the app test time out, so reseed where shown.
 1. `COUCH_ADMIN_PASS=… node database/test-rule.mjs`
 2. `node database/test-live.mjs`
 3. `node database/seed-local-church.mjs`
-4. `node backups/test-local.mjs`
+4. `node backups/test-local.mjs` and `node accounts-backend/test-summary-local.mjs`
 5. `node database/seed-local-church.mjs`
 6. `node tests/app-local.mjs`
 7. `node database/seed-local-church.mjs`

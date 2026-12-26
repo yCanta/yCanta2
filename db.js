@@ -627,6 +627,8 @@ function dbChanges() {
         const before = window.user;
         window.user = change.doc;
         updateUser();
+        // the Admin panel's daily email switch, turned on or off on another device (#178)
+        document.getElementById('admin_emails').checked = change.doc.adminEmails !== false;
         // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
         const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
           key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
@@ -917,6 +919,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       document.getElementById('fontSize').value = fontSize;
       document.getElementById('fontSizeOutput').textContent = fontSize + 'px';
       document.getElementById('analytics').checked = window.user.analytics !== false;
+      document.getElementById('admin_emails').checked = window.user.adminEmails !== false;
 
       document.body.classList.remove('loading');
 

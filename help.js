@@ -23,6 +23,11 @@ const HELP_SECTIONS = [
       device. Like the rest of your profile, it stays with your church's songs, on its server and in its backups, and
       isn't sent to analytics. Your church admins see it next to your name in the Admin panel, so they can tell who
       still uses yCanta.</p>`],
+    ['Church admins: the daily email', `<p>Each morning, church admins get an email about what changed in their church the day
+      before: songs added, deleted, put back from the Trash or edited (who saved each one, and how many times), and people
+      added, removed or moved to another level. Days with no changes send nothing.</p>
+      <p>It goes to the recovery email in My Profile, so add one there to get it. To stop it, open Admin in your menu and
+      turn off "Daily email of changes". That only changes it for you, and only in this church.</p>`],
   ]},
   { id: 'songs', title: 'Songs', items: [
     ['Typing a song', `<p>Open a song and choose Edit (in its menu button). Put chords on their own line, above the words they
