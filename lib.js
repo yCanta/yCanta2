@@ -1093,16 +1093,16 @@ def_configs['3-column'] = [
   {name: 'display_scrip_index', value: 'no-index'},
   {name: 'index',               value: 'default'}
 ];
-// The fewest pages (#180): the text and margins get smaller as needed (down to 80% and a quarter inch), it picks 1
-// to 3 columns, no song runs over a page turn, and songs move up to 10 places to fill the gaps
+// The fewest pages (#180): the text gets smaller as needed (from Default down to 10 pt words; the margins only if set
+// wider than the Smallest margin), it picks 1 to 3 columns, no song runs over a page turn, and songs move to fill gaps
 def_configs['Auto'] = [
   {name: 'auto_fit',            value: 'yes'},
-  {name: 'min_text_percent',    value: '80'},
-  {name: 'min_margin',          value: '0.25'},
+  {name: 'min_text_size',       value: '10'},
+  {name: 'min_margin',          value: '0.5'},
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
   {name: 'display_chords',      value: 'no'},
   {name: 'start_song_on_new_page', value: 'whole'},
-  {name: 'move_songs',          value: '10'},
+  {name: 'move_songs',          value: 'any'},
   {name: 'hide_booktitle',      value: 'yes'},
   {name: 'songtitle_format',    value: '${num} '},
   {name: 'scripture_location',  value: 'under-title'},
@@ -1160,7 +1160,7 @@ window.export = export_form;
 // A whole Format (picked from the menu, or pasted). One saved before Auto (#180) says nothing of it, which means
 // Auto off: without this, Auto would stay on from the Format picked before it.
 const EXPORT_AUTO_DEFAULTS = [
-  {name: 'auto_fit', value: 'no'}, {name: 'min_text_percent', value: '80'}, {name: 'min_margin', value: '0.25'},
+  {name: 'auto_fit', value: 'no'}, {name: 'min_text_size', value: '10'}, {name: 'min_margin', value: '0.5'},
   {name: 'move_songs', value: '0'},
 ];
 function applyExportFormat(list) {
@@ -5426,6 +5426,12 @@ function setupExportForm() {
     });
   });
 
+  // Turning Auto on lets it pick the columns too (#180): left on 1 column, the songs filled only the left of each
+  // page. A number picked after this stays. (A Format that turns it on brings its own columns: no change event.)
+  document.getElementById('auto_fit').addEventListener('change', e => {
+    if (e.target.value === 'yes') document.getElementById('columns').value = 'auto';
+  });
+
   document.getElementById('cat_exclude_chips').addEventListener('click', e => {
     const chip = e.target.closest('button[data-cat]');
     if (!chip) return;
@@ -5478,7 +5484,7 @@ function exportInfo(pages) {
   if (pages) parts.push(`${pages} ${pages === 1 ? 'page' : 'pages'}`);
   // what Auto picked (#180): "Auto: 2 columns, words 11 pt, margins 0.4 in"
   const fit = pages && window.exportFit;
-  if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}, words ${fit.words} pt, margins ${fit.margin} in`);
+  if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}, words ${fit.words} pt, margins ${fit.margins} in`);
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }

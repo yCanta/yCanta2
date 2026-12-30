@@ -2043,12 +2043,16 @@ function lay_out(songbook, cfg, doc) {
 /*================
 // Auto: the fewest pages (#180)
 // ================*/
-// Auto makes the text and margins smaller, from what the export has set down to its smallest text and smallest
-// margin, and with columns 'auto' tries 1 to 3 columns (4 sideways). The rule:
+// Auto makes the text and margins smaller, from what the export has set down to its smallest text (the words' size,
+// in points; the rest of the text gets smaller with it) and smallest margin, and with columns 'auto' tries 1 to 3
+// columns (4 sideways). The rule:
 // 1. the fewest pages it can get (with everything at its smallest),
 // 2. then the biggest text that still gets that few pages,
-// 3. then the widest margins that still do,
-// 4. then, if two numbers of columns tie, the fewer columns.
+// 3. then the widest margins at the sides (and between columns) that still do,
+// 4. then the widest margins at the top and bottom that still do,
+// 5. then, if two numbers of columns tie, the fewer columns.
+// The sides and the top and bottom go separately: songs whose lines are short don't need the width, and making the
+// side margins smaller for them only left a page that was blank down one side with its words against the other.
 // Each try lays the whole book out (not drawn), a fifth of a second for 400 songs, so it doesn't try every mix:
 // it halves the choices each time, about a dozen tries in all.
 // Gives the export's settings with what it picked, and a few words on what that was; nothing when a newer export
@@ -2058,7 +2062,8 @@ var AUTO_TEXT_FIELDS = ['booktitle_size', 'booktitle_space', 'songtitle_size', '
   'song_space_after', 'copyright_size', 'copyright_space_b4', 'index_title_size', 'index_title_space',
   'index_title_b4', 'index_cat_size', 'index_cat_space', 'index_cat_b4', 'index_song_size', 'index_song_space',
   'index_first_line_size', 'index_first_line_space'];
-var AUTO_MARGIN_FIELDS = ['paper_margin_top', 'paper_margin_bottom', 'paper_margin_left', 'paper_margin_right', 'column_gutter'];
+var AUTO_SIDE_FIELDS = ['paper_margin_left', 'paper_margin_right', 'column_gutter'];
+var AUTO_END_FIELDS = ['paper_margin_top', 'paper_margin_bottom'];
 var AUTO_MARGIN_STEPS = 4; // the margins go from as set (0) to the smallest (4) in quarters
 
 async function auto_fit(export_object, form, run) {
@@ -2066,35 +2071,41 @@ async function auto_fit(export_object, form, run) {
   const words = start.SONGLINE_SIZE || 12;
   // the words' sizes to try, half a point apart: as set first, down to the smallest
   const sizes = [];
-  for(let size = words; size >= words * start.MIN_TEXT_PERCENT - 0.001; size -= 0.5) sizes.push(size);
-  if(!sizes.length) sizes.push(words);
+  for(let size = words; size >= start.MIN_TEXT_SIZE - 0.001; size -= 0.5) sizes.push(size);
+  if(!sizes.length) sizes.push(words); // set smaller than the smallest already: it stays as set
   const most = start.PAPER_ORIENTATION == 'landscape' ? 4 : 3;
   const column_choices = start.COLUMNS_AUTO ? [...Array(most).keys()].map(i => i + 1) : [start.COLUMNS];
+  const S = AUTO_MARGIN_STEPS;
 
-  // the export's settings with c columns, text at size s, and margins step t of the way to the smallest
-  const settings = (c, s, t) => {
+  // the export's settings with c columns, the words at sizes[s], and the side and top-and-bottom margins steps
+  // side and end of the way to the smallest
+  const settings = (c, s, side, end) => {
     const out = Object.assign({}, form, { columns: String(c), auto_fit: 'no' });
     const scale = sizes[s] / words;
     for(const name of AUTO_TEXT_FIELDS) {
       if(form[name] !== undefined && form[name] !== '') out[name] = String(Math.round(parseFloat(form[name]) * scale * 10) / 10);
     }
-    for(const name of AUTO_MARGIN_FIELDS) {
-      const set = parseFloat(form[name]) || 0;
-      if(set > start.MIN_MARGIN) out[name] = String(Math.round((set - (set - start.MIN_MARGIN) * t / AUTO_MARGIN_STEPS) * 100) / 100);
-    }
+    const shrink = (names, step) => {
+      for(const name of names) {
+        const set = parseFloat(form[name]) || 0;
+        if(set > start.MIN_MARGIN) out[name] = String(Math.round((set - (set - start.MIN_MARGIN) * step / S) * 100) / 100);
+      }
+    };
+    shrink(AUTO_SIDE_FIELDS, side);
+    shrink(AUTO_END_FIELDS, end);
     // "Don't shrink" long lines would cut off the end of a line too long for a narrower column: Auto wraps it
     if(String(form.resize_percent) == '100') out.resize_percent = '0';
     return out;
   };
   const tried = {};
   let tries = 0;
-  const pages_with = async (c, s, t) => {
-    const key = c + '|' + s + '|' + t;
+  const pages_with = async (c, s, side, end) => {
+    const key = [c, s, side, end].join('|');
     if(!(key in tried)) {
       await new Promise(resolve => setTimeout(resolve)); // lets a newer export come in
       if(run != newest_export) throw 'newer';
       postMessage(['fitting', ++tries]);
-      const cfg = read_config(settings(c, s, t), export_object);
+      const cfg = read_config(settings(c, s, side, end), export_object);
       const doc = new PDFDocument();
       register_script_fonts(doc);
       const pages = lay_out(parse(export_object, cfg), cfg, doc);
@@ -2102,31 +2113,34 @@ async function auto_fit(export_object, form, run) {
     }
     return tried[key];
   };
+  // the first of 0..last for which pages_at gives the fewest pages (last always does), halving the choices each try
+  const first_that_fits = async (last, pages_at, fewest) => {
+    let lo = 0, hi = last;
+    while(lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if(await pages_at(mid) <= fewest) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+  };
 
   try {
     const smallest = sizes.length - 1;
     let fewest = Infinity;
-    for(const c of column_choices) fewest = Math.min(fewest, await pages_with(c, smallest, AUTO_MARGIN_STEPS));
+    for(const c of column_choices) fewest = Math.min(fewest, await pages_with(c, smallest, S, S));
     let pick = null;
     for(const c of column_choices) {
-      if(await pages_with(c, smallest, AUTO_MARGIN_STEPS) > fewest) continue;
-      // the biggest text that gets the fewest pages, then the widest margins (halving the choices each try)
-      let lo = 0, hi = smallest;
-      while(lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if(await pages_with(c, mid, AUTO_MARGIN_STEPS) <= fewest) hi = mid; else lo = mid + 1;
-      }
-      const s = lo;
-      lo = 0; hi = AUTO_MARGIN_STEPS;
-      while(lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if(await pages_with(c, s, mid) <= fewest) hi = mid; else lo = mid + 1;
-      }
-      if(!pick || s < pick.s || (s == pick.s && lo < pick.t)) pick = { c: c, s: s, t: lo };
+      if(await pages_with(c, smallest, S, S) > fewest) continue;
+      const s = await first_that_fits(smallest, s => pages_with(c, s, S, S), fewest);
+      const side = await first_that_fits(S, side => pages_with(c, s, side, S), fewest);
+      const end = await first_that_fits(S, end => pages_with(c, s, side, end), fewest);
+      const better = !pick || s < pick.s || (s == pick.s && (side < pick.side || (side == pick.side && end < pick.end)));
+      if(better) pick = { c: c, s: s, side: side, end: end };
     }
-    const out = settings(pick.c, pick.s, pick.t);
-    const margin = Math.min(...['paper_margin_top', 'paper_margin_bottom', 'paper_margin_left', 'paper_margin_right'].map(name => parseFloat(out[name]) || 0));
-    return [out, { columns: pick.c, words: sizes[pick.s], margin: margin, pages: fewest, tries: tries }];
+    const out = settings(pick.c, pick.s, pick.side, pick.end);
+    // the margins as the line under Download says them: "0.5" or "0.5 to 1"
+    const edges = [...AUTO_SIDE_FIELDS.slice(0, 2), ...AUTO_END_FIELDS].map(name => parseFloat(out[name]) || 0);
+    const lo = Math.min(...edges), hi = Math.max(...edges);
+    return [out, { columns: pick.c, words: sizes[pick.s], margins: lo == hi ? String(lo) : lo + ' to ' + hi, pages: fewest, tries: tries }];
   }
   catch(err) {
     if(err == 'newer') return [null, null];
@@ -2277,8 +2291,8 @@ function read_config(config_array, export_object = {}) {
 
   // Auto (#180): the fewest pages, by making the text and margins smaller, but no smaller than these
   options.AUTO_FIT =               config_array.auto_fit == 'yes';
-  options.MIN_TEXT_PERCENT =       safe_var(config_array.min_text_percent ?? 80,     'float') / 100;
-  options.MIN_MARGIN =             safe_var(config_array.min_margin ?? 0.25,         'float'); // inches
+  options.MIN_TEXT_SIZE =          safe_var(config_array.min_text_size ?? 10,        'float'); // the words' size, in points
+  options.MIN_MARGIN =             safe_var(config_array.min_margin ?? 0.5,          'float'); // inches
   // How many places a song may move to fill a gap, when each song is kept whole ('any': as far as it likes)
   options.MOVE_SONGS =             String(config_array.move_songs).toLowerCase() == 'any' ? Infinity : safe_var(config_array.move_songs, 'int');
 
