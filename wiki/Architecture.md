@@ -7,7 +7,7 @@ Three HTML entry points, all served as static files straight from the repo root:
 - **`index.html`** — the main app. Contains all markup (song column, settings cards,
   export form, admin panel, help overlay host). Loads synchronous scripts in order (the block of `<script src>` tags after the page markup, starting with `pouchdb.min.js`):
   `db.js` → `live.js` → `lib.js` → `help.js` → `bible.js` → `bible-list.js` → `recordings.js` →
-  `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
+  `songuse.js` → `myTransposer.js` → `toTextarea.js` → `sortable.js` → `analytics.js` (plus
   `jszip.min.js` and `import.js` with `async`, so their load order is not guaranteed).
   The inline script after that does the wiring (dark mode, search bindings,
   `dragDialog`s, export form handlers) and defines **`hashchanged()`** — the router
@@ -62,7 +62,8 @@ the global scope. A few pieces are IIFEs that leave one name in that scope: `Liv
 parent), `Bible` (`bible.js` — a top-level `const`, not `window.Bible`), `BibleList`
 (`bible-list.js`, the Bible in the Songbooks list, also assigned to `window.BibleList` so
 the presentation frame can find verses by their words), `Recordings` (`recordings.js`,
-the Bible recordings to listen along with, #173), `Transposer`
+the Bible recordings to listen along with, #173), `SongUse` (`songuse.js`, which songs
+people look at and use, and Admin's Song use; a top-level `const`), `Transposer`
 (`window.Transposer` in `myTransposer.js`). `import.js` is ordinary top-level
 functions; `window.import` is only the import progress counter, not an API.
 `sortable.js` and `toTextarea.js` are the project's own editable helpers over

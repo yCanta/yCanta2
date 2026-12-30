@@ -493,6 +493,18 @@ html._admin .admin, html.churchAdmin .admin {display: revert;}
 .people-list button {
   white-space: nowrap;
 }
+/* Admin's Song use (songuse.js): its groups fold like the cards around them; one song a row, its numbers under it */
+#song_use .people-list {
+  margin: 0;
+}
+#song_use .people-list li {
+  padding: .4rem 1rem;
+  border-bottom: 1px solid var(--line-color);
+}
+#song_use .people-header {
+  flex-wrap: wrap;
+  margin-bottom: .5rem;
+}
 html .editor-only {display: none;}
 html.churchEditor .editor-only {display: revert;}
 
@@ -3372,7 +3384,7 @@ input.seg-field {
   --ico: var(--i-chevron-down);
   margin-left: .3rem;
 }
-.export-more[open] .export-more-title::after {
+.export-more[open] > summary .export-more-title::after { /* its own bar only, so a fold inside it keeps its own arrow */
   --ico: var(--i-chevron-up);
 }
 /* Open, the bar and what's in it are one box */

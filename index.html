@@ -172,6 +172,12 @@
               <div class="content">
                 <div id="all_users"></div>
               </div>
+              <!-- Which songs the church uses, counted quietly as people open them (songuse.js). Read from the server only
+                   when it's opened, and again each time -->
+              <details class="export-more song-use-fold" ontoggle="if (this.open) SongUse.loadAdmin()">
+                <summary><span class="export-more-title">Song use</span> <small class="export-more-summary" id="song_use_note">Which songs are used, only looked at, or never opened this year</small></summary>
+                <div class="people-body" id="song_use"></div>
+              </details>
               <!-- The church's Bible settings together, folded shut like the others (#173); its bar says what's set
                    (db.js showChurchBibleNote) -->
               <details class="export-more bible-fold">
@@ -766,6 +772,7 @@
     <script src="bible.js"></script>
     <script src="bible-list.js"></script>
     <script src="recordings.js"></script>
+    <script src="songuse.js"></script>
     <script src="myTransposer.js"></script>
     <script src="toTextarea.js"></script>
     <script src="list.min.js"></script>

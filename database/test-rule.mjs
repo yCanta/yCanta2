@@ -218,6 +218,24 @@ const vgDown = vgPulled.includes('v-vera') && vgPulled.includes('v-ed2');
 vgDown ? pass++ : fail++;
 rows.push(`${vgDown ? 'PASS' : 'FAIL'}  version groups (and deleted ones) come down with the app's download filter`);
 
+// --- song use (songuse.js): "su-<name>-<year>", each person's own
+const use = (name, year, songs, user = 'u-' + name) => ({ _id: `su-${name}-${year}`, user, year, songs });
+await put('viewer saves own song use', true, 'vera', use('vera', 2026, { 's-v1': { l: [3, 40], u: [40] } }));
+const su = await get('su-vera-2026');
+await put('viewer adds days to own song use', true, 'vera', { ...su, songs: { 's-v1': { l: [3, 40, 41], u: [40] }, 's-e1': { l: [41], u: [] } } });
+await put("viewer saves someone else's song use", false, 'vera', use('eddie', 2026, { 's-v1': { l: [1], u: [] } }));
+await put('viewer saves song use under their name for someone else', false, 'vera', use('vera', 2025, { 's-v1': { l: [1], u: [] } }, 'u-eddie'));
+await put("viewer saves song use whose name doesn't match the year", false, 'vera', { ...use('vera', 2025, {}), _id: 'su-vera-2024' });
+await put('viewer saves song use with a songbook in it', false, 'vera', use('vera', 2025, { 'sb-x': { l: [1], u: [] } }));
+await put('viewer saves song use with a day that isn\'t one', false, 'vera', use('vera', 2025, { 's-v1': { l: [0], u: [] } }));
+await put('viewer saves song use with words for days', false, 'vera', use('vera', 2025, { 's-v1': { l: ['Dec 1'], u: [] } }));
+await put('viewer saves song use with no list of used days', false, 'vera', use('vera', 2025, { 's-v1': { l: [1] } }));
+const su2 = await get('su-vera-2026');
+await expect('viewer removes own song use', false, 'vera', 'DELETE', `su-vera-2026?rev=${su2._rev}`);
+await put('editor saves own song use', true, 'eddie', use('eddie', 2026, { 's-e1': { l: [5], u: [5] } }));
+await put('outsider saves song use', false, 'olly', use('olly', 2026, {}));
+await expect('church admin removes anyone\'s song use', true, 'alice', 'DELETE', `su-vera-2026?rev=${su2._rev}`);
+
 // --- everything else
 await put('viewer saves an unknown kind of doc', false, 'vera', { _id: 'x-thing' });
 await put('editor saves an unknown kind of doc', false, 'eddie', { _id: 'x-thing' });

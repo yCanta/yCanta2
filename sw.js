@@ -37,6 +37,7 @@ var prefetchedURLs = [
   'bible.js',
   'bible-list.js',
   'recordings.js', // the recordings to listen along with (#173); their timing files are fetched when used
+  'songuse.js', // which songs people look at and use, for Admin's Song use
   'sortable.js',
   'Sortable.min.js',
   'notyf.min.css',

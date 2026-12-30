@@ -450,6 +450,7 @@ function dbChanges() {
     include_docs: true
   }).on('change', function (change) {
     if (change.id.startsWith('h-')) return; // a kept old version (#138): nothing to show
+    if (change.id.startsWith('su-')) return; // a person's song use (songuse.js): nothing to show
     if (change.id.startsWith('v-')) { // a version group (#90), added, changed or deleted
       versionGroupsChanged();
       versionGroupsRead().then(() => updatePresentation(change), () => {}); // (the read just started) its songs' second languages
@@ -1123,7 +1124,11 @@ function setUpSyncHandler() {
       // That's when the day this person last used yCanta is saved (noteLastUsed in lib.js): saved over an old
       // copy of their profile, it could undo a change made on another device, like turning analytics off.
       // Paused with an error: the connection was lost, and it tries again by itself.
-      if (!err) noteLastUsed();
+      // The songs looked at and used are saved then too (SongUse.save in songuse.js), straight to the server.
+      if (!err) {
+        noteLastUsed();
+        SongUse.save();
+      }
     }).on('active', function (info) {
       // replication was resumed
     }).on('complete', function (err) {
@@ -2210,6 +2215,7 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
         }
         resolve(song._id);
         logData('edited', song._id);
+        SongUse.used(song._id); // saving an edit counts as using the song (songuse.js)
       };
       // A failed save rejects (#1). It used to resolve as if it had worked, so the edit was lost without a word.
       try {
@@ -2842,6 +2848,7 @@ async function backupDifferences(backup) {
 function backupItemKind(id) {
   return id.startsWith('sb-') ? 'songbook' : id.startsWith('s-') ? 'song' : id.startsWith('u-') ? 'profile'
     : id.startsWith('cfg-') ? 'export setup' : id.startsWith('c_') ? 'comments' : id.startsWith('v-') ? 'versions of a song'
+    : id.startsWith('su-') ? 'song use'
     : id === 'categories' ? 'category list' : 'other';
 }
 
@@ -3766,6 +3773,7 @@ async function toggleFavorite(itemId, favoriteType) { // Make it more generic
     const index = user[favoriteType].indexOf(itemId);
     if (index === -1) {
       user[favoriteType].push(itemId);
+      if (favoriteType === 'fav_songs') SongUse.used(itemId); // starring a song counts as using it (songuse.js)
     } else {
       user[favoriteType].splice(index, 1);
     }

@@ -39,6 +39,24 @@ function (newDoc, oldDoc, userCtx, secObj) {
     return;
   }
 
+  // Song use (songuse.js): "su-<name>-<year>", the days one person looked at or used each song that year.
+  // Each person saves only their own, and only in this shape; only church admins remove one.
+  if (id.indexOf('su-') === 0) {
+    if (newDoc._deleted) no('Only church admins can remove a record of song use.');
+    if (newDoc.user !== me || typeof newDoc.year !== 'number' || id !== 'su-' + name + '-' + newDoc.year) no('You can only save your own song use, under your own name and the year.');
+    var songs = newDoc.songs;
+    if (!songs || typeof songs !== 'object' || Array.isArray(songs)) no('Song use has to list its songs.');
+    var dayList = function (list) {
+      if (!Array.isArray(list)) return false;
+      for (var j = 0; j < list.length; j++) if (typeof list[j] !== 'number' || list[j] % 1 !== 0 || list[j] < 1 || list[j] > 366) return false;
+      return true;
+    };
+    for (var key in songs) {
+      if (!/^s-/.test(key) || !songs[key] || !dayList(songs[key].l) || !dayList(songs[key].u)) no('Song use lists songs, each with the days it was looked at and used.');
+    }
+    return;
+  }
+
   // Editors: the church's editors list
   var isEditor = inGroup(secObj.editors);
 
