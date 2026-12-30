@@ -450,6 +450,7 @@ function dbChanges() {
     include_docs: true
   }).on('change', function (change) {
     if (change.id.startsWith('h-')) return; // a kept old version (#138): nothing to show
+    if (change.id.startsWith('su-')) return; // a person's song use (songuse.js): nothing to show
     if (change.id.startsWith('v-')) { // a version group (#90), added, changed or deleted
       versionGroupsChanged();
       versionGroupsRead().then(() => updatePresentation(change), () => {}); // (the read just started) its songs' second languages
@@ -1052,9 +1053,11 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
   }
 }
 // Up: everything, kept old versions included. Down: everything but kept old versions (h- docs), which
-// only the history view reads, from the server, when it's opened (#138). The server does the filtering.
+// only the history view reads, from the server, when it's opened (#138), and song use (su- docs, songuse.js), which
+// only Admin's Song use reads, from the server: each save would put another copy on every phone. The server does the
+// filtering. Changing this list makes each device look through its sync once more, without downloading twice.
 // A device keeps its own copies after sending them: deleting them here would delete them on the server.
-const SYNC_OPTIONS = { pull: { selector: { _id: { $not: { $regex: '^h-' } } } } };
+const SYNC_OPTIONS = { pull: { selector: { _id: { $not: { $regex: '^(h|su)-' } } } } };
 
 // The card that shows a sign-in's download from the server. A first download (nothing on this device yet,
 // and the page waits for it) gets a card in the middle of the screen; catching up (the songs are already
@@ -1123,7 +1126,11 @@ function setUpSyncHandler() {
       // That's when the day this person last used yCanta is saved (noteLastUsed in lib.js): saved over an old
       // copy of their profile, it could undo a change made on another device, like turning analytics off.
       // Paused with an error: the connection was lost, and it tries again by itself.
-      if (!err) noteLastUsed();
+      // The songs looked at and used are saved then too (SongUse.save in songuse.js), straight to the server.
+      if (!err) {
+        noteLastUsed();
+        SongUse.save();
+      }
     }).on('active', function (info) {
       // replication was resumed
     }).on('complete', function (err) {
@@ -2210,6 +2217,7 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
         }
         resolve(song._id);
         logData('edited', song._id);
+        SongUse.used(song._id); // saving an edit counts as using the song (songuse.js)
       };
       // A failed save rejects (#1). It used to resolve as if it had worked, so the edit was lost without a word.
       try {
@@ -2842,6 +2850,7 @@ async function backupDifferences(backup) {
 function backupItemKind(id) {
   return id.startsWith('sb-') ? 'songbook' : id.startsWith('s-') ? 'song' : id.startsWith('u-') ? 'profile'
     : id.startsWith('cfg-') ? 'export setup' : id.startsWith('c_') ? 'comments' : id.startsWith('v-') ? 'versions of a song'
+    : id.startsWith('su-') ? 'song use'
     : id === 'categories' ? 'category list' : 'other';
 }
 
@@ -3766,6 +3775,7 @@ async function toggleFavorite(itemId, favoriteType) { // Make it more generic
     const index = user[favoriteType].indexOf(itemId);
     if (index === -1) {
       user[favoriteType].push(itemId);
+      if (favoriteType === 'fav_songs') SongUse.used(itemId); // starring a song counts as using it (songuse.js)
     } else {
       user[favoriteType].splice(index, 1);
     }

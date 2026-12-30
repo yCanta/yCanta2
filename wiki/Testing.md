@@ -29,6 +29,7 @@ phone-size pass in `app-local.mjs`.
 |---|---|
 | `tests/app-local.mjs` | Full click-through as alice: login, songs, songbooks; any page error fails |
 | `tests/ux-local.mjs` | UX-audit behaviors (Help overlay, menus, undo, export cards, icons) |
+| `tests/song-use-local.mjs` | Song use (`songuse.js`) as alice: glances aren't counted, 5 seconds is a look, time behind another window or untouched for 2 minutes doesn't count, using a song, saving into `su-alice-<year>` on the server (crossed saves, no day twice), and Admin's Song use groups. Takes an optional screenshot path |
 | `tests/live-local.mjs` | Live sharing end-to-end: presenter tab + follower tab on `live.html` |
 | `tests/live-demo.mjs` | Manual 3-window demo, stays open — not a regression test |
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
@@ -65,7 +66,8 @@ the app test time out, so reseed where shown.
 7. `node database/seed-local-church.mjs`
 8. `node tests/ux-local.mjs`
 9. `node tests/live-local.mjs`
-10. `node tests/space-order.mjs`, `node tests/chords.mjs` and `node tests/search.mjs`
+10. `node database/seed-local-church.mjs` and `node tests/song-use-local.mjs`
+11. `node tests/space-order.mjs`, `node tests/chords.mjs` and `node tests/search.mjs`
 
 Every step should end with 0 failed. A single failure that passes on a rerun is worth a
 note in the release message, not a silent retry.
