@@ -3133,7 +3133,7 @@ body.present.songList #presentation {
   gap: .25rem 1rem;
   font-size: .9rem;
 }
-#export_info { /* "Sunday Songs · 24 songs · 31 pages", on its own line under Download */
+#export_info, #export_order { /* "Sunday Songs · 24 songs · 31 pages" and the Save order button (#180), each on its own line under Download */
   order: 2;
   flex-basis: 100%;
   margin-top: -.25rem;

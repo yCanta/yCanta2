@@ -5231,6 +5231,7 @@ async function prepExport() {
   // A book opened for export doesn't keep the last book's font warning (#161)
   window.exportFontsMissing = null;
   window.exportFit = null; // nor what Auto picked for it (#180)
+  window.exportOrder = null; // nor the order its songs moved to
   // No PDF yet: the big Download button waits, and the Preview's is empty
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
@@ -5280,6 +5281,8 @@ async function prepExport() {
       } else if (e.data[0] === 'fitting') { // Auto trying sizes before it draws the PDF (#180)
         progressBar.style.width = '0%';
         progressText.textContent = 'Finding the fewest pages…';
+      } else if (e.data[0] === 'order') { // the new order when songs moved to fill gaps (#180), offered to save
+        window.exportOrder = e.data[1];
       } else if (e.data[0] === 'fit') { // what Auto picked, said under Download with the page count; null: Auto is off
         window.exportFit = e.data[1];
       } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
@@ -5487,6 +5490,63 @@ function exportInfo(pages) {
   if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}${fit.centered ? ', centered' : ''}, words ${fit.words} pt, margins ${fit.margins} in`);
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
+  exportOrderNote(pages);
+}
+
+// ---- Saving the order Move songs made (#180) ----
+// Moving songs to fill gaps changes the order in the PDF only. Under Download, a button offers to save that order
+// to the songbook, so the book and its printout match; nothing is saved unless someone presses it. Only for a real
+// songbook this person may change, and not while it's open in Edit (the editor has its own unsaved list).
+// window.exportOrder is the new order from the PDF maker ('order' message): each printed song and reading by its
+// place in the book's list (songrefs), in the order it printed. Null when nothing moved.
+function exportOrderNote(pages) {
+  const note = document.getElementById('export_order');
+  if (!note) return;
+  const ob = window.exportObject, order = window.exportOrder;
+  const moved = Array.isArray(order) && order.some((ref, k) => k > 0 && ref < order[k - 1]);
+  note.hidden = !(pages && moved && ob?._rev && /^sb-/.test(ob._id || '') && canEdit(ob) && !window.songbookEditing);
+}
+async function saveExportOrder() {
+  const ob = window.exportObject, order = window.exportOrder;
+  if (!ob || !Array.isArray(order)) return;
+  let doc;
+  try {
+    doc = await db.get(ob._id);
+  } catch (err) {
+    reportDbError(err, 'save the song order');
+    return;
+  }
+  // Changed since this PDF was made (here or on another device): its order would undo that change
+  if (doc._rev !== ob._rev) {
+    notyf.error('This songbook changed since the PDF was made. Update the PDF, then save the order.');
+    return;
+  }
+  // The printed songs take the places printed songs had, in their new order. Sections, and songs this PDF left out
+  // (a status it doesn't print, a deleted song), stay where they are. Songs never move out of their section, so each
+  // section keeps its own songs.
+  const places = [...order].sort((a, b) => a - b);
+  const songrefs = doc.songrefs.slice();
+  places.forEach((place, k) => { songrefs[place] = doc.songrefs[order[k]]; });
+  doc.songrefs = songrefs;
+  doc.edited = Date.now();
+  doc.editedBy = window.user._id;
+  let saved;
+  try {
+    saved = await saveWithHistory(doc);
+  } catch (err) {
+    reportDbError(err, 'save the song order');
+    return;
+  }
+  // The export goes on from the saved book: its songs in the new order, each with its new place
+  const moved_to = new Map(order.map((ref, k) => [ref, places[k]]));
+  ob._rev = saved.rev;
+  ob.songrefs = songrefs;
+  ob.songs.forEach(song => { if (moved_to.has(song.ref)) song.ref = moved_to.get(song.ref); });
+  ob.songs.sort((a, b) => a.ref - b.ref);
+  window.exportOrder = null;
+  exportOrderNote();
+  notyf.success('Saved the new order to the songbook');
+  logData('edited', doc._id);
 }
 // The PDF prints Hindi (Devanagari) and Arabic letters with fonts of their own (#161), which pdfformatter.js loads
 // when a book has those letters. Offline, on a device that never saved them, they can't load, and those letters

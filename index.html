@@ -400,6 +400,9 @@
               <div class="export-top">
                 <span id="exportDownload"><button type="button" class="btn export-download" disabled><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> Download PDF</button></span>
                 <small id="export_info" class="export-help"></small>
+                <!-- Songs moved to fill gaps (#180): saves that order to the songbook, only when pressed (exportOrderNote, lib.js) -->
+                <small id="export_order" class="export-help" hidden>Songs moved to fill gaps.
+                  <button type="button" class="btn btn-small" onclick="saveExportOrder()">Save this order to the songbook</button></small>
                 <small id="export_script_note" class="export-help problem" role="status" hidden></small> <!-- Hindi or Arabic fonts couldn't load, so those letters print as the wrong symbols (#90, #161) -->
                 <div id="pdf_progress_bar">
                   <div id="pdf_progress"></div>
@@ -680,7 +683,7 @@
                 <div class="export-actions-group">
                   <b>Export</b>
                   <!-- rarely needed, so here rather than at the top (#131) -->
-                  <button class="btn" onclick="download(JSON.stringify({...window.exportObject, songs: window.exportObject.songs?.filter(song => !song.reading)}),window.exportObject.title+'.json','application/json')" title="Download the songs as a yCanta JSON file">JSON file</button>
+                  <button class="btn" onclick="download(JSON.stringify({...window.exportObject, songs: window.exportObject.songs?.filter(song => !song.reading).map(({ ref, section, ...song }) => song)}),window.exportObject.title+'.json','application/json')" title="Download the songs as a yCanta JSON file">JSON file</button>
                   <!-- what import.js reads back: a songbook with its songs, or one song -->
                   <small class="export-actions-note hide_for_songs">The songbook and all its songs, as a file another yCanta can import.</small>
                   <small class="export-actions-note show_for_songs">This song, as a file another yCanta can import.</small>
@@ -1415,9 +1418,14 @@ async function _handleSongbookRoute(piece, oldHashOb) { // bodyClassList removed
       // out of its songs; the book's own list keeps them)
       const translation = await churchBible();
       const readings = await Promise.all(window.songbook.songrefs.map(ref => ref.id === 'reading' ? readingSongDoc(ref.ref, translation) : null));
+      // Each song also says where it is in the book's list (ref) and which section it's under (section, counting
+      // the "— Hymns —" rows above it), so moving songs to fill gaps keeps to its section and a new order can be
+      // saved back (#180)
+      let section = 0;
+      const sections = window.songbook.songrefs.map(ref => ref.id === 'section' ? ++section : section);
       window.exportObject.songs = result.rows
-        .map((song, i) => readings[i] ? { id: 'reading', key: 'reading', reading: true, doc: readings[i] }
-          : {...song, status: window.songbook.songrefs[i].status || 'n'})
+        .map((song, i) => ({ ...(readings[i] ? { id: 'reading', key: 'reading', reading: true, doc: readings[i] }
+          : {...song, status: window.songbook.songrefs[i].status || 'n'}), ref: i, section: sections[i] }))
         // Comments stay in, for the JSON export; the PDF maker skips them and songs with nothing else (#62)
         .filter(song => song.key != "section" && song.doc)
         .map(song => ({ ...song, doc: songShape(song.doc) })); // the usual shape, so a bad record can't stop the PDF maker

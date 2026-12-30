@@ -354,6 +354,10 @@ function parse(export_object, cfg) {
     if (song.chunks.length == 0) {  // only comments, which aren't printed
       continue;
     }
+    // where it is in the songbook's own list, and which of its sections ("— Hymns —") it's under (#180): moving
+    // songs to fill gaps keeps each in its section, and a new order can be saved back to the songbook
+    song.ref = export_object.songs[i].ref;
+    song.section = export_object.songs[i].section || 0;
     if (reading) {
       song.reading = true;
       song.num = '';
@@ -1183,6 +1187,7 @@ function paginate(songbook, cfg) {
   // too long to fit on any page, then it runs on from here as before). With MOVE_SONGS, before leaving a gap a
   // later song that does fit there is moved up, from no more than that many places on. A Bible reading (#157) moves
   // like a song: people put songs where they want them too, and Move songs is how they say the order can change.
+  // Nothing moves out of its section ("— Hymns —", song.section): the PDF doesn't show sections, but the songbook does.
   const keep_whole = cfg.KEEP_WHOLE && !cfg.START_SONG_ON_NEW_PAGE;
   const order = list_of_songs.slice(); // the songs in the order they print
   // the space a heading across the top takes at the top of column col (as new_page() leaves it)
@@ -1219,7 +1224,7 @@ function paginate(songbook, cfg) {
     if(keep_whole && !fits_in_view(song, pages.length, page_height(p))) {
       // the biggest of the next few songs that fits here
       let pick = -1;
-      for(let j = i + 1; j < order.length && j - i <= cfg.MOVE_SONGS; j++) {
+      for(let j = i + 1; j < order.length && j - i <= cfg.MOVE_SONGS && order[j].section == song.section; j++) {
         if(fits_in_view(order[j], pages.length, page_height(p)) && (pick < 0 || song_size(order[j]) > song_size(order[pick]))) {
           pick = j;
         }
@@ -2034,6 +2039,7 @@ function lay_out(songbook, cfg, doc) {
     const move = cfg.MOVE_SONGS;
     cfg.MOVE_SONGS = 0;
     pages = paginate(songbook, cfg);
+    pages.moved = true; // (laid out again in the new order, nothing moved this time; the order did change)
     cfg.MOVE_SONGS = move;
   }
   return pages;
@@ -2305,6 +2311,9 @@ function format(songbook, cfg) {
   let doc = new PDFDocument();
   register_script_fonts(doc);
   let pages = lay_out(songbook, cfg, doc);
+  // the songbook's new order when songs moved to fill gaps (#180), by their places in its list: the export page
+  // offers to save it. Nothing when they didn't.
+  if(songbook instanceof Songbook) postMessage(['order', pages.moved ? songbook.songs.map(song => song.ref) : null]);
 
   let pages_ordered = cfg.page_layout.page_order(pages);
 
