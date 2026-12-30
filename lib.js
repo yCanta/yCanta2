@@ -552,7 +552,7 @@ async function pasteFromClipboard() {
     notyf.error("The clipboard doesn't hold export settings. Use Copy on an export first.");
     return;
   }
-  set_value_by_id(settings);
+  applyExportFormat(settings);
   document.getElementById('paper_margin_top').dispatchEvent(new Event('change', { bubbles: true }));
   notyf.info('Format pasted from your clipboard', 'var(--export-color)');
 }
@@ -1034,6 +1034,7 @@ index['large'] = [
 let def_configs = [];
 def_configs['1-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
+  {name: 'auto_fit',            value: 'no'},
   {name: 'display_chords',      value: 'no'},
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
@@ -1054,6 +1055,7 @@ def_configs['1-column'] = [
 ];
 def_configs['2-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
+  {name: 'auto_fit',            value: 'no'},
   {name: 'display_chords',      value: 'no'},
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
@@ -1073,6 +1075,7 @@ def_configs['2-column'] = [
 ];
 def_configs['3-column'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
+  {name: 'auto_fit',            value: 'no'},
   {name: 'display_chords',      value: 'no'},
   {name: 'start_song_on_new_page', value: 'no'},
   {name: 'hide_booktitle',      value: 'yes'},
@@ -1090,9 +1093,35 @@ def_configs['3-column'] = [
   {name: 'display_scrip_index', value: 'no-index'},
   {name: 'index',               value: 'default'}
 ];
+// The fewest pages (#180): the text and margins get smaller as needed (down to 80% and a quarter inch), it picks 1
+// to 3 columns, no song runs over a page turn, and songs move up to 10 places to fill the gaps
+def_configs['Auto'] = [
+  {name: 'auto_fit',            value: 'yes'},
+  {name: 'min_text_percent',    value: '80'},
+  {name: 'min_margin',          value: '0.25'},
+  {name: 'font_face',           value: 'Times-Roman'}, // Text Options
+  {name: 'display_chords',      value: 'no'},
+  {name: 'start_song_on_new_page', value: 'whole'},
+  {name: 'move_songs',          value: '10'},
+  {name: 'hide_booktitle',      value: 'yes'},
+  {name: 'songtitle_format',    value: '${num} '},
+  {name: 'scripture_location',  value: 'under-title'},
+  {name: 'text',                value: 'default' },
+  {name: 'columns',             value: 'auto'},        // Page Options
+  {name: 'page_layout',         value: 'single-sided'},
+  {name: 'paper_orientation',   value: 'portrait'},
+  {name: 'paper_size',          value: 'LETTER'},
+  {name: 'margin',              value: 'narrow'},
+  {name: 'display_index',       value: 'no-index'},    // Index Options
+  {name: 'include_first_line',  value: false},
+  {name: 'display_cat_index',   value: 'no-index'},
+  {name: 'display_scrip_index', value: 'no-index'},
+  {name: 'index',               value: 'default'}
+];
 // To read on a phone or send in a chat: 4" wide, a page per song, each as long as its song (#146, #39)
 def_configs['Phone'] = [
   {name: 'font_face',           value: 'Times-Roman'}, // Text Options
+  {name: 'auto_fit',            value: 'no'},
   {name: 'display_chords',      value: 'no'},
   {name: 'start_song_on_new_page', value: 'page'},
   {name: 'hide_booktitle',      value: 'yes'},
@@ -1128,6 +1157,16 @@ export_form.def_configs = def_configs;
 export_form.index = index;
 window.export = export_form;
 
+// A whole Format (picked from the menu, or pasted). One saved before Auto (#180) says nothing of it, which means
+// Auto off: without this, Auto would stay on from the Format picked before it.
+const EXPORT_AUTO_DEFAULTS = [
+  {name: 'auto_fit', value: 'no'}, {name: 'min_text_percent', value: '80'}, {name: 'min_margin', value: '0.25'},
+  {name: 'move_songs', value: '0'},
+];
+function applyExportFormat(list) {
+  set_value_by_id(EXPORT_AUTO_DEFAULTS.filter(item => !list.some(set => set.name === item.name)));
+  set_value_by_id(list);
+}
 function set_value_by_id(list) {
   for(const item of list) {
     let element = document.getElementById(item.name);
@@ -5191,6 +5230,7 @@ async function prepExport() {
   progressText.textContent = '0%';
   // A book opened for export doesn't keep the last book's font warning (#161)
   window.exportFontsMissing = null;
+  window.exportFit = null; // nor what Auto picked for it (#180)
   // No PDF yet: the big Download button waits, and the Preview's is empty
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
@@ -5237,6 +5277,11 @@ async function prepExport() {
       } else if (e.data[0] === 'progress') {
         progressBar.style.width = e.data[1];
         progressText.textContent = e.data[1];
+      } else if (e.data[0] === 'fitting') { // Auto trying sizes before it draws the PDF (#180)
+        progressBar.style.width = '0%';
+        progressText.textContent = 'Finding the fewest pages…';
+      } else if (e.data[0] === 'fit') { // what Auto picked, said under Download with the page count; null: Auto is off
+        window.exportFit = e.data[1];
       } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
         window.exportFontsMissing = e.data[1];
         exportScriptNote();
@@ -5431,6 +5476,9 @@ function exportInfo(pages) {
   const songs = Array.isArray(ob.songs) ? ob.songs.filter(s => !s.reading && !isBookExtra(s.id || s._id)).length : null;
   const parts = [ob.title, songs !== null && `${songs} ${songs === 1 ? 'song' : 'songs'}`];
   if (pages) parts.push(`${pages} ${pages === 1 ? 'page' : 'pages'}`);
+  // what Auto picked (#180): "Auto: 2 columns, words 11 pt, margins 0.4 in"
+  const fit = pages && window.exportFit;
+  if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}, words ${fit.words} pt, margins ${fit.margin} in`);
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }
@@ -5504,6 +5552,19 @@ function syncExportForm() {
     && value('display_index') === 'no-index' && value('display_scrip_index') === 'no-index';
 
   document.getElementById('first_line_row').hidden = value('display_index') === 'no-index';
+
+  // Auto (#180): its limits, and the Auto button for columns, only with it on. Turned off with Auto columns
+  // picked, it prints 2 columns (as pdfformatter.js does), so that's what shows.
+  const auto = value('auto_fit') === 'yes';
+  document.getElementById('auto_fit_limits').hidden = !auto;
+  document.querySelector('.seg[data-for="columns"] [data-value="auto"]').hidden = !auto;
+  if (!auto && value('columns') === 'auto') {
+    document.getElementById('columns').value = '2';
+    syncExportForm();
+    return;
+  }
+  // moving songs only matters when songs are kept whole
+  document.getElementById('move_songs_row').hidden = value('start_song_on_new_page') !== 'whole';
 
   // Each folded card's line says what's set inside it, with small drawings, so it can be checked without
   // opening it (parts are HTML: anything typed in the form is escaped)
@@ -5642,6 +5703,8 @@ function export_form_summary_update() {
   for (const option of formatSelect.options) {
     const values = JSON.parse(option.value);
     if (values.length === 0) continue;
+    // a Format saved before Auto means Auto off (applyExportFormat), so it doesn't match with Auto on (#180)
+    if (getValue('auto_fit') === 'yes' && !values.some(item => item.name === 'auto_fit')) continue;
 
     const opts = values.map(item => ({
       name: item.name,

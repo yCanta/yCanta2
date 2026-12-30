@@ -39,14 +39,26 @@ var inch = 72;
 
 // Each export waits for the one before it. Loading the Hindi and Arabic fonts takes a moment, and a second export
 // asked for meanwhile (a quick change of settings) could otherwise finish first, then be replaced by the older one.
+// Only the newest export is made: one still waiting, or still looking for the fewest pages, when a newer one is
+// asked for (a quick change of settings) is dropped (#180). Auto can take a few seconds on a big songbook.
 let last_export = Promise.resolve();
+let newest_export = 0;
 onmessage = function(e) {
   console.log('Message received from main script');
+  const run = ++newest_export;
   last_export = last_export.then(async function() {
+    if(run != newest_export) return;
     // fonts for Hindi and Arabic letters, if the book has any (#161); the export page hears which couldn't load
     const missing = await load_script_fonts(e.data[0]);
     postMessage(['script-fonts', missing]);
-    format(e.data[0],read_config(e.data[1], e.data[0]));
+    let form = e.data[1];
+    let fit = null;
+    if(read_config(form, e.data[0]).AUTO_FIT) {
+      [form, fit] = await auto_fit(e.data[0], form, run);
+      if(!form) return; // a newer export came in
+    }
+    postMessage(['fit', fit]); // what Auto picked, for the line under Download (none: Auto is off)
+    format(e.data[0], read_config(form, e.data[0]));
   }).catch(function(err) {
     // an export that fails doesn't stop the next one; the export page hears of it through the worker's error
     setTimeout(function() { throw err; });
@@ -535,8 +547,22 @@ class PageLayoutColumn {
       return false;
     }
 
-    return true;  
+    return true;
   }
+
+  // Whether column n (counting from 0) is seen together with the column before it, with no page turn between
+  // them (#180). Keeping a song whole uses it. Printed on one side, that's the columns of one side of the paper.
+  same_view(n) {
+    return n % this.cfg.COLUMNS != 0;
+  }
+}
+
+// Printed on both sides and read like a book, the back of one sheet faces the front of the next: pages 2 and 3 are
+// seen together, then 4 and 5, and so on (#180). (A booklet works out its own, PageLayoutBooklet.)
+function facing_pages_view(cfg, n) {
+  if (n % cfg.COLUMNS != 0) return true; // the same page
+  const page = n / cfg.COLUMNS;          // the page column n starts, counting from 0
+  return page > 0 && page % 2 == 0;
 }
 
 //register_page_layout('column', PageLayoutColumn)
@@ -598,6 +624,10 @@ class PageLayoutColumn2Sided extends PageLayoutColumn {
     this.cfg.PAPER_WIDTH = this.old_width;
 
     return pages;
+  }
+
+  same_view(n) {
+    return facing_pages_view(this.cfg, n);
   }
 }
 
@@ -697,6 +727,10 @@ class PageLayoutBooklet extends PageLayoutColumn {
     // default -- do parent's decision
     return crosses_pages;
   }
+
+  same_view(n) {
+    return n > 0 && this.previous_page_visible({ length: n }); // (it only counts the columns before)
+  }
 }
 
 register_page_layout('booklet', PageLayoutBooklet);
@@ -711,6 +745,11 @@ class PageLayoutAdobeBooklet extends PageLayoutColumn {
     let old_height = this.cfg.PAPER_HEIGHT;
     this.cfg.PAPER_HEIGHT = old_width;
     this.cfg.PAPER_WIDTH = old_height / 2.0;
+  }
+
+  // Adobe Reader puts the pages into a booklet in this order, so they face each other as in a book
+  same_view(n) {
+    return facing_pages_view(this.cfg, n);
   }
 }
 
@@ -1139,7 +1178,70 @@ function paginate(songbook, cfg) {
 
   let songs_have_been_added = false;
 
-  for(let song of list_of_songs) {
+  // Keeping each song whole (#180, "Each song starts": 'whole'). A song can go on to the next column, or onto the
+  // page facing this one, but not over a page turn: one that would starts on the next page instead (unless it's
+  // too long to fit on any page, then it runs on from here as before). With MOVE_SONGS, before leaving a gap a
+  // later song that does fit there is moved up, from no more than that many places on. A Bible reading (#157)
+  // stays where it is, and no song moves past one.
+  const keep_whole = cfg.KEEP_WHOLE && !cfg.START_SONG_ON_NEW_PAGE;
+  const order = list_of_songs.slice(); // the songs in the order they print
+  // the space a heading across the top takes at the top of column col (as new_page() leaves it)
+  const spacer_at = col => (span && col > span.start && col < span.start + cfg.COLUMNS) ? span.height : 0;
+  // Where a song would end if it started in column col with used points of it filled: the column it ends in. The
+  // same steps as the loop below (keep them alike): its title and first part go together, then part by part.
+  const end_column = (song, col, used) => {
+    if(used + song.height + height_of_introduction_plus_first_chunk(song.chunks) > USABLE_HEIGHT) {
+      col++;
+      used = spacer_at(col);
+    }
+    used += song.height + song.height_after;
+    for(const chunk of song.chunks) {
+      if(used + chunk.height - (chunk.last_chunk ? 0 : cfg.SONGLINE_SPACE) > USABLE_HEIGHT) {
+        col++;
+        used = spacer_at(col);
+      }
+      used += chunk.height + chunk.height_after;
+    }
+    return col;
+  };
+  // whether a song starting there would end with no page turn
+  const fits_in_view = (song, col, used) => {
+    const end = end_column(song, col, used);
+    for(let c = col + 1; c <= end; c++) {
+      if(!cfg.page_layout.same_view(c)) return false;
+    }
+    return true;
+  };
+  const song_size = song => song.chunks.reduce((h, c) => h + c.height + c.height_after, song.height);
+
+  for(let i = 0; i < order.length; i++) {
+    let song = order[i];
+    if(keep_whole && !fits_in_view(song, pages.length, page_height(p))) {
+      // the biggest of the next few songs that fits here
+      let pick = -1;
+      for(let j = i + 1; !song.reading && j < order.length && j - i <= cfg.MOVE_SONGS; j++) {
+        if(order[j].reading) break;
+        if(fits_in_view(order[j], pages.length, page_height(p)) && (pick < 0 || song_size(order[j]) > song_size(order[pick]))) {
+          pick = j;
+        }
+      }
+      if(pick >= 0) {
+        song = order.splice(pick, 1)[0];
+        order.splice(i, 0, song);
+      }
+      else {
+        // the next page: the first column after this one that starts a new view
+        let next = pages.length + 1;
+        while(cfg.page_layout.same_view(next)) next++;
+        if(fits_in_view(song, next, spacer_at(next))) {
+          while(pages.length < next) {
+            pages.push(p);
+            p = new_page();
+          }
+        }
+      }
+    }
+
     // if cfg says each song on a new page and this isn't the first song in the book
     // or if we can't fit the song header and a non-intro chunk on the page go to the next page
     if(cfg.START_SONG_ON_NEW_PAGE && songs_have_been_added || page_height(p) + song.height + height_of_introduction_plus_first_chunk(song.chunks) > USABLE_HEIGHT) {
@@ -1211,6 +1313,11 @@ function paginate(songbook, cfg) {
       }
     }
     // done with chunks in song -- on to next song
+  }
+  // Songs moved to fill gaps print in their new order (lay_out() numbers them again)
+  const moved = order.some((song, i) => song !== list_of_songs[i]);
+  if(moved) {
+    songbook.songs = order;
   }
   // done with all songs in songbook -- add final song page if cat_index starts on next page and len(p) > 0
 
@@ -1383,6 +1490,7 @@ function paginate(songbook, cfg) {
     pages.push(p);
   }
 
+  pages.moved = moved;
   return pages;
 }
 
@@ -1912,6 +2020,120 @@ function format_page(doc, cfg, page_mapping) {
   }
 }
 
+// Measures the songbook and puts it on pages. Songs moved to fill gaps (paginate, #180) get numbers in their new
+// order; a new number can be wider ("9" to "10") and wrap a long title, so it's measured and laid out once more,
+// with the songs staying in that order.
+function lay_out(songbook, cfg, doc) {
+  calc_heights(songbook, cfg, doc);
+  let pages = paginate(songbook, cfg);
+  if(pages.moved) {
+    let num = 1;
+    for(const song of songbook.songs) {
+      if(!song.reading) song.num = num++;
+    }
+    calc_heights(songbook, cfg, doc);
+    const move = cfg.MOVE_SONGS;
+    cfg.MOVE_SONGS = 0;
+    pages = paginate(songbook, cfg);
+    cfg.MOVE_SONGS = move;
+  }
+  return pages;
+}
+
+/*================
+// Auto: the fewest pages (#180)
+// ================*/
+// Auto makes the text and margins smaller, from what the export has set down to its smallest text and smallest
+// margin, and with columns 'auto' tries 1 to 3 columns (4 sideways). The rule:
+// 1. the fewest pages it can get (with everything at its smallest),
+// 2. then the biggest text that still gets that few pages,
+// 3. then the widest margins that still do,
+// 4. then, if two numbers of columns tie, the fewer columns.
+// Each try lays the whole book out (not drawn), a fifth of a second for 400 songs, so it doesn't try every mix:
+// it halves the choices each time, about a dozen tries in all.
+// Gives the export's settings with what it picked, and a few words on what that was; nothing when a newer export
+// came in meanwhile.
+var AUTO_TEXT_FIELDS = ['booktitle_size', 'booktitle_space', 'songtitle_size', 'songtitle_space', 'small_size',
+  'small_space', 'songline_size', 'songline_space', 'songchord_size', 'songchord_space', 'songchunk_b4',
+  'song_space_after', 'copyright_size', 'copyright_space_b4', 'index_title_size', 'index_title_space',
+  'index_title_b4', 'index_cat_size', 'index_cat_space', 'index_cat_b4', 'index_song_size', 'index_song_space',
+  'index_first_line_size', 'index_first_line_space'];
+var AUTO_MARGIN_FIELDS = ['paper_margin_top', 'paper_margin_bottom', 'paper_margin_left', 'paper_margin_right', 'column_gutter'];
+var AUTO_MARGIN_STEPS = 4; // the margins go from as set (0) to the smallest (4) in quarters
+
+async function auto_fit(export_object, form, run) {
+  const start = read_config(form, export_object);
+  const words = start.SONGLINE_SIZE || 12;
+  // the words' sizes to try, half a point apart: as set first, down to the smallest
+  const sizes = [];
+  for(let size = words; size >= words * start.MIN_TEXT_PERCENT - 0.001; size -= 0.5) sizes.push(size);
+  if(!sizes.length) sizes.push(words);
+  const most = start.PAPER_ORIENTATION == 'landscape' ? 4 : 3;
+  const column_choices = start.COLUMNS_AUTO ? [...Array(most).keys()].map(i => i + 1) : [start.COLUMNS];
+
+  // the export's settings with c columns, text at size s, and margins step t of the way to the smallest
+  const settings = (c, s, t) => {
+    const out = Object.assign({}, form, { columns: String(c), auto_fit: 'no' });
+    const scale = sizes[s] / words;
+    for(const name of AUTO_TEXT_FIELDS) {
+      if(form[name] !== undefined && form[name] !== '') out[name] = String(Math.round(parseFloat(form[name]) * scale * 10) / 10);
+    }
+    for(const name of AUTO_MARGIN_FIELDS) {
+      const set = parseFloat(form[name]) || 0;
+      if(set > start.MIN_MARGIN) out[name] = String(Math.round((set - (set - start.MIN_MARGIN) * t / AUTO_MARGIN_STEPS) * 100) / 100);
+    }
+    // "Don't shrink" long lines would cut off the end of a line too long for a narrower column: Auto wraps it
+    if(String(form.resize_percent) == '100') out.resize_percent = '0';
+    return out;
+  };
+  const tried = {};
+  let tries = 0;
+  const pages_with = async (c, s, t) => {
+    const key = c + '|' + s + '|' + t;
+    if(!(key in tried)) {
+      await new Promise(resolve => setTimeout(resolve)); // lets a newer export come in
+      if(run != newest_export) throw 'newer';
+      postMessage(['fitting', ++tries]);
+      const cfg = read_config(settings(c, s, t), export_object);
+      const doc = new PDFDocument();
+      register_script_fonts(doc);
+      const pages = lay_out(parse(export_object, cfg), cfg, doc);
+      tried[key] = cfg.page_layout.page_order(pages).length;
+    }
+    return tried[key];
+  };
+
+  try {
+    const smallest = sizes.length - 1;
+    let fewest = Infinity;
+    for(const c of column_choices) fewest = Math.min(fewest, await pages_with(c, smallest, AUTO_MARGIN_STEPS));
+    let pick = null;
+    for(const c of column_choices) {
+      if(await pages_with(c, smallest, AUTO_MARGIN_STEPS) > fewest) continue;
+      // the biggest text that gets the fewest pages, then the widest margins (halving the choices each try)
+      let lo = 0, hi = smallest;
+      while(lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if(await pages_with(c, mid, AUTO_MARGIN_STEPS) <= fewest) hi = mid; else lo = mid + 1;
+      }
+      const s = lo;
+      lo = 0; hi = AUTO_MARGIN_STEPS;
+      while(lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if(await pages_with(c, s, mid) <= fewest) hi = mid; else lo = mid + 1;
+      }
+      if(!pick || s < pick.s || (s == pick.s && lo < pick.t)) pick = { c: c, s: s, t: lo };
+    }
+    const out = settings(pick.c, pick.s, pick.t);
+    const margin = Math.min(...['paper_margin_top', 'paper_margin_bottom', 'paper_margin_left', 'paper_margin_right'].map(name => parseFloat(out[name]) || 0));
+    return [out, { columns: pick.c, words: sizes[pick.s], margin: margin, pages: fewest, tries: tries }];
+  }
+  catch(err) {
+    if(err == 'newer') return [null, null];
+    throw err;
+  }
+}
+
 function format(songbook, cfg) {
   let old_time = new Date();
   if (typeof songbook == 'object') {
@@ -1920,13 +2142,11 @@ function format(songbook, cfg) {
   let progress = '0%';
   postMessage(['progress',progress]);
 
-  // calculate the space needed for the songbook pieces
+  // calculate the space needed for the songbook pieces, then the list of pages: each page is a list of things to
+  // show on that page (Songbook and Song objects only count for titles and headers, chunks are listed separate)
   let doc = new PDFDocument();
   register_script_fonts(doc);
-  calc_heights(songbook, cfg, doc);
-  // returns a list of pages: each page is a list of things to show on that page 
-  // Songbook and Song objects only count for titles and headers chunks have to be listed separate
-  let pages = paginate(songbook, cfg);
+  let pages = lay_out(songbook, cfg, doc);
 
   let pages_ordered = cfg.page_layout.page_order(pages);
 
@@ -2023,54 +2243,64 @@ function read_config(config_array, export_object = {}) {
 
   options.CCLI =                   safe_var(config_array.ccli,                       'string');
 
-  options.COLUMNS =                safe_var(config_array.columns,                    'int');   
+  // Auto picks the number of columns when columns is 'auto' (#180)
+  options.COLUMNS_AUTO =           String(config_array.columns).toLowerCase() == 'auto';
+  options.COLUMNS =                safe_var(config_array.columns,                    'int');
   options.COLUMN_GUTTER =          safe_var(config_array.column_gutter,              'float');
 
-  options.BOOKTITLE_SIZE =         safe_var(config_array.booktitle_size,             'int');
-  options.BOOKTITLE_SPACE =        safe_var(config_array.booktitle_space,            'int');
+  // Sizes and spaces can have halves now (11.5), so Auto can go down by half a point at a time (#180)
+  options.BOOKTITLE_SIZE =        safe_var(config_array.booktitle_size,             'float');
+  options.BOOKTITLE_SPACE =        safe_var(config_array.booktitle_space,            'float');
   options.HIDE_BOOKTITLE =         safe_var(config_array.hide_booktitle,             'string');
 
   options.START_SONG_ON_NEW_PAGE = safe_var(config_array.start_song_on_new_page,     'string');
   options.SONGTITLE_FORMAT =       safe_var(config_array.songtitle_format,           'string');
-  options.SONGTITLE_SIZE =         safe_var(config_array.songtitle_size,             'int');
-  options.SONGTITLE_SPACE =        safe_var(config_array.songtitle_space,            'int');
-  options.SONG_SPACE_AFTER =       safe_var(config_array.song_space_after,           'int');
-  options.SONGCHUNK_B4 =           safe_var(config_array.songchunk_b4,               'int');
-  options.SONGLINE_SIZE =          safe_var(config_array.songline_size,              'int');
-  options.SONGLINE_SPACE =         safe_var(config_array.songline_space,             'int');
-  options.SONGCHORD_SIZE =         safe_var(config_array.songchord_size,             'int');
-  options.SONGCHORD_SPACE =        safe_var(config_array.songchord_space,            'int');
+  options.SONGTITLE_SIZE =         safe_var(config_array.songtitle_size,             'float');
+  options.SONGTITLE_SPACE =        safe_var(config_array.songtitle_space,            'float');
+  options.SONG_SPACE_AFTER =       safe_var(config_array.song_space_after,           'float');
+  options.SONGCHUNK_B4 =           safe_var(config_array.songchunk_b4,               'float');
+  options.SONGLINE_SIZE =          safe_var(config_array.songline_size,              'float');
+  options.SONGLINE_SPACE =         safe_var(config_array.songline_space,             'float');
+  options.SONGCHORD_SIZE =         safe_var(config_array.songchord_size,             'float');
+  options.SONGCHORD_SPACE =        safe_var(config_array.songchord_space,            'float');
   options.DISPLAY_CHORDS =         safe_var(config_array.display_chords,             'string');
 
-  options.SMALL_SIZE =             safe_var(config_array.small_size,                 'int');
-  options.SMALL_SPACE =            safe_var(config_array.small_space,                'int');
+  options.SMALL_SIZE =             safe_var(config_array.small_size,                 'float');
+  options.SMALL_SPACE =            safe_var(config_array.small_space,                'float');
 
   options.SCRIPTURE_LOCATION =     safe_var(config_array.scripture_location,         'string');
 
-  options.COPYRIGHT_SIZE =         safe_var(config_array.copyright_size,             'int');
-  options.COPYRIGHT_SPACE =        safe_var(config_array.copyright_space_b4,         'int');
+  options.COPYRIGHT_SIZE =         safe_var(config_array.copyright_size,             'float');
+  options.COPYRIGHT_SPACE =        safe_var(config_array.copyright_space_b4,         'float');
 
   options.RESIZE_PERCENT =         safe_var(config_array.resize_percent,             'int');
+
+  // Auto (#180): the fewest pages, by making the text and margins smaller, but no smaller than these
+  options.AUTO_FIT =               config_array.auto_fit == 'yes';
+  options.MIN_TEXT_PERCENT =       safe_var(config_array.min_text_percent ?? 80,     'float') / 100;
+  options.MIN_MARGIN =             safe_var(config_array.min_margin ?? 0.25,         'float'); // inches
+  // How many places a song may move to fill a gap, when each song is kept whole ('any': as far as it likes)
+  options.MOVE_SONGS =             String(config_array.move_songs).toLowerCase() == 'any' ? Infinity : safe_var(config_array.move_songs, 'int');
 
   options.DISPLAY_CAT_INDEX =      safe_var(config_array.display_cat_index,          'string');
   options.DISPLAY_SCRIP_INDEX =    safe_var(config_array.display_scrip_index,        'string');
   options.DISPLAY_INDEX =          safe_var(config_array.display_index,              'string');
   options.INCLUDE_FIRST_LINE =     ((config_array.include_first_line == 'on') ? true : false);        //type="string"          
   options.INDEX_TITLE_FONT =       safe_var(config_array.index_title_font,           'string');
-  options.INDEX_TITLE_B4 =         safe_var(config_array.index_title_b4,             'int');
-  options.INDEX_TITLE_SIZE =       safe_var(config_array.index_title_size,           'int');
-  options.INDEX_TITLE_SPACE =      safe_var(config_array.index_title_space,          'int');
+  options.INDEX_TITLE_B4 =         safe_var(config_array.index_title_b4,             'float');
+  options.INDEX_TITLE_SIZE =       safe_var(config_array.index_title_size,           'float');
+  options.INDEX_TITLE_SPACE =      safe_var(config_array.index_title_space,          'float');
   options.INDEX_CAT_FONT =         safe_var(config_array.index_cat_font,             'string');
-  options.INDEX_CAT_B4 =           safe_var(config_array.index_cat_b4,               'int');
-  options.INDEX_CAT_SIZE =         safe_var(config_array.index_cat_size,             'int');
-  options.INDEX_CAT_SPACE =        safe_var(config_array.index_cat_space,            'int');
+  options.INDEX_CAT_B4 =           safe_var(config_array.index_cat_b4,               'float');
+  options.INDEX_CAT_SIZE =         safe_var(config_array.index_cat_size,             'float');
+  options.INDEX_CAT_SPACE =        safe_var(config_array.index_cat_space,            'float');
   options.INDEX_CAT_EXCLUDE =      safe_var(config_array.index_cat_exclude,          'string');
   options.INDEX_SONG_FONT =        safe_var(config_array.index_song_font,            'string');
-  options.INDEX_SONG_SIZE =        safe_var(config_array.index_song_size,            'int');
-  options.INDEX_SONG_SPACE =       safe_var(config_array.index_song_space,           'int');
+  options.INDEX_SONG_SIZE =        safe_var(config_array.index_song_size,            'float');
+  options.INDEX_SONG_SPACE =       safe_var(config_array.index_song_space,           'float');
   options.INDEX_FIRST_LINE_FONT =  safe_var(config_array.index_first_line_font,      'string');
-  options.INDEX_FIRST_LINE_SIZE =  safe_var(config_array.index_first_line_size,      'int');
-  options.INDEX_FIRST_LINE_SPACE = safe_var(config_array.index_first_line_space,     'int');
+  options.INDEX_FIRST_LINE_SIZE =  safe_var(config_array.index_first_line_size,      'float');
+  options.INDEX_FIRST_LINE_SPACE = safe_var(config_array.index_first_line_space,     'float');
 
   options.DEBUG_MARGINS =          safe_var(config_array.debug_margins,              'string');
 
@@ -2111,7 +2341,10 @@ function read_config(config_array, export_object = {}) {
 
   // Where each song starts (#145): 'column' the next column, 'page' the next page, false wherever the last song
   // ended. 'on' is the old switch (saved setups still have it), which always meant the next column.
+  // 'whole': where the last one ends, but never over a page turn (#180): a song may go on to the next column, or
+  // the page facing it, but if it would run over to the next page it starts on that page instead.
   const startSongOn = String(options.START_SONG_ON_NEW_PAGE || '').toLowerCase();
+  options.KEEP_WHOLE = startSongOn == 'whole';
   if (startSongOn == 'on' || startSongOn == 'column') {
     options.START_SONG_ON_NEW_PAGE = 'column';
   }
@@ -2199,6 +2432,12 @@ function read_config(config_array, export_object = {}) {
     options.PAGE_LAYOUT_NAME = 'single-sided';
     options.PAPER_MARGIN_GUTTER = 0;
     options.START_SONG_ON_NEW_PAGE = 'page';
+    options.KEEP_WHOLE = false;
+    options.AUTO_FIT = false; // each page is as long as its song: there's nothing to fit
+  }
+  // 'auto' columns with Auto turned off: 2 columns. No number at all: 1. (Auto sets the number itself, auto_fit.)
+  if (options.COLUMNS < 1) {
+    options.COLUMNS = options.COLUMNS_AUTO && !options.AUTO_FIT ? 2 : 1;
   }
 
   // page layout init after almost everything so it can play with options as needed

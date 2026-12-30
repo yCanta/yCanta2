@@ -3273,6 +3273,9 @@ body.present.songList #presentation {
   background: var(--btn-color);
   box-shadow: var(--btn-raised);
 }
+.seg button[hidden] { /* a choice that only shows sometimes (Columns' Auto, with Auto on, #180) */
+  display: none;
+}
 .seg button[aria-pressed="true"] {
   background: var(--song-color);
   font-weight: bold;
@@ -3532,9 +3535,12 @@ body:not(.song) .show_for_songs { /* and what's only for exporting one song */
   border-radius: .4rem;
   padding: .15rem .4rem;
 }
+#export input[type="number"] { /* room for a number like 0.25 (inches) or 11.5 (points), #180 */
+  width: 4rem;
+}
 @media (max-width: 39.99rem) { /* bigger on a phone, so a finger can hit them */
   #export td input[type="number"] {
-    width: 3.5rem;
+    width: 4.25rem;
     height: 2.4rem;
     font-size: 1rem;
   }

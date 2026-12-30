@@ -164,6 +164,14 @@ Amazing grace, how sweet the sound</pre>
   { id: 'print', title: 'Printing', items: [
     ['Making a PDF', `<p>Open a songbook or song and choose Export (in its menu button). Pick a Format, change anything you
       like, and press Generate PDF. The Preview shows the pages.</p>`],
+    ['The fewest pages', `<p>The Auto format, or Auto: Fewest pages on any format, makes the text and margins smaller until
+      the songs take the fewest pages, but no smaller than its Smallest text and Smallest margin. Then it keeps them as big
+      as it can for that many pages. With Columns on Auto it picks how many columns too. The line under Download says what
+      it picked. A big songbook takes a few seconds.</p>`],
+    ['No page turns in a song', `<p>Set Each song starts to "Where it fits with no page turn". A song can go on to the
+      next column, or the page facing it, but starts on the next page before you'd have to turn the page in the middle of
+      it. Move songs to fill gaps lets later songs fill the space that leaves, from as many places on as you pick. The
+      song numbers follow the new order. A song too long for one page still runs on.</p>`],
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
