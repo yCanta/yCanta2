@@ -22,17 +22,13 @@ const HELP_SECTIONS = [
       <p>Your profile keeps the day you last used yCanta, even with analytics off. Only the day, not the time or the
       device. Like the rest of your profile, it stays with your church's songs, on its server and in its backups, and
       isn't sent to analytics. Your church admins see it next to your name in the Admin panel, so they can tell who
-      still uses yCanta.</p>
-      <p>yCanta also keeps which songs you look at, on which days, so your church can see which songs it really uses.
-      A song counts after it's been on your screen 5 seconds, once a day however often you open it. Only the day, not
-      the time or the device. This is kept even with analytics off, stays with your church's songs on its server and in
-      its backups, and isn't sent to analytics. Your church admins see it in Admin, under Song use.</p>`],
+      still uses yCanta.</p>`],
     ['Church admins: song use', `<p>Admin's Song use shows which of your church's songs are used, so you can keep a
       smaller set of songs people know well. yCanta counts it by itself as people open songs: nobody has to mark
       anything. Every song gets one group for the year:</p>
       <ul>
         <li><b>Used a lot:</b> presented on 3 or more days this year, by anyone; or in a songbook this year, and opened
-          by 3 or more people, in 2 or more songbooks, or used by 2 or more people.</li>
+          by 3 or more people or used by 2 or more people.</li>
         <li><b>Used:</b> in a songbook this year, or used by someone: open a minute or more, presented, played,
           transposed, exported, starred or edited.</li>
         <li><b>Only looked at:</b> opened this year, but not in a songbook and not used.</li>

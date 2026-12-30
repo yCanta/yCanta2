@@ -13,7 +13,7 @@
  *   - permission to send email.
  * Nothing here is reachable from the web app: only the daily trigger (or the editor) runs it.
  *
- * Who gets it: church admins on the church's list (the first SUMMARY_ADMINS of them) who have a confirmed recovery
+ * Who gets it: church admins on the church's list who have a confirmed recovery
  * email, unless they turned "Daily email of changes" off in the app's Admin panel (adminEmails: false on their
  * profile, u-<name>, in that church).
  *
@@ -38,10 +38,9 @@ const SUMMARY_HOUR = 6; // in the morning, after the night's backups
 const SUMMARY_TIME_ZONE = 'America/New_York';
 const SUMMARY_PAGE = 1000; // changes per request to CouchDB
 const SUMMARY_MAIL_RESERVE = 30; // Google's daily emails always left for codes (Code.gs mayEmail wants 25)
-const SUMMARY_ADMINS = 10; // the most admins one church emails, so no church can use up the day's emails
 const SUMMARY_MOST = 40; // the most songs or people named in one section; the rest are counted
 const SUMMARY_TITLE = 120; // longest song title shown; longer ones are cut, so no title can make the email too big
-const SUMMARY_PART = 4000; // characters in each saved piece of a church's lists (a Script Property holds 9 KB)
+const SUMMARY_PART = 4000; // characters (bytes too: see saveSummaryState) in each saved piece of a church's lists (a Script Property holds 9 KB)
 const SUMMARY_MINUTES = 4.5; // a run starts no new church after this; Apps Script stops a run at 6 minutes
 const DEFAULT_APP_URL = 'https://login.ycanta.com/';
 const SUMMARY_LEVELS = { viewer: 'User', editor: 'Editor', admin: 'Church admin' };
@@ -49,14 +48,14 @@ const SUMMARY_LEVELS = { viewer: 'User', editor: 'Editor', admin: 'Church admin'
 function sendAdminSummaries() {
   const churches = churchList();
   if (!churches.length) throw new Error('Set CHURCHES in Script Properties first.');
-  // One run at a time (a Run from the editor while the trigger runs would email twice). Not the script lock:
-  // Code.gs holds that for a moment while it sends codes, and this run is too long to make those wait.
-  const running = CacheService.getScriptCache();
-  if (running.get('summary-running')) {
+  // One run at a time (a Run from the editor while the trigger runs would email twice). The project's sheet has a
+  // lock of its own (the document lock), apart from the script lock that Code.gs holds for a moment while it sends
+  // codes: this run is too long to make those wait.
+  const running = LockService.getDocumentLock();
+  if (!running.tryLock(0)) {
     console.log('Another run is sending the admin emails now. This one stops.');
     return;
   }
-  running.put('summary-running', '1', 600);
   const started = Date.now();
   const failed = [];
   try {
@@ -75,7 +74,7 @@ function sendAdminSummaries() {
       }
     });
   } finally {
-    running.remove('summary-running');
+    running.releaseLock();
   }
   if (failed.length) throw new Error('Some admin emails failed. ' + failed.join(' | '));
 }
@@ -125,19 +124,28 @@ function summarizeChurch(db) {
 
 // Where a church got to: { seq, at, people }, or null before its first run. The church's lists are saved in
 // pieces, since a big church's names don't fit in one Script Property.
+// If what's saved can't be read (a piece deleted by hand, say), it counts as nothing saved: that church starts over,
+// and the others go on. (The first version kept the lists in the head itself, as people: still read.)
 function loadSummaryState(db) {
   const props = PropertiesService.getScriptProperties();
   const key = 'SUMMARY_' + db;
-  const head = JSON.parse(props.getProperty(key) || 'null');
-  if (!head) return null;
-  let text = '';
-  for (let i = 1; i <= (head.parts || 0); i++) text += props.getProperty(key + '_P' + i) || '';
-  return { seq: head.seq, at: head.at, people: text ? JSON.parse(text) : {} };
+  try {
+    const head = JSON.parse(props.getProperty(key) || 'null');
+    if (!head) return null;
+    let text = '';
+    for (let i = 1; i <= (head.parts || 0); i++) text += props.getProperty(key + '_P' + i) || '';
+    return { seq: head.seq, at: head.at, people: text ? JSON.parse(text) : head.people || {} };
+  } catch (err) {
+    console.log('The saved place for ' + db + ' can\'t be read, so it starts over: ' + err.message);
+    return null;
+  }
 }
 function saveSummaryState(db, state) {
   const props = PropertiesService.getScriptProperties();
   const key = 'SUMMARY_' + db;
-  const text = JSON.stringify(state.people || {});
+  // Every letter past plain English is written as \u0915 (6 plain characters), so a piece's characters are its
+  // bytes, and Hindi or Arabic names fit like English ones. Reading joins the pieces first, so a cut anywhere is fine.
+  const text = JSON.stringify(state.people || {}).replace(/[\u0080-\uffff]/g, function (c) { return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4); });
   const values = {};
   let parts = 0;
   for (let i = 0; i < text.length; i += SUMMARY_PART) values[key + '_P' + (++parts)] = text.slice(i, i + SUMMARY_PART);
@@ -239,12 +247,13 @@ function summarizeChanges(docs, since, peopleBefore, peopleNow) {
       return;
     }
     const edits = {};
-    let restoredBy = null;
+    let restoredBy = null, deletedBy = null;
     kept.forEach(function (copy, i) {
       const next = kept[i + 1];
       // the version it replaced was a delete (the Trash keeps deletedAt): put back from the Trash
       if (copy.deleted && copy.version && copy.version.deletedAt) restoredBy = copy.replacedBy;
-      else if (!(next && next.deleted && parseInt(next.rev, 10) === parseInt(copy.rev, 10) + 1)) { // (the copy kept just before a delete is the delete itself)
+      else if (next && next.deleted && parseInt(next.rev, 10) === parseInt(copy.rev, 10) + 1) deletedBy = copy.replacedBy;
+      else { // (the copy kept just before a delete is the delete itself)
         const who = copy.replacedBy || '';
         edits[who] = (edits[who] || 0) + 1;
       }
@@ -263,7 +272,11 @@ function summarizeChanges(docs, since, peopleBefore, peopleNow) {
     // saved without keeping a copy (a device that didn't have the old version): one edit. Who did it is only what
     // the song says, which the save rules don't check, so it isn't named.
     if (!kept.length) edits[''] = 1;
-    if (restoredBy !== null) out.restored.push({ id: id, title: song.title, by: [restoredBy] });
+    if (restoredBy !== null) {
+      // deleted since last time too, then put back: it's in both lists, so the delete isn't hidden
+      if (deletedBy !== null) out.deleted.push({ id: id, title: song.title, by: [deletedBy] });
+      out.restored.push({ id: id, title: song.title, by: [restoredBy] });
+    }
     if (Object.keys(edits).length) {
       song.edits = sortedEdits(edits);
       out.edited.push(song);
@@ -300,7 +313,7 @@ function sortedEdits(edits) {
 
 // The admins' confirmed recovery emails, leaving out anyone who turned the email off in this church
 function summaryRecipients(path, sec) {
-  const names = ((sec.admins || {}).names || []).slice(0, SUMMARY_ADMINS);
+  const names = (sec.admins || {}).names || []; // all of them: it's one email, however many are on it
   if (!names.length) return [];
   const profiles = summaryFetch('post', path + '/_all_docs?include_docs=true', { keys: names.map(function (n) { return 'u-' + n; }) });
   const off = {};
