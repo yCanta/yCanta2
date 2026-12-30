@@ -629,7 +629,7 @@ function dbChanges() {
         window.user = change.doc;
         updateUser();
         // the Admin panel's daily email switch, turned on or off on another device (#178)
-        document.getElementById('admin_emails').checked = change.doc.adminEmails !== false;
+        (document.getElementById('admin_emails') || {}).checked = change.doc.adminEmails !== false;
         // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
         const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
           key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
@@ -920,7 +920,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       document.getElementById('fontSize').value = fontSize;
       document.getElementById('fontSizeOutput').textContent = fontSize + 'px';
       document.getElementById('analytics').checked = window.user.analytics !== false;
-      document.getElementById('admin_emails').checked = window.user.adminEmails !== false;
+      (document.getElementById('admin_emails') || {}).checked = window.user.adminEmails !== false;
 
       document.body.classList.remove('loading');
 
@@ -1129,7 +1129,7 @@ function setUpSyncHandler() {
       // The songs looked at and used are saved then too (SongUse.save in songuse.js), straight to the server.
       if (!err) {
         noteLastUsed();
-        SongUse.save();
+        typeof SongUse === 'object' && SongUse.save();
       }
     }).on('active', function (info) {
       // replication was resumed
@@ -2217,7 +2217,7 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
         }
         resolve(song._id);
         logData('edited', song._id);
-        SongUse.used(song._id); // saving an edit counts as using the song (songuse.js)
+        typeof SongUse === 'object' && SongUse.used(song._id); // saving an edit counts as using the song (songuse.js)
       };
       // A failed save rejects (#1). It used to resolve as if it had worked, so the edit was lost without a word.
       try {
@@ -2837,7 +2837,7 @@ async function backupDifferences(backup) {
   const changes = await db.changes({ since: 0, include_docs: true, style: 'main_only' });
   changes.results.forEach(change => change.doc && now.set(change.id, change.doc));
   return backup.docs
-    .filter(doc => !doc._deleted && !/^(_|h-)/.test(doc._id))
+    .filter(doc => !doc._deleted && !/^(_|h-|su-)/.test(doc._id)) // old versions and song use stay on the server, not here
     .map(doc => {
       const current = now.get(doc._id);
       const status = !current ? 'gone now' : current._deleted ? 'deleted since' : sameContent(doc, current) ? null : 'changed since';
@@ -3775,7 +3775,7 @@ async function toggleFavorite(itemId, favoriteType) { // Make it more generic
     const index = user[favoriteType].indexOf(itemId);
     if (index === -1) {
       user[favoriteType].push(itemId);
-      if (favoriteType === 'fav_songs') SongUse.used(itemId); // starring a song counts as using it (songuse.js)
+      if (favoriteType === 'fav_songs') typeof SongUse === 'object' && SongUse.used(itemId); // starring a song counts as using it (songuse.js)
     } else {
       user[favoriteType].splice(index, 1);
     }

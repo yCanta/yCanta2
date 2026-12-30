@@ -24,7 +24,8 @@
 // saving the same record through the sync could undo each other's days. Saved on the server, a save that
 // crosses another one reads it again and adds to it. They don't come down to devices (SYNC_OPTIONS in db.js): each
 // save would add another copy to every phone in the church. The Admin page reads them from the server when it's
-// opened. Today's tally can wait up to 4 hours on a device before it's saved. A church that's only on this device
+// opened. Today's tally is saved when the sync catches up, at most every 4 hours: a phone opened once a week
+// saves it the next time it's opened. A church that's only on this device
 // has no server, and nobody to show it to, so nothing is kept there.
 const SongUse = (() => {
   const GLANCE = 5 * 1000;
@@ -224,7 +225,7 @@ const SongUse = (() => {
   // Every song gets one status for the year, from this year's records plus what the church already keeps:
   // its songbooks (who made them and when), and everyone's starred songs.
   const GROUPS = [
-    ['a', 'Used a lot', 'Presented on 3 or more days this year, or in a songbook this year and opened by 3 or more people, in 2 or more songbooks, or used by 2 or more people'],
+    ['a', 'Used a lot', 'Presented on 3 or more days this year, or in a songbook this year and opened by 3 or more people or used by 2 or more people'],
     ['b', 'Used', 'In a songbook this year, or used by someone: open a minute or more, presented, played, transposed, exported, starred or edited'],
     ['c', 'Only looked at', 'Opened this year, but not in a songbook this year and not used'],
     ['d', 'Not this year', 'In an older songbook, opened in an earlier year, or someone\'s favorite'],
@@ -302,8 +303,10 @@ const SongUse = (() => {
     adminRows = songs.filter(song => !song.deleted).map(song => {
       const s = stat(song._id);
       const used = s.books > 0 || s.usedBy.size > 0;
-      // Presented on 3 days counts as a lot even if one person always presents it: that's a song the church sings
-      const group = s.presentedOn.size >= 3 || (s.books > 0 && (s.people.size >= 3 || s.books >= 2 || s.usedBy.size >= 2)) ? 'a'
+      // Presented on 3 days counts as a lot even if one person always presents it: that's a song the church sings.
+      // Songbooks weigh less than people opening a song (Carl): being in songbooks alone makes a song used, never used
+      // a lot, since a big songbook edited once this year would count every song in it.
+      const group = s.presentedOn.size >= 3 || (s.books > 0 && (s.people.size >= 3 || s.usedBy.size >= 2)) ? 'a'
         : used ? 'b'
         : s.people.size ? 'c'
         : s.oldBook || s.before || s.favs ? 'd'
@@ -325,7 +328,7 @@ const SongUse = (() => {
     if (r.days) bits.push(`${r.days} ${r.days === 1 ? 'day' : 'days'}`);
     if (r.books) bits.push(`${r.books} ${r.books === 1 ? 'songbook' : 'songbooks'}`);
     if (r.favs) bits.push(`${r.favs} ★`);
-    if (r.last) bits.push(`last ${shortDay(adminYear, r.last)}, ${r.lastBy}`);
+    if (r.last) bits.push(`last ${shortDay(adminYear, r.last)}, ${typeof personName === 'function' ? personName('u-' + r.lastBy) : r.lastBy}`); // their name, as in the users list
     if (r.needs) bits.push('needs work');
     return `<li><a href="#sb-allSongs&${encodeURI(r.id)}">${escapeHtml(r.title)}</a>${bits.length ? `<small class="export-more-summary">${escapeHtml(bits.join(' · '))}</small>` : ''}</li>`;
   }
@@ -347,18 +350,23 @@ const SongUse = (() => {
       const list = rows.filter(r => r.group === key);
       html += `<details class="export-more" data-group="${key}"${adminOpen.has(key) ? ' open' : ''} ontoggle="SongUse.toggled(this)">
         <summary><span class="export-more-title">${label}: ${list.length}</span> <small class="export-more-summary">${escapeHtml(rule)}</small></summary>
-        <ul class="people-list">${adminOpen.has(key) ? list.sort(key < 'd' ? order : byTitle).map(rowHtml).join('') || '<li>None</li>' : ''}</ul>
+        <ul class="people-list">${adminOpen.has(key) ? groupItems(key, list) : ''}</ul>
       </details>`;
     }
     box.innerHTML = html;
     box.dataset.years = years.join(',');
   }
-  // A group's list is only drawn when it's opened: a church can have thousands of songs
+  function groupItems(key, list) {
+    return list.sort(key < 'd' ? order : byTitle).map(rowHtml).join('') || '<li>None</li>';
+  }
+  // A group's list is only drawn when it's opened: a church can have thousands of songs. Only that group's list is
+  // filled or emptied, so the rest of the box stays as it was and the keyboard doesn't lose its place.
   function toggled(details) {
     const key = details.dataset.group;
-    if (details.open === adminOpen.has(key)) return;
+    if (!adminRows || details.open === adminOpen.has(key)) return;
     if (details.open) adminOpen.add(key); else adminOpen.delete(key);
-    drawAdmin(document.getElementById('song_use').dataset.years.split(',').map(Number));
+    const rows = adminNeedsOnly ? adminRows.filter(r => r.needs) : adminRows;
+    details.querySelector('ul').innerHTML = details.open ? groupItems(key, rows.filter(r => r.group === key)) : '';
   }
   function pickYear(year) {
     adminYear = Number(year);

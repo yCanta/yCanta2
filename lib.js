@@ -907,7 +907,7 @@ window.presentationEnded = function(json) {
     used: report.used || [], // features used: 'whole song', 'grid', 'mirror', 'shared', 'background', 'motion gentle'...
   }, report.start);
   const counted = report.items.filter(it => it.counted);
-  counted.forEach(it => { if (it.kind === 'song') SongUse.presented(it.id); }); // presented, for Song use (songuse.js)
+  counted.forEach(it => { if (it.kind === 'song') typeof SongUse === 'object' && SongUse.presented(it.id); }); // presented, for Song use (songuse.js)
   const songs = counted.filter(it => it.kind === 'song').length, passages = counted.length - songs;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const what = [songs && plural(songs, 'song'), passages && plural(passages, 'Bible passage')].filter(Boolean).join(' and ');
@@ -5233,7 +5233,7 @@ async function prepExport() {
         logData('exported', `${window.exportObject._id}: ${JSON.stringify(read_config_form())}`);
         // Exporting one song counts as using it (songuse.js). A whole songbook doesn't count for each song in it:
         // Song use already counts songbooks on their own, and All Songs would count every song.
-        SongUse.used(window.exportObject._id);
+        typeof SongUse === 'object' && SongUse.used(window.exportObject._id);
       } else if (e.data[0] === 'progress') {
         progressBar.style.width = e.data[1];
         progressText.textContent = e.data[1];
@@ -6651,7 +6651,7 @@ async function loadSongPlayer(event) {
   if (playerQueue.closes !== closes) return; // the player was closed while YouTube was searched: it stays closed
   if (playerQueue.choices !== choice) return; // something else was picked to play meanwhile: that one stays on
   logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
-  SongUse.used(song._id); // playing a song counts as using it (songuse.js)
+  typeof SongUse === 'object' && SongUse.used(song._id); // playing a song counts as using it (songuse.js)
   playSongNow(songQueueItems(song, videos.ids, { found: videos.found, hash }));
 }
 
