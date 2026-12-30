@@ -7,13 +7,16 @@
 // doesn't count. Each opening counts at most ten minutes, so a song left open on a music stand counts once.
 //   - under 5 seconds is a glance (clicking past it in search, or paging through a songbook): not counted
 //   - 5 seconds or more: looked at
-//   - a minute or more, or doing something with it (presenting it, playing its video, transposing it, exporting
-//     it, starring it, saving an edit): used
+//   - a minute or more, or doing something with it (playing its video, transposing it, exporting it, starring
+//     it, saving an edit): used
+//   - presented, and counted for CCLI in that presentation's list (on screen 45 seconds and a third of its slides,
+//     or ticked by the presenter; presentation.js): presented, which is used too
 // Each person counts once per song per day, however often they open it.
 //
 // The day's tally waits on the device (localStorage), then goes into one record per person per year:
-// "su-<name>-<year>", with songs: { "<song id>": { l: [days looked], u: [days used] } }, each day as the day of
-// the year (1 is January 1st). Only days: no time of day, no device. It is kept with analytics on or off: it
+// "su-<name>-<year>", with songs: { "<song id>": { l: [days looked], u: [days used], p: [days presented] } }, each
+// day as the day of the year (1 is January 1st); a used day is in l too, and a presented day in all three. (p is
+// left out until a song is presented: records saved before it was added have none.) Only days: no time of day, no device. It is kept with analytics on or off: it
 // stays in the church's own database, like "edited by" on a song, and never goes to the analytics sheet.
 // These records are saved straight to the server, never on the device first: two devices of the same person
 // saving the same record through the sync could undo each other's days. Saved on the server, a save that
@@ -28,7 +31,7 @@ const SongUse = (() => {
   const IDLE = 2 * 60 * 1000;
   const SAVE_EVERY = 4 * 60 * 60 * 1000; // today's tally is saved at most every 4 hours; a past day's right away
   const KEEP_UNSAVED = 120; // days: if saving keeps failing, older ones are let go so the tally can't grow forever
-  const LOOKED = 1, USED = 2;
+  const LOOKED = 1, USED = 2, PRESENTED = 3;
 
   // ---- The tally on this device ----
   const storeKey = () => `songUse:${window.dbChoice || ''}:${window.user?._id || ''}`;
@@ -137,9 +140,13 @@ const SongUse = (() => {
     if (e.target.closest?.('#song .transpose-keys a') && window.song?._id) used(window.song._id);
   }, true);
 
-  // Doing something with a song counts as using it (called from presenting, video play, export, star, edit)
+  // Doing something with a song counts as using it (called from video play, export, star, edit)
   function used(id) {
     note(id, USED);
+  }
+  // Presented, and counted for CCLI in that presentation's list (presentationEnded in lib.js)
+  function presented(id) {
+    note(id, PRESENTED);
   }
 
   // ---- Saving the tally into this person's record for the year ----
@@ -177,6 +184,10 @@ const SongUse = (() => {
               const entry = songs[id] || (songs[id] = { l: [], u: [] });
               if (!entry.l.includes(n)) { entry.l.push(n); entry.l.sort((a, b) => a - b); changed = true; }
               if (level >= USED && !entry.u.includes(n)) { entry.u.push(n); entry.u.sort((a, b) => a - b); changed = true; }
+              if (level >= PRESENTED) {
+                if (!Array.isArray(entry.p)) entry.p = [];
+                if (!entry.p.includes(n)) { entry.p.push(n); entry.p.sort((a, b) => a - b); changed = true; }
+              }
             }
           }
           return changed ? { ...doc, user: userId, year: Number(year), songs } : false;
@@ -204,7 +215,7 @@ const SongUse = (() => {
   // Every song gets one status for the year, from this year's records plus what the church already keeps:
   // its songbooks (who made them and when), and everyone's starred songs.
   const GROUPS = [
-    ['a', 'Used a lot', 'In a songbook this year, and opened by 3 or more people, in 2 or more songbooks, or used by 2 or more people'],
+    ['a', 'Used a lot', 'Presented on 3 or more days this year, or in a songbook this year and opened by 3 or more people, in 2 or more songbooks, or used by 2 or more people'],
     ['b', 'Used', 'In a songbook this year, or used by someone: open a minute or more, presented, played, transposed, exported, starred or edited'],
     ['c', 'Only looked at', 'Opened this year, but not in a songbook this year and not used'],
     ['d', 'Not this year', 'In an older songbook, opened in an earlier year, or someone\'s favorite'],
@@ -251,7 +262,7 @@ const SongUse = (() => {
     const thisYear = records.filter(r => r.year === year);
     const earlier = records.filter(r => r.year < year);
     const stats = new Map();
-    const stat = id => stats.get(id) || stats.set(id, { people: new Set(), usedBy: new Set(), days: 0, last: 0, lastBy: '', books: 0, oldBook: false, before: false, favs: 0 }).get(id);
+    const stat = id => stats.get(id) || stats.set(id, { people: new Set(), usedBy: new Set(), presentedOn: new Set(), days: 0, last: 0, lastBy: '', books: 0, oldBook: false, before: false, favs: 0 }).get(id);
     let firstDay = 0;
     for (const record of thisYear) {
       const who = String(record.user || '').replace(/^u-/, '');
@@ -260,6 +271,7 @@ const SongUse = (() => {
         const looked = Array.isArray(entry.l) ? entry.l : [];
         if (looked.length) s.people.add(who);
         if (Array.isArray(entry.u) && entry.u.length) s.usedBy.add(who);
+        if (Array.isArray(entry.p)) entry.p.forEach(n => s.presentedOn.add(n)); // the days, whoever presented it
         s.days += looked.length;
         const last = Math.max(0, ...looked);
         if (last > s.last) { s.last = last; s.lastBy = who; }
@@ -281,13 +293,14 @@ const SongUse = (() => {
     adminRows = songs.filter(song => !song.deleted).map(song => {
       const s = stat(song._id);
       const used = s.books > 0 || s.usedBy.size > 0;
-      const group = s.books > 0 && (s.people.size >= 3 || s.books >= 2 || s.usedBy.size >= 2) ? 'a'
+      // Presented on 3 days counts as a lot even if one person always presents it: that's a song the church sings
+      const group = s.presentedOn.size >= 3 || (s.books > 0 && (s.people.size >= 3 || s.books >= 2 || s.usedBy.size >= 2)) ? 'a'
         : used ? 'b'
         : s.people.size ? 'c'
         : s.oldBook || s.before || s.favs ? 'd'
         : 'e';
       const needs = (song.categories || []).some(c => /^Needs\b/.test(c));
-      return { id: song._id, title: song.title || '(no title)', group, needs, ...s, people: s.people.size, usedBy: s.usedBy.size };
+      return { id: song._id, title: song.title || '(no title)', group, needs, ...s, people: s.people.size, usedBy: s.usedBy.size, presented: s.presentedOn.size };
     });
     const since = firstDay ? ` Opening songs is counted from ${dateOfDay(year, firstDay).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.` : ' Nothing opened yet this year.';
     const counts = GROUPS.map(([key, label]) => `${adminRows.filter(r => r.group === key).length} ${label.toLowerCase()}`);
@@ -297,6 +310,7 @@ const SongUse = (() => {
 
   function rowHtml(r) {
     const bits = [];
+    if (r.presented) bits.push(`presented ${r.presented} ${r.presented === 1 ? 'day' : 'days'}`);
     if (r.people) bits.push(`${r.people} ${r.people === 1 ? 'person' : 'people'}`);
     if (r.days) bits.push(`${r.days} ${r.days === 1 ? 'day' : 'days'}`);
     if (r.books) bits.push(`${r.books} ${r.books === 1 ? 'songbook' : 'songbooks'}`);
@@ -305,8 +319,9 @@ const SongUse = (() => {
     if (r.needs) bits.push('needs work');
     return `<li><a href="#sb-allSongs&${encodeURI(r.id)}">${escapeHtml(r.title)}</a>${bits.length ? `<small class="export-more-summary">${escapeHtml(bits.join(' · '))}</small>` : ''}</li>`;
   }
-  // Most people first, then most days, then most songbooks; the last two groups A-Z
-  const order = (a, b) => b.people - a.people || b.days - a.days || b.books - a.books || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+  // Most days presented first (the songs the church sings), then most people, most days and most songbooks; the last
+  // two groups A-Z
+  const order = (a, b) => b.presented - a.presented || b.people - a.people || b.days - a.days || b.books - a.books || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
 
   function drawAdmin(years) {
@@ -344,5 +359,5 @@ const SongUse = (() => {
     drawAdmin(document.getElementById('song_use').dataset.years.split(',').map(Number));
   }
 
-  return { used, save, loadAdmin, toggled, pickYear, needsOnly, recordId, dayNumber };
+  return { used, presented, save, loadAdmin, toggled, pickYear, needsOnly, recordId, dayNumber };
 })();

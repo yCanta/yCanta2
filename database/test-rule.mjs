@@ -229,6 +229,8 @@ await put("viewer saves song use whose name doesn't match the year", false, 'ver
 await put('viewer saves song use with a songbook in it', false, 'vera', use('vera', 2025, { 'sb-x': { l: [1], u: [] } }));
 await put('viewer saves song use with a day that isn\'t one', false, 'vera', use('vera', 2025, { 's-v1': { l: [0], u: [] } }));
 await put('viewer saves song use with words for days', false, 'vera', use('vera', 2025, { 's-v1': { l: ['Dec 1'], u: [] } }));
+await put('viewer saves song use with presented days', true, 'vera', use('vera', 2024, { 's-v1': { l: [9], u: [9], p: [9] } }));
+await put('viewer saves song use with presented days that aren\'t days', false, 'vera', { ...(await get('su-vera-2024')), songs: { 's-v1': { l: [9], u: [9], p: '9' } } });
 await put('viewer saves song use with no list of used days', false, 'vera', use('vera', 2025, { 's-v1': { l: [1] } }));
 const su2 = await get('su-vera-2026');
 await expect('viewer removes own song use', false, 'vera', 'DELETE', `su-vera-2026?rev=${su2._rev}`);

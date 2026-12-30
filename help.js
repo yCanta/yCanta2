@@ -31,8 +31,8 @@ const HELP_SECTIONS = [
       smaller set of songs people know well. yCanta counts it by itself as people open songs: nobody has to mark
       anything. Every song gets one group for the year:</p>
       <ul>
-        <li><b>Used a lot:</b> in a songbook this year, and opened by 3 or more people, in 2 or more songbooks, or used
-          by 2 or more people.</li>
+        <li><b>Used a lot:</b> presented on 3 or more days this year, by anyone; or in a songbook this year, and opened
+          by 3 or more people, in 2 or more songbooks, or used by 2 or more people.</li>
         <li><b>Used:</b> in a songbook this year, or used by someone: open a minute or more, presented, played,
           transposed, exported, starred or edited.</li>
         <li><b>Only looked at:</b> opened this year, but not in a songbook and not used.</li>
@@ -41,8 +41,10 @@ const HELP_SECTIONS = [
       </ul>
       <p>A song counts as opened after 5 seconds on screen, and each person counts once a day for it, so someone
       clicking past songs, or opening the same one all morning, doesn't tip the numbers. Time behind another window, or
-      with nobody touching the screen for 2 minutes, doesn't count. Each song shows how many people opened it, on how
-      many days, and the last day and who. Counting starts the day your church gets this version, so the groups fill in
+      with nobody touching the screen for 2 minutes, doesn't count. A song counts as presented when it's in a
+      presentation's CCLI list at the end (on screen long enough, or ticked by hand). Each song shows how many days it
+      was presented, how many people opened it, on how many days, and the last day and who. Songs presented most come
+      first. Counting starts the day your church gets this version, so the groups fill in
       over the year. "Only songs that need work" shows just the songs tagged Needs Work and the like.</p>`],
     ['Church admins: the daily email', `<p>Each morning, church admins get an email about what changed in their church since
       the last one, usually the past day: songs added, deleted, put back from the Trash or edited (who saved each one, and

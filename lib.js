@@ -907,7 +907,7 @@ window.presentationEnded = function(json) {
     used: report.used || [], // features used: 'whole song', 'grid', 'mirror', 'shared', 'background', 'motion gentle'...
   }, report.start);
   const counted = report.items.filter(it => it.counted);
-  counted.forEach(it => { if (it.kind === 'song') SongUse.used(it.id); }); // presenting a song counts as using it (songuse.js)
+  counted.forEach(it => { if (it.kind === 'song') SongUse.presented(it.id); }); // presented, for Song use (songuse.js)
   const songs = counted.filter(it => it.kind === 'song').length, passages = counted.length - songs;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const what = [songs && plural(songs, 'song'), passages && plural(passages, 'Bible passage')].filter(Boolean).join(' and ');

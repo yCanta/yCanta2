@@ -39,7 +39,7 @@ function (newDoc, oldDoc, userCtx, secObj) {
     return;
   }
 
-  // Song use (songuse.js): "su-<name>-<year>", the days one person looked at or used each song that year.
+  // Song use (songuse.js): "su-<name>-<year>", the days one person looked at, used or presented each song that year.
   // Each person saves only their own, and only in this shape; only church admins remove one.
   if (id.indexOf('su-') === 0) {
     if (newDoc._deleted) no('Only church admins can remove a record of song use.');
@@ -52,7 +52,7 @@ function (newDoc, oldDoc, userCtx, secObj) {
       return true;
     };
     for (var key in songs) {
-      if (!/^s-/.test(key) || !songs[key] || !dayList(songs[key].l) || !dayList(songs[key].u)) no('Song use lists songs, each with the days it was looked at and used.');
+      if (!/^s-/.test(key) || !songs[key] || !dayList(songs[key].l) || !dayList(songs[key].u) || (songs[key].p !== undefined && !dayList(songs[key].p))) no('Song use lists songs, each with the days it was looked at, used and presented.');
     }
     return;
   }

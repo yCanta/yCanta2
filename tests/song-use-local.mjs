@@ -40,17 +40,20 @@ const today = dayNum(now);
 const song = (id, title, extra = {}) => ({ _id: id, title, addedBy: 'u-alice', editedBy: 'u-alice', added: Date.now(), edited: Date.now(),
   authors: [''], scripture_ref: [''], introduction: '', key: 'G', categories: [], cclis: false, yt: '', chords: '', copyright: '',
   content: [[{ type: 'verse' }, [['la la la']]]], ...extra });
-const TEST_DOCS = ['s-look-1', 's-old-1', 's-never-1', 's-fav-1', 's-prior-1', 'sb-old-1', `su-vera-${year}`, `su-eddie-${year}`, `su-vera-${year - 1}`, `su-alice-${year}`];
+const TEST_DOCS = ['s-weekly-1', 's-look-1', 's-old-1', 's-never-1', 's-fav-1', 's-prior-1', 'sb-old-1', `su-vera-${year}`, `su-eddie-${year}`, `su-vera-${year - 1}`, `su-alice-${year}`];
 for (const id of TEST_DOCS) await delDoc(id);
 await putDoc(song('s-old-1', 'Old Songbook Song'));
 await putDoc(song('s-look-1', 'Looked At Song'));
+await putDoc(song('s-weekly-1', 'Weekly Song'));
 await putDoc(song('s-never-1', 'Never Opened Song', { categories: ['Needs Work'] }));
 await putDoc(song('s-fav-1', 'Favorite Song'));
 await putDoc(song('s-prior-1', 'Last Year Song'));
 await putDoc({ _id: 'sb-old-1', title: 'Old Book', addedBy: 'u-alice', editedBy: 'u-alice', added: Date.UTC(2024, 3, 1), edited: Date.UTC(2024, 3, 1),
   songrefs: [{ id: 's-old-1', status: 'n' }] });
 await putDoc({ _id: `su-vera-${year}`, user: 'u-vera', year, songs: { 's-eddie-1': { l: [today - 3], u: [] }, 's-vic-1': { l: [today - 2], u: [] }, 's-look-1': { l: [today - 4], u: [] } } }, 'vera');
-await putDoc({ _id: `su-eddie-${year}`, user: 'u-eddie', year, songs: { 's-eddie-1': { l: [today - 5, today - 1], u: [today - 1] } } }, 'eddie');
+await putDoc({ _id: `su-eddie-${year}`, user: 'u-eddie', year, songs: { 's-eddie-1': { l: [today - 5, today - 1], u: [today - 1] },
+  // one person presents it every week, and nobody else opens it: still a song the church uses a lot
+  's-weekly-1': { l: [today - 15, today - 8, today - 1], u: [today - 15, today - 8, today - 1], p: [today - 15, today - 8, today - 1] } } }, 'eddie');
 await putDoc({ _id: `su-vera-${year - 1}`, user: 'u-vera', year: year - 1, songs: { 's-prior-1': { l: [100], u: [] } } }, 'vera');
 await putDoc({ _id: 'u-vera', name: 'vera', fav_sbs: [], fav_songs: ['s-fav-1'] }, 'vera');
 const aliceBefore = (await req('GET', '/u-alice')).json;
@@ -159,12 +162,25 @@ try {
   ok((await tally())['s-vera-1'] === 2, 'starring a song counts as using it', JSON.stringify(await tally()));
   await ev(`toggleFavorite('s-vera-1', 'fav_songs').then(() => 'ok')`); // un-star it again
 
-  // 5. Saving: the day goes into su-alice-<year> on the server
+  // 4b. Presenting: a song in the presentation's CCLI list at the end is presented; one left unticked is not
+  await ev(`location.hash = ''; 'ok'`);
+  await sleep(300);
+  await ev(`window.presentationEnded(JSON.stringify({ id: 'test-1', book: 'Test', start: Date.now() - 60000, end: Date.now(), used: [],
+    items: [{ id: 's-vic-1', kind: 'song', title: "Vic's Song", ccli: '', seconds: 50, shown: 1, total: 1, auto: true, counted: true },
+            { id: 's-look-1', kind: 'song', title: 'Looked At Song', ccli: '', seconds: 10, shown: 1, total: 1, auto: false, counted: false }] })); 'ok'`);
+  ok((await tally())['s-vic-1'] === 3, 'a song counted in a presentation is presented', JSON.stringify(await tally()));
+  ok(!('s-look-1' in await tally()), 'a song left out of the CCLI list is not', JSON.stringify(await tally()));
+  await ev(`document.querySelectorAll('.corner-card').forEach(c => c.remove()); 'ok'`);
+
+  // 5. Saving: the day goes into su-alice-<year> on the server. (The sync may already have saved part of it by
+  // itself; the rest would wait up to 4 hours, so the test says the last save was long ago.)
+  await ev(`(() => { const k = Object.keys(localStorage).find(k => k.startsWith('songUse:')); const s = JSON.parse(localStorage.getItem(k)); s.saved = 0; localStorage.setItem(k, JSON.stringify(s)); return 'ok'; })()`);
   await ev(`SongUse.save().then(() => 'ok')`);
   let rec = (await req('GET', `/su-alice-${year}`)).json;
   ok(rec?.user === 'u-alice' && rec?.year === year, 'the record is saved on the server under her name and the year', JSON.stringify(rec)?.slice(0, 200));
   ok(JSON.stringify(rec?.songs?.['s-eddie-1']) === JSON.stringify({ l: [today], u: [] }), 'looked at: today in l, not in u', JSON.stringify(rec?.songs?.['s-eddie-1']));
-  ok(JSON.stringify(rec?.songs?.['s-vic-1']) === JSON.stringify({ l: [today], u: [today] }), 'used: today in l and u', JSON.stringify(rec?.songs?.['s-vic-1']));
+  ok(JSON.stringify(rec?.songs?.['s-vic-1']) === JSON.stringify({ l: [today], u: [today], p: [today] }), 'presented: today in l, u and p', JSON.stringify(rec?.songs?.['s-vic-1']));
+  ok(!('p' in (rec?.songs?.['s-eddie-1'] || {})), 'a song only looked at has no presented list', JSON.stringify(rec?.songs?.['s-eddie-1']));
   ok(!rec?.songs?.['s-vera-1'] || rec.songs['s-vera-1'].l.length === 1, 'the starred song is in once', JSON.stringify(rec?.songs?.['s-vera-1']));
   ok(Object.keys(await tally()).length === 0, 'what was saved leaves the device tally');
 
@@ -209,6 +225,11 @@ try {
   const groups = await ev(`Object.fromEntries([...document.querySelectorAll('#song_use details')].map(d => [d.dataset.group, [...d.querySelectorAll('li a')].map(a => a.textContent)]))`);
   console.log('      groups:', JSON.stringify(groups));
   ok(groups.a?.includes("Eddie's Song"), "Used a lot: Eddie's Song (3 people, in a songbook this year)");
+  ok(groups.a?.[0] === 'Weekly Song', 'Used a lot: a song one person presented on 3 days, first', JSON.stringify(groups.a));
+  const weekly = await ev(`[...document.querySelectorAll('#song_use li')].find(li => li.textContent.includes('Weekly Song'))?.querySelector('small')?.textContent`);
+  ok(/^presented 3 days · 1 person · 3 days/.test(weekly), 'its row starts with presented 3 days', weekly);
+  const vicRow = await ev(`[...document.querySelectorAll('#song_use li')].find(li => li.textContent.includes("Vic's Song"))?.querySelector('small')?.textContent`);
+  ok(/^presented 1 day · /.test(vicRow), "Vic's Song says presented 1 day", vicRow);
   ok(groups.b?.includes("Vera's Song"), "Used: Vera's Song (in a songbook this year)");
   ok(groups.b?.includes("Vic's Song"), "Used: Vic's Song (alice had it open over a minute)");
   ok(JSON.stringify(groups.c) === JSON.stringify(['Looked At Song']), 'Only looked at: a song vera opened, not in a songbook, not used', JSON.stringify(groups.c));
