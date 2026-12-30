@@ -1181,8 +1181,8 @@ function paginate(songbook, cfg) {
   // Keeping each song whole (#180, "Each song starts": 'whole'). A song can go on to the next column, or onto the
   // page facing this one, but not over a page turn: one that would starts on the next page instead (unless it's
   // too long to fit on any page, then it runs on from here as before). With MOVE_SONGS, before leaving a gap a
-  // later song that does fit there is moved up, from no more than that many places on. A Bible reading (#157)
-  // stays where it is, and no song moves past one.
+  // later song that does fit there is moved up, from no more than that many places on. A Bible reading (#157) moves
+  // like a song: people put songs where they want them too, and Move songs is how they say the order can change.
   const keep_whole = cfg.KEEP_WHOLE && !cfg.START_SONG_ON_NEW_PAGE;
   const order = list_of_songs.slice(); // the songs in the order they print
   // the space a heading across the top takes at the top of column col (as new_page() leaves it)
@@ -1219,8 +1219,7 @@ function paginate(songbook, cfg) {
     if(keep_whole && !fits_in_view(song, pages.length, page_height(p))) {
       // the biggest of the next few songs that fits here
       let pick = -1;
-      for(let j = i + 1; !song.reading && j < order.length && j - i <= cfg.MOVE_SONGS; j++) {
-        if(order[j].reading) break;
+      for(let j = i + 1; j < order.length && j - i <= cfg.MOVE_SONGS; j++) {
         if(fits_in_view(order[j], pages.length, page_height(p)) && (pick < 0 || song_size(order[j]) > song_size(order[pick]))) {
           pick = j;
         }

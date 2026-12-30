@@ -171,7 +171,7 @@ Amazing grace, how sweet the sound</pre>
     ['No page turns in a song', `<p>Set Each song starts to "Where it fits with no page turn". A song can go on to the
       next column, or the page facing it, but starts on the next page before you'd have to turn the page in the middle of
       it. Move songs to fill gaps lets later songs fill the space that leaves, from as many places on as you pick. The
-      song numbers follow the new order. A song too long for one page still runs on.</p>`],
+      song numbers follow the new order. Bible readings move the same way. A song too long for one page still runs on.</p>`],
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
