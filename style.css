@@ -4098,6 +4098,11 @@ only screen and (max-height: 31.25rem) {
   fieldset.align-right {
     margin: 0 0 1rem auto;
   }
+  /* The home page's cards (Settings, Song tools, Admin, …) are as wide as what's in them, but no wider than 40rem:
+     a card with a long sentence in it ran the whole width of the column. Phones are unchanged. */
+  #settings > fieldset.align-right {
+    max-width: min(100%, 40rem);
+  }
   #settings {
     padding-top: 1rem;
   }

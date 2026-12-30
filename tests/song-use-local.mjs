@@ -250,6 +250,19 @@ try {
   ok(arrows.every(([open, ico]) => ico.includes('M6 15l6-6') === open), 'each group arrow matches whether it is open', JSON.stringify(arrows).slice(0, 300));
   if (SHOT) writeFileSync(SHOT, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 
+  // 8b. The home cards on a wide screen: no wider than 40rem (Song tools ran the whole column)
+  await send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 900, deviceScaleFactor: 1, mobile: false }); // wide, so the column is wider than 40rem
+  await sleep(300);
+  const widths = await ev(`(async () => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const out = {};
+    for (const id of ['songTools', 'appSettings', 'adminSettings']) { await closeOtherHomeCards(id); const card = document.getElementById(id); card.classList.remove('closed');
+      out[id] = Math.round(card.getBoundingClientRect().width / rem * 10) / 10; }
+    return out; })()`);
+  console.log('      card widths (rem):', JSON.stringify(widths));
+  ok(Object.values(widths).every(w => w > 10 && w <= 40) && widths.songTools > 38, 'on a wide screen, Song tools, Settings and Admin are at most 40rem wide (Song tools reaches it)', JSON.stringify(widths));
+  await send('Emulation.clearDeviceMetricsOverride');
+  await sleep(300);
+  if (process.argv[3]) { await ev(`(async () => { await closeOtherHomeCards('songTools'); document.getElementById('songTools').classList.remove('closed'); return 'ok'; })()`); await sleep(300); writeFileSync(process.argv[3], Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
+
   // 9. Help
   await ev(`openHelp('start'), 'ok'`);
   await sleep(500);
