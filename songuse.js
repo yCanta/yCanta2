@@ -4,7 +4,7 @@
 //
 // On each device: a clock runs while a song is open. It only counts time the app is on screen and in front, and
 // stops after two minutes without a touch, a click, a key or a scroll, so a song left open behind another window
-// doesn't count. Each opening counts at most ten minutes, so a song left open on a music stand counts once.
+// doesn't count.
 //   - under 5 seconds is a glance (clicking past it in search, or paging through a songbook): not counted
 //   - 5 seconds or more: looked at
 //   - a minute or more, or doing something with it (playing its video, transposing it, exporting it, starring
@@ -16,40 +16,45 @@
 // The day's tally waits on the device (localStorage), then goes into one record per person per year:
 // "su-<name>-<year>", with songs: { "<song id>": { l: [days looked], u: [days used], p: [days presented] } }, each
 // day as the day of the year (1 is January 1st); a used day is in l too, and a presented day in all three. (p is
-// left out until a song is presented: records saved before it was added have none.) Only days: no time of day, no device. It is kept with analytics on or off: it
-// stays in the church's own database, like "edited by" on a song, and never goes to the analytics sheet.
+// left out until a song is presented: records saved before it was added have none.) Only days: no time of day, no
+// device. It is kept with analytics on or off: it stays in the church's own database, like "edited by" on a song,
+// and never goes to the analytics sheet. Any member could read these records on the server, as they can any record
+// in their church's database; the app shows them only to church admins.
 // These records are saved straight to the server, never on the device first: two devices of the same person
 // saving the same record through the sync could undo each other's days. Saved on the server, a save that
-// crosses another one reads it again and adds to it. They do come down to devices with the sync, like
-// everything else (small, and only ever written on the server); the Admin page reads them from the server, so
-// it's up to the minute. A church that's only on this device has no server, and nobody to show it to, so
-// nothing is saved there.
+// crosses another one reads it again and adds to it. They don't come down to devices (SYNC_OPTIONS in db.js): each
+// save would add another copy to every phone in the church. The Admin page reads them from the server when it's
+// opened. Today's tally can wait up to 4 hours on a device before it's saved. A church that's only on this device
+// has no server, and nobody to show it to, so nothing is kept there.
 const SongUse = (() => {
   const GLANCE = 5 * 1000;
   const USE = 60 * 1000;
-  const CAP = 10 * 60 * 1000;
   const IDLE = 2 * 60 * 1000;
   const SAVE_EVERY = 4 * 60 * 60 * 1000; // today's tally is saved at most every 4 hours; a past day's right away
+  const RETRY_AFTER = 60 * 60 * 1000; // a save that failed (offline server, or its save rules not updated yet) waits an hour
   const KEEP_UNSAVED = 120; // days: if saving keeps failing, older ones are let go so the tally can't grow forever
   const LOOKED = 1, USED = 2, PRESENTED = 3;
 
   // ---- The tally on this device ----
   const storeKey = () => `songUse:${window.dbChoice || ''}:${window.user?._id || ''}`;
-  function readStore() {
+  function readStore(key = storeKey()) {
     try {
-      const store = JSON.parse(localStorage.getItem(storeKey()));
+      const store = JSON.parse(localStorage.getItem(key));
       if (store && store.days && typeof store.days === 'object') return store;
     } catch {}
     return { days: {}, saved: 0 };
   }
-  function writeStore(store) {
-    try { localStorage.setItem(storeKey(), JSON.stringify(store)); } catch {} // storage full or blocked: it's only a count
+  function writeStore(store, key = storeKey()) {
+    try { localStorage.setItem(key, JSON.stringify(store)); } catch {} // storage full or blocked: it's only a count
   }
-  // Note a song at a level for today; a higher level replaces a lower one
+  // Note a song at a level for today; a higher level replaces a lower one. Days too old to keep waiting (saving has
+  // failed for months) are let go here, so the tally can't grow forever.
   function note(id, level) {
-    if (!window.loggedin || !window.user?._id || !isSong(id)) return;
+    if (!window.loggedin || !window.user?._id || !window.remoteDb || !isSong(id)) return;
     const store = readStore();
     const day = localDay(); // "2026-12-29", on this device's calendar (lib.js)
+    const oldest = localDay(new Date(Date.now() - KEEP_UNSAVED * 86400000));
+    Object.keys(store.days).forEach(d => { if (d < oldest) delete store.days[d]; });
     const today = store.days[day] || (store.days[day] = {});
     if ((today[id] || 0) >= level) return;
     today[id] = level;
@@ -65,7 +70,7 @@ const SongUse = (() => {
   function elapsed(now = Date.now()) {
     if (!open) return 0;
     const running = open.since === null ? 0 : Math.max(0, Math.min(now, open.lastInput + IDLE) - open.since);
-    return Math.min(CAP, open.ms + running);
+    return open.ms + running;
   }
   function pause(now = Date.now()) {
     if (!open || open.since === null) return;
@@ -160,22 +165,22 @@ const SongUse = (() => {
   async function save() {
     if (saving || !window.loggedin || !window.user?._id || !window.remoteDb || !navigator.onLine) return;
     check(); // the open song's time so far
-    const store = readStore();
+    // Who and where, taken now: a sign-out or a switch of church while it saves doesn't move it
+    const key = storeKey(), server = window.remoteDb, userId = window.user._id;
+    const store = readStore(key);
     const today = localDay();
-    // Too old to keep waiting (saving has failed for months): let them go
     const oldest = localDay(new Date(Date.now() - KEEP_UNSAVED * 86400000));
-    Object.keys(store.days).forEach(day => { if (day < oldest) delete store.days[day]; });
-    const days = Object.keys(store.days).filter(day => Object.keys(store.days[day]).length);
+    const days = Object.keys(store.days).filter(day => day >= oldest && Object.keys(store.days[day]).length);
     if (!days.length) return;
+    if (Date.now() - (store.failed || 0) < RETRY_AFTER) return;
     if (!days.some(day => day < today) && Date.now() - (store.saved || 0) < SAVE_EVERY) return;
 
     saving = true;
-    const snapshot = JSON.parse(JSON.stringify(store.days));
-    const userId = window.user._id;
+    const snapshot = Object.fromEntries(days.map(day => [day, { ...store.days[day] }]));
     try {
       for (const year of new Set(days.map(day => day.slice(0, 4)))) {
         // upsert reads the record, adds the days, and tries again if another device saved it in between
-        await remoteDb.upsert(recordId(userId, year), doc => {
+        await server.upsert(recordId(userId, year), doc => {
           const songs = doc.songs && typeof doc.songs === 'object' ? doc.songs : {};
           let changed = !doc.songs;
           for (const day of days.filter(day => day.startsWith(year))) {
@@ -194,7 +199,7 @@ const SongUse = (() => {
         });
       }
       // Take out what was saved; anything noted while it saved stays for next time
-      const after = readStore();
+      const after = readStore(key);
       for (const [day, songs] of Object.entries(snapshot)) {
         for (const [id, level] of Object.entries(songs)) {
           if (after.days[day] && (after.days[day][id] || 0) <= level) delete after.days[day][id];
@@ -202,10 +207,14 @@ const SongUse = (() => {
         if (after.days[day] && !Object.keys(after.days[day]).length) delete after.days[day];
       }
       after.saved = Date.now();
-      writeStore(after);
+      delete after.failed;
+      writeStore(after, key);
     } catch (err) {
-      // Kept for next time. "forbidden" means the server's save rules don't know these records yet.
+      // Kept for next time, an hour from now. "forbidden" means the server's save rules don't know these records yet.
       console.warn('Could not save song use:', err?.message || err);
+      const after = readStore(key);
+      after.failed = Date.now();
+      writeStore(after, key);
     } finally {
       saving = false;
     }
@@ -262,7 +271,7 @@ const SongUse = (() => {
     const thisYear = records.filter(r => r.year === year);
     const earlier = records.filter(r => r.year < year);
     const stats = new Map();
-    const stat = id => stats.get(id) || stats.set(id, { people: new Set(), usedBy: new Set(), presentedOn: new Set(), days: 0, last: 0, lastBy: '', books: 0, oldBook: false, before: false, favs: 0 }).get(id);
+    const stat = id => stats.get(id) || stats.set(id, { people: new Set(), usedBy: new Set(), presentedOn: new Set(), daySet: new Set(), last: 0, lastBy: '', books: 0, oldBook: false, before: false, favs: 0 }).get(id);
     let firstDay = 0;
     for (const record of thisYear) {
       const who = String(record.user || '').replace(/^u-/, '');
@@ -272,7 +281,7 @@ const SongUse = (() => {
         if (looked.length) s.people.add(who);
         if (Array.isArray(entry.u) && entry.u.length) s.usedBy.add(who);
         if (Array.isArray(entry.p)) entry.p.forEach(n => s.presentedOn.add(n)); // the days, whoever presented it
-        s.days += looked.length;
+        looked.forEach(n => s.daySet.add(n)); // different days, whoever opened it: 3 people on one Sunday is 1 day
         const last = Math.max(0, ...looked);
         if (last > s.last) { s.last = last; s.lastBy = who; }
         const first = Math.min(...looked);
@@ -282,9 +291,9 @@ const SongUse = (() => {
     for (const record of earlier) for (const id of Object.keys(record.songs || {})) stat(id).before = true;
     for (const book of books) {
       const recent = yearOf(book.added) === year || yearOf(book.edited) === year;
-      for (const ref of book.songrefs || []) {
-        if (!ref || !isSong(ref.id)) continue;
-        if (recent) stat(ref.id).books++; else stat(ref.id).oldBook = true;
+      // each song once per book, even if it's listed twice (a song can be, #152)
+      for (const id of new Set((book.songrefs || []).map(ref => ref?.id).filter(isSong))) {
+        if (recent) stat(id).books++; else stat(id).oldBook = true;
       }
     }
     for (const profile of profiles.values()) {
@@ -299,8 +308,9 @@ const SongUse = (() => {
         : s.people.size ? 'c'
         : s.oldBook || s.before || s.favs ? 'd'
         : 'e';
-      const needs = (song.categories || []).some(c => /^Needs\b/.test(c));
-      return { id: song._id, title: song.title || '(no title)', group, needs, ...s, people: s.people.size, usedBy: s.usedBy.size, presented: s.presentedOn.size };
+      const needs = (Array.isArray(song.categories) ? song.categories : []).some(c => /^Needs\b/.test(c));
+      // (a bad record's title may be a number, or missing)
+      return { id: song._id, title: String(song.title ?? '').trim() || '(no title)', group, needs, ...s, people: s.people.size, usedBy: s.usedBy.size, presented: s.presentedOn.size, days: s.daySet.size };
     });
     const since = firstDay ? ` Opening songs is counted from ${dateOfDay(year, firstDay).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.` : ' Nothing opened yet this year.';
     const counts = GROUPS.map(([key, label]) => `${adminRows.filter(r => r.group === key).length} ${label.toLowerCase()}`);

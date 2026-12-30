@@ -35,6 +35,11 @@ const now = new Date();
 const year = now.getFullYear();
 const dayNum = d => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 1)) / 86400000) + 1;
 const today = dayNum(now);
+// Days before today in this year. In the first half of January some of them fall on day 1 together, so the checks
+// that count different days are skipped then (they say so) instead of failing.
+const ago = n => Math.max(1, today - n);
+const early = today <= 15;
+const okLater = (cond, what, detail) => early ? console.log(`SKIP  ${what}  (early January: too few days this year)`) : ok(cond, what, detail);
 
 // Test songs and records: who opened what
 const song = (id, title, extra = {}) => ({ _id: id, title, addedBy: 'u-alice', editedBy: 'u-alice', added: Date.now(), edited: Date.now(),
@@ -50,10 +55,10 @@ await putDoc(song('s-fav-1', 'Favorite Song'));
 await putDoc(song('s-prior-1', 'Last Year Song'));
 await putDoc({ _id: 'sb-old-1', title: 'Old Book', addedBy: 'u-alice', editedBy: 'u-alice', added: Date.UTC(2024, 3, 1), edited: Date.UTC(2024, 3, 1),
   songrefs: [{ id: 's-old-1', status: 'n' }] });
-await putDoc({ _id: `su-vera-${year}`, user: 'u-vera', year, songs: { 's-eddie-1': { l: [today - 3], u: [] }, 's-vic-1': { l: [today - 2], u: [] }, 's-look-1': { l: [today - 4], u: [] } } }, 'vera');
-await putDoc({ _id: `su-eddie-${year}`, user: 'u-eddie', year, songs: { 's-eddie-1': { l: [today - 5, today - 1], u: [today - 1] },
+await putDoc({ _id: `su-vera-${year}`, user: 'u-vera', year, songs: { 's-eddie-1': { l: [ago(3)], u: [] }, 's-vic-1': { l: [ago(2)], u: [] }, 's-look-1': { l: [ago(4)], u: [] } } }, 'vera');
+await putDoc({ _id: `su-eddie-${year}`, user: 'u-eddie', year, songs: { 's-eddie-1': { l: [ago(5), ago(1)], u: [ago(1)] },
   // one person presents it every week, and nobody else opens it: still a song the church uses a lot
-  's-weekly-1': { l: [today - 15, today - 8, today - 1], u: [today - 15, today - 8, today - 1], p: [today - 15, today - 8, today - 1] } } }, 'eddie');
+  's-weekly-1': { l: [ago(15), ago(8), ago(1)], u: [ago(15), ago(8), ago(1)], p: [ago(15), ago(8), ago(1)] } } }, 'eddie');
 await putDoc({ _id: `su-vera-${year - 1}`, user: 'u-vera', year: year - 1, songs: { 's-prior-1': { l: [100], u: [] } } }, 'vera');
 await putDoc({ _id: 'u-vera', name: 'vera', fav_sbs: [], fav_songs: ['s-fav-1'] }, 'vera');
 const aliceBefore = (await req('GET', '/u-alice')).json;
@@ -185,7 +190,7 @@ try {
   ok(Object.keys(await tally()).length === 0, 'what was saved leaves the device tally');
 
   // 6. Another device saves in between: nothing is lost, and the same day isn't counted twice
-  await req('PUT', `/su-alice-${year}`, { ...rec, songs: { ...rec.songs, 's-old-1': { l: [today - 10], u: [] } } });
+  await req('PUT', `/su-alice-${year}`, { ...rec, songs: { ...rec.songs, 's-old-1': { l: [ago(10)], u: [] } } });
   await ev(`location.hash = '#sb-allSongs&s-eddie-1'; 'ok'`);
   await until(`window.song?._id === 's-eddie-1'`, 'the song to open');
   for (let i = 0; i < 6; i++) { await sleep(1000); await ev(`document.dispatchEvent(new Event('scroll')); 'ok'`); }
@@ -194,7 +199,7 @@ try {
   await ev(`(() => { const k = Object.keys(localStorage).find(k => k.startsWith('songUse:')); const s = JSON.parse(localStorage.getItem(k)); s.saved = 0; localStorage.setItem(k, JSON.stringify(s)); return 'ok'; })()`);
   await ev(`SongUse.save().then(() => 'ok')`);
   rec = (await req('GET', `/su-alice-${year}`)).json;
-  ok(rec?.songs?.['s-old-1']?.l?.[0] === today - 10, "the other device's day is kept", JSON.stringify(rec?.songs?.['s-old-1']));
+  okLater(rec?.songs?.['s-old-1']?.l?.[0] === ago(10), "the other device's day is kept", JSON.stringify(rec?.songs?.['s-old-1']));
   ok(JSON.stringify(rec?.songs?.['s-eddie-1']?.l) === JSON.stringify([today]), 'the same day twice is counted once', JSON.stringify(rec?.songs?.['s-eddie-1']));
   // put s-old-1 back out of alice's record, so it's only in the old songbook for the Admin check
   rec = (await req('GET', `/su-alice-${year}`)).json;
@@ -225,9 +230,9 @@ try {
   const groups = await ev(`Object.fromEntries([...document.querySelectorAll('#song_use details')].map(d => [d.dataset.group, [...d.querySelectorAll('li a')].map(a => a.textContent)]))`);
   console.log('      groups:', JSON.stringify(groups));
   ok(groups.a?.includes("Eddie's Song"), "Used a lot: Eddie's Song (3 people, in a songbook this year)");
-  ok(groups.a?.[0] === 'Weekly Song', 'Used a lot: a song one person presented on 3 days, first', JSON.stringify(groups.a));
+  okLater(groups.a?.[0] === 'Weekly Song', 'Used a lot: a song one person presented on 3 days, first', JSON.stringify(groups.a));
   const weekly = await ev(`[...document.querySelectorAll('#song_use li')].find(li => li.textContent.includes('Weekly Song'))?.querySelector('small')?.textContent`);
-  ok(/^presented 3 days · 1 person · 3 days/.test(weekly), 'its row starts with presented 3 days', weekly);
+  okLater(/^presented 3 days · 1 person · 3 days/.test(weekly), 'its row starts with presented 3 days', weekly);
   const vicRow = await ev(`[...document.querySelectorAll('#song_use li')].find(li => li.textContent.includes("Vic's Song"))?.querySelector('small')?.textContent`);
   ok(/^presented 1 day · /.test(vicRow), "Vic's Song says presented 1 day", vicRow);
   ok(groups.b?.includes("Vera's Song"), "Used: Vera's Song (in a songbook this year)");
@@ -237,7 +242,7 @@ try {
   ok(groups.e?.includes('Never Opened Song'), 'Never: the song nobody opened');
   const row = await ev(`[...document.querySelectorAll('#song_use li')].find(li => li.textContent.includes("Eddie's Song"))?.querySelector('small')?.textContent`);
   console.log('      Eddie\'s Song row:', row);
-  ok(/3 people/.test(row) && /4 days/.test(row) && /1 songbook/.test(row) && /alice/.test(row), "the row says 3 people, 4 days, 1 songbook, last by alice", row);
+  okLater(/3 people/.test(row) && /4 days/.test(row) && /1 songbook/.test(row) && /alice/.test(row), "the row says 3 people, 4 days, 1 songbook, last by alice", row);
   await ev(`SongUse.needsOnly(true), 'ok'`);
   const needs = await ev(`[...document.querySelectorAll('#song_use li a')].map(a => a.textContent)`);
   ok(needs.length === 1 && needs[0] === 'Never Opened Song', '"Only songs that need work" shows just those', JSON.stringify(needs));

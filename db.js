@@ -1053,9 +1053,11 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
   }
 }
 // Up: everything, kept old versions included. Down: everything but kept old versions (h- docs), which
-// only the history view reads, from the server, when it's opened (#138). The server does the filtering.
+// only the history view reads, from the server, when it's opened (#138), and song use (su- docs, songuse.js), which
+// only Admin's Song use reads, from the server: each save would put another copy on every phone. The server does the
+// filtering. Changing this list makes each device look through its sync once more, without downloading twice.
 // A device keeps its own copies after sending them: deleting them here would delete them on the server.
-const SYNC_OPTIONS = { pull: { selector: { _id: { $not: { $regex: '^h-' } } } } };
+const SYNC_OPTIONS = { pull: { selector: { _id: { $not: { $regex: '^(h|su)-' } } } } };
 
 // The card that shows a sign-in's download from the server. A first download (nothing on this device yet,
 // and the page waits for it) gets a card in the middle of the screen; catching up (the songs are already
