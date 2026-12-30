@@ -3959,7 +3959,8 @@ async function loadChurchStyles() {
 // church's pictures (a phone following has the built-in drawings only)
 function sharedStyle() {
   const style = pickedStyle();
-  if (typeof style === 'string') return { v: STYLE_VERSION, basedOn: style, values: {}, css: '' };
+  // a built-in goes with its name, so the phone says "Plain", not "Untitled style"
+  if (typeof style === 'string') return { v: STYLE_VERSION, name: styleName(style), basedOn: style, values: {}, css: '' };
   const values = { ...style.values };
   ['background', 'backPicture', 'stillPicture', 'frontPicture'].forEach(key => delete values[key]);
   return { v: STYLE_VERSION, name: style.name, basedOn: style.basedOn, values, css: style.css };
