@@ -257,3 +257,43 @@ async function submitLogData() {
     analyticsSending = false;
   }
 }
+
+// ---- Errors the app didn't expect, reported to the analytics sheet: an "error" event, so its Dashboard counts
+// them and the analytics script emails a daily list (Analytics.gs, mailNewErrors). Only errors the app has no
+// plain reason for (reportDbError leaves out offline, permission, conflicts and not found), and page code that
+// broke. Each one once a visit, at most 20, so one broken thing can't fill the sheet. Nothing personal: what
+// failed, the error's kind and the start of its message (an email address in it is blanked), and the app
+// version. Like every event, only with analytics on.
+const reportedErrors = new Set();
+let appVersion = '';
+try {
+  caches.keys().then(keys => { // the service worker's cache is named for the release (sw.js CACHE_VERSION)
+    const names = keys.filter(name => name.startsWith('cache-and-update-'));
+    appVersion = names.length ? names[names.length - 1].slice('cache-and-update-'.length) : '';
+  }).catch(() => {});
+} catch (err) { /* no caches here */ }
+function logError(whatFailed, err) {
+  try {
+    if (!analyticsAllowed()) return;
+    const kind = String((err && (err.name || err.status)) || 'Error').slice(0, 40);
+    const text = String((err && (err.message || err.reason)) || err || '').replace(/\S+@\S+/g, '[email]').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const value = `${String(whatFailed).slice(0, 80)} | ${kind}: ${text} | ${appVersion || 'version?'}`;
+    if (reportedErrors.has(value) || reportedErrors.size >= 20) return;
+    reportedErrors.add(value);
+    logData('error', value);
+  } catch (error) { /* reporting must never break the app */ }
+}
+// An error that reached the page: this site's own code only (a browser add-on's errors aren't ours), and promises
+// that failed with no one to catch them, leaving out the kinds that already explain themselves
+const SELF_EXPLAINED = new Set([401, 403, 404, 409, 'unauthorized', 'forbidden', 'not_found', 'conflict', 'unknown_error']);
+window.addEventListener('error', event => {
+  if (event.filename && !event.filename.startsWith(location.origin)) return;
+  // another site's script (an add-on's, say) reaches the page as only "Script error.", with no file or details
+  if (!event.error && /^Script error\.?$/i.test(String(event.message || '').trim())) return;
+  logError('run the page', event.error || event.message);
+});
+window.addEventListener('unhandledrejection', event => {
+  const reason = event.reason;
+  if (!navigator.onLine || (reason && (SELF_EXPLAINED.has(reason.status) || SELF_EXPLAINED.has(reason.name)))) return;
+  logError('finish a task', reason);
+});

@@ -6,7 +6,8 @@
  *             every page viewed, in order, in one cell. Updated in place as the visit goes on.
  *   Events    one row per rare thing: an edit, an export, analytics turned off, going offline.
  * Each POST writes straight to these tabs under the script lock. There is no Script Properties
- * cache, no daily trigger, and no new columns, so the tabs stay small and the dashboard fast.
+ * cache and no new columns, so the tabs stay small and the dashboard fast. The one daily trigger is
+ * the error email (mailNewErrors), which only reads.
  *
  * Needs from Config.gs: ANALYTICS_SHEET_ID, RESPONSE_SHEET (the old tab, only for migrateResponses).
  */
@@ -435,15 +436,73 @@ function buildDashboard() {
     ['C1', 'Visits, last 30 days'], ['C2', `=COUNTIF(${SESSIONS_SHEET}!A2:A, ">=" & (TODAY() - 30))`],
     ['D1', 'Median minutes per visit, last 30 days'], ['D2', `=IFERROR(MEDIAN(FILTER(${SESSIONS_SHEET}!P2:P, ${last30}, ${SESSIONS_SHEET}!P2:P <> "")), 0)`],
     ['E1', 'Exports, last 30 days'], ['E2', `=COUNTIFS(${EVENTS_SHEET}!E2:E, "exported", ${EVENTS_SHEET}!A2:A, ">=" & (TODAY() - 30))`],
+    ['F1', 'Errors, last 7 days'], ['F2', `=COUNTIFS(${EVENTS_SHEET}!E2:E, "error", ${EVENTS_SHEET}!A2:A, ">=" & (TODAY() - 7))`],
 
     ['A4', `=QUERY(${S}, "select D, count(C), avg(P), sum(Q), max(A) where D <> '' group by D order by max(A) desc label D 'User', count(C) 'Visits', avg(P) 'Avg minutes', sum(Q) 'Page views', max(A) 'Last seen' format avg(P) '0.0'", 0)`],
     ['G4', `=QUERY(${S}, "select N, count(C), max(A) where N <> '' group by N order by max(A) desc label N 'Location', count(C) 'Visits', max(A) 'Last seen'", 0)`],
     ['K4', `=QUERY(${S}, "select F, count(C), avg(P) where F <> '' group by F order by count(C) desc label F 'Platform', count(C) 'Visits', avg(P) 'Avg minutes' format avg(P) '0.0'", 0)`],
     ['O4', `=QUERY(${S}, "select year(A), month(A) + 1, count(C), avg(P), sum(Q) where A is not null group by year(A), month(A) + 1 order by year(A) desc, month(A) + 1 desc label year(A) 'Year', month(A) + 1 'Month', count(C) 'Visits', avg(P) 'Avg minutes', sum(Q) 'Page views' format avg(P) '0.0'", 0)`],
-    ['U4', `=QUERY(${E}, "select D, count(A), max(A) where E = 'edited' group by D order by count(A) desc label D 'Editor', count(A) 'Edits', max(A) 'Last edit'", 0)`]
+    ['U4', `=QUERY(${E}, "select D, count(A), max(A) where E = 'edited' group by D order by count(A) desc label D 'Editor', count(A) 'Edits', max(A) 'Last edit'", 0)`],
+    // the errors the app reported (analytics.js logError): what failed | its kind and message | the app version
+    ['Y4', `=QUERY(${E}, "select F, count(A), max(A) where E = 'error' and A >= date '" & TEXT(TODAY() - 30, "yyyy-mm-dd") & "' group by F order by count(A) desc label F 'Error, last 30 days', count(A) 'Times', max(A) 'Last'", 0)`]
   ];
   cells.forEach(([a1, value]) => sheet.getRange(a1).setValue(value));
-  sheet.getRange('A1:E1').setFontWeight('bold');
-  sheet.getRange('A2:E2').setFontSize(18);
+  sheet.getRange('A1:F1').setFontWeight('bold');
+  sheet.getRange('A2:F2').setFontSize(18);
   sheet.setFrozenRows(2);
+}
+
+/**
+ * The daily error email: the errors the app reported (an "error" event, analytics.js logError) since the
+ * last email, grouped, with how many times and how many people. No email on a day with none. It reads only
+ * the Events rows added since the last run (kept in Script Properties), so errors a device sent late, after
+ * being offline, still come once. To: ERROR_EMAIL_TO in Config.gs if it's there, else info.ycanta.
+ * Run setUpErrorEmail once (by hand, as the yCanta account) to start it.
+ */
+function mailNewErrors() {
+  const sheet = SpreadsheetApp.openById(ANALYTICS_SHEET_ID).getSheetByName(EVENTS_SHEET);
+  if (!sheet) return 0;
+  const props = PropertiesService.getScriptProperties();
+  const last = sheet.getLastRow();
+  let from = Number(props.getProperty('errorsMailedThroughRow')) + 1;
+  if (!from || from < 2 || from > last + 1) from = Math.max(2, last - 4999); // the first run, or the tab was cut back
+  if (from > last) return 0;
+  const rows = sheet.getRange(from, 1, last - from + 1, EVENT_COLUMNS.length).getValues();
+  const groups = new Map();
+  rows.forEach(([time, , , user, event, value]) => {
+    if (event !== 'error') return;
+    const key = String(value);
+    const group = groups.get(key) || { times: 0, users: new Set(), first: time, last: time };
+    group.times++;
+    if (user) group.users.add(String(user));
+    if (time < group.first) group.first = time;
+    if (time > group.last) group.last = time;
+    groups.set(key, group);
+  });
+  props.setProperty('errorsMailedThroughRow', String(last));
+  if (!groups.size) return 0;
+  const zone = Session.getScriptTimeZone();
+  const when = t => Object.prototype.toString.call(t) === '[object Date]' ? Utilities.formatDate(t, zone, 'MMM d, h:mm a') : String(t);
+  const list = [...groups.entries()].sort((a, b) => b[1].times - a[1].times);
+  const total = list.reduce((sum, [, g]) => sum + g.times, 0);
+  const body = list.map(([value, g]) => {
+    const [what, message, version] = value.split(' | ');
+    return `Couldn't ${what}\n  ${message || ''}\n  ${g.times} time${g.times === 1 ? '' : 's'}, ${g.users.size} ${g.users.size === 1 ? 'person' : 'people'}, `
+      + `app ${version || '?'}, ${when(g.first)}${g.times > 1 ? ' to ' + when(g.last) : ''}`;
+  }).join('\n\n');
+  const to = typeof ERROR_EMAIL_TO !== 'undefined' && ERROR_EMAIL_TO ? ERROR_EMAIL_TO : 'info.ycanta' + '@gmail.com';
+  MailApp.sendEmail(to, `yCanta: ${total} error${total === 1 ? '' : 's'} reported`,
+    `The app reported these errors since the last email. Each comes once per visit, from people with analytics on.\n\n${body}\n\n`
+    + 'The Dashboard tab of the yCanta - Analytics sheet lists the last 30 days.');
+  return total;
+}
+
+/** Run once by hand: the daily error email, each morning around 7. Running it again doesn't add a second one. */
+function setUpErrorEmail() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'mailNewErrors').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('mailNewErrors').timeBased().everyDays(1).atHour(7).create();
+  // start from now: the errors before today aren't news
+  const sheet = SpreadsheetApp.openById(ANALYTICS_SHEET_ID).getSheetByName(EVENTS_SHEET);
+  if (sheet) PropertiesService.getScriptProperties().setProperty('errorsMailedThroughRow', String(sheet.getLastRow()));
+  return 'The error email is on: daily, around 7 in the morning.';
 }

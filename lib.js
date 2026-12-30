@@ -267,7 +267,10 @@ function reportDbError(err, whatFailed, { stay = false, more = '', onClick = nul
   else if (err?.status === 403 || err?.name === 'forbidden') why = "you don't have permission.";
   else if (err?.status === 404 || err?.name === 'not_found') why = "it wasn't found.";
   else if (!navigator.onLine || err?.status === 0 || err?.name === 'unknown_error') why = "the server can't be reached.";
-  else why = (err?.message || String(err)) + '.';
+  else {
+    why = (err?.message || String(err)) + '.';
+    if (typeof logError === 'function') logError(whatFailed, err); // no plain reason: reported (analytics.js)
+  }
   const message = `Couldn't ${escapeHtml(whatFailed)}: ${escapeHtml(why)}${more ? ' ' + escapeHtml(more) : ''}`;
   if (!stay) {
     notyf.error(message);

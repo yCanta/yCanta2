@@ -3,7 +3,8 @@
 //   set:CODE        the title, the settings and the order of the songs, written by the person sharing
 //   part:CODE:N     the songs themselves, spread over a few records by song id. The server (nginx in front
 //                   of CouchDB) turns down any upload over 1 MB, and a church's whole book of 1,400+ songs is
-//                   several MB. Changing one song sends only its part again.
+//                   several MB. Changing one song sends only its part again. part:CODE:999 holds the
+//                   church's font the style uses (#169), if any, so phones following show it too.
 //   now:CODE        the song and part on the screens, written by whoever drives: the person sharing, or a
 //                   signed-in leader they handed it to ("driver")
 //   lead:CODE:name  a signed-in leader following along, so the person sharing can hand them the screens
@@ -112,7 +113,7 @@ const Live = (() => {
   }
   // { title, songs, ... } -> the set record's fields (the order, not the songs) and each part's songs
   function splitSet(set, count) {
-    const { songs = [], ...rest } = set;
+    const { songs = [], fonts, ...rest } = set; // (the fonts go in a part of their own: sendFonts)
     const parts = Array.from({ length: count }, () => ({}));
     songs.forEach(song => { parts[bucket(String(song.id), count)][song.id] = song; });
     return { head: { ...rest, order: songs.map(song => song.id), parts: count }, parts };
@@ -128,8 +129,17 @@ const Live = (() => {
   // ---- Sharing (the person sharing) and driving (them, or a leader they hand it to) ----
   let code = null, owner = null, ownerTab = null, setWriter = null, nowWriter = null, sharing = false;
   let partWriters = [], partsSent = []; // each part's writer, and the songs last sent in it (as JSON)
+  let fontsWriter = null, fontsSent = ''; // the style's font (#169): part:CODE:999, sent only when it changes
   const nowRecord = (fields, driver, driverTab) => ({ type: 'live-now', ...fields, owner, ownerTab, driver, driverTab, at: Date.now() });
   const partRecord = songs => ({ type: 'live-part', owner, songs });
+  // The fonts ({ id: base64 file }): written when they change, removed when there are none
+  function sendFonts(fonts) {
+    const json = fonts && Object.keys(fonts).length ? JSON.stringify(fonts) : '';
+    if (json === fontsSent) return Promise.resolve();
+    fontsSent = json;
+    if (!fontsWriter) fontsWriter = recordWriter('part:' + code + ':999');
+    return json ? fontsWriter.write({ type: 'live-part', owner, songs: {}, fonts }) : fontsWriter.remove();
+  }
 
   // Starts sharing a set ({ title, songs, bible }); gives back the code. The set record goes up first (it
   // claims the code), then the parts; no one can follow until the code is shown, so the order is safe.
@@ -169,6 +179,9 @@ const Live = (() => {
       }
       sharing = true;
       ownerTab = tab;
+      fontsWriter = null;
+      fontsSent = '';
+      sendFonts(set.fonts).catch(() => {}); // the songs show without it; a phone uses a font it has meanwhile
       setWriter = recordWriter('set:' + code, rev);
       nowWriter = recordWriter('now:' + code, null, current => !current.driverTab || current.driverTab === tab);
       sweepLeftovers(code); // after, not before: sharing doesn't wait on it
@@ -188,6 +201,7 @@ const Live = (() => {
       if (!partWriters[n]) partWriters[n] = recordWriter(partId(n)); // more parts than at the start
       sends.push(partWriters[n].write(partRecord(songs)));
     });
+    sends.push(sendFonts(set.fonts));
     await Promise.all(sends);
     if (sharing) setWriter.write({ type: 'live-set', owner, ...head, started: Date.now() });
   }
@@ -209,12 +223,14 @@ const Live = (() => {
   function stopDriving() { if (!sharing) { code = null; nowWriter = null; } }
   async function stop() {
     if (!sharing) return;
-    const writers = [setWriter, nowWriter, ...partWriters], ended = code;
+    const writers = [setWriter, nowWriter, ...partWriters, ...(fontsWriter ? [fontsWriter] : [])], ended = code;
     sharing = false;
     code = null;
     nowWriter = null;
     partWriters = [];
     partsSent = [];
+    fontsWriter = null;
+    fontsSent = '';
     await Promise.all(writers.map(w => w.remove()));
     // and the suggestions sent to it
     try { await removeAll('sug:' + ended + ':'); } catch (err) { /* left for later */ }
@@ -319,9 +335,10 @@ const Live = (() => {
       if (!onSet || !head) return;
       if (!Array.isArray(head.order)) return onSet(head);
       const byId = {};
-      parts.forEach(part => Object.assign(byId, part.songs));
+      const fonts = {};
+      parts.forEach(part => { Object.assign(byId, part.songs); if (part.fonts && typeof part.fonts === 'object') Object.assign(fonts, part.fonts); });
       const { order, parts: count, ...rest } = head;
-      onSet({ ...rest, songs: order.map(id => byId[id]).filter(Boolean) });
+      onSet({ ...rest, fonts, songs: order.map(id => byId[id]).filter(Boolean) });
     }
     const tellLeaders = () => onLeaders([...leaders.values()].sort((a, b) => a.name.localeCompare(b.name)));
     const tellSuggestions = () => onSuggestions([...suggestions.values()].sort((a, b) => a.at - b.at));

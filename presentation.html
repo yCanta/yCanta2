@@ -15,20 +15,25 @@
         --font-color: black;
         --bg-color: white;
         --pick-color: var(--song-color); /* the part on screen in Whole song and Grid */
-        /* The app's theme (style.css), light; syncTheme() puts in the app's own as it changes */
+        /* The panels' colors: the app's light theme (style.css); the dark one below goes with a dark screen */
+        color-scheme: light; /* the boxes' own parts too: a caret, a checkbox, a dropdown's list */
         --background-color: white;
         --background-color-rgb: 255,255,255;
         --text-color: black;
         --light-text-color: #555;
         --danger-text: crimson; /* a problem said in words (style.css) */
+        --danger-color: crimson; /* a button for deleting (style.css), the same in both palettes */
         --box-shadow-var: 0 0 20px 2px rgba(0, 0, 0, 0.2);
         --btn-shadow-var: 0 2px 2px 2px rgba(0, 0, 0, 0.1);
         --btn-color: white;
         --btn-edge: transparent;
+        --line-color: rgba(128, 128, 128, .35); /* a border or divider, grey so it shows on both (style.css) */
         --song-color: lightblue;
+        --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); /* a dropdown's arrow (style.css) */
       }
-      @media (prefers-color-scheme: dark) {
-        :root {
+      /* The app's dark theme (style.css), when the screen is dark (#169: the panels match the presentation) */
+      :root.ui-dark {
+          color-scheme: dark;
           --background-color: #121212;
           --background-color-rgb: 18,18,18;
           --text-color: white;
@@ -39,13 +44,7 @@
           --btn-color: #2c2c2c;
           --btn-edge: rgba(255, 255, 255, .16);
           --song-color: #008296; /* dark mode: white text reads on it (4.5:1) */
-        }
-      }
-      body.black {
-        --bg-color: black;
-      }
-      body.white {
-        --font-color: white;
+          --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bbb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
       }
 
       /*===============================*/
@@ -55,7 +54,7 @@
         box-sizing: border-box;
       }
       .slide {
-        transition: .25s;
+        transition: .25s, visibility 0s; /* a blank (t, B, W) hides the words at once, the gray labels too */
         padding: 1rem;
         position: fixed;
         top: 0;
@@ -124,9 +123,15 @@
         width: 100%;
         z-index: 2;
       }
+      /* Search (#169): over a cover it takes the cover's color, otherwise the screen's/dark style's; the colors
+         come from presentation.js updateSearchTheme(). The progress bar keeps the screen's color. */
+      body.searching #statusbar {
+        background-color: var(--search-bg, var(--bg-color));
+        color: var(--search-fg, gray);
+      }
 
       #searchbox {
-        border: solid 1px gray;
+        border: solid 1px var(--search-dim, gray);
       }
 
       #progress {
@@ -379,13 +384,13 @@
       }
 
       #searchresults .count {
-        color: gray;
+        color: var(--search-dim, gray);
       }
       #searchresults .song {
         font-weight: bold;
       }
       #searchresults .match {
-        color: red;
+        color: var(--search-hit, red);
       }
 
       /*====================================*/
@@ -396,7 +401,19 @@
       body.presentation chunk,
       body.presentation .booktitle {
         clear: both;
-        font-weight: bold;
+        font-weight: var(--word-weight, bold);
+      }
+      /* The style's font and title size (presstyle.js: wordFont, titleSize); unset, the usual ones. The
+         "Presenting" start screen keeps its own look, whatever the style. */
+      body.presentation #slides .content:not(:has(#pres_title)) {
+        font-family: var(--word-font);
+      }
+      /* the start screen: "Presenting" and the book's title in italics, in the serif it always had */
+      #cur_slide .content:has(#pres_title) {
+        font-family: serif;
+      }
+      body.presentation stitle {
+        font-size: var(--title-size, 1em);
       }
 
       body.presentation copyright {
@@ -405,17 +422,20 @@
           browser-prefix lines with // notes, which CSS doesn't have, cancelled this one, #170) */
       }
 
-      body.presentation author, 
+      /* The song info grows and shrinks with the words (#103): a share of their size (presstyle.js metaSize),
+         never smaller than easy to read */
+      body.presentation author,
       body.presentation copyright,
       body.presentation scripture_ref {
         padding-right: 1em;
-        font-size: x-large;
+        font-size: max(16px, var(--meta-size, .3em));
         font-style: italic;
         float: left;
       }
       body.presentation key {
+        display: var(--key-display, inline);
         padding-right: 1em;
-        font-size: x-large;
+        font-size: max(16px, var(--meta-size, .3em));
         font-style: italic;
         float: right;
       }
@@ -426,9 +446,9 @@
          slide is fitted with it in, so both always fit. */
       .second-lang {
         clear: both;
-        font-weight: bold;
-        font-size: .8em;
-        opacity: .75;
+        font-weight: var(--word-weight, bold);
+        font-size: var(--second-size, .8em);
+        opacity: var(--second-opacity, .75);
         margin-top: .5em;
       }
       body.wholesong .second-lang {
@@ -441,10 +461,10 @@
       }
 
       /* ---- The panels over the slides: Help & Settings, Presentation Stats, the suggest form, the suggestion
-         card and the live bar (#51). They take the app's theme colors (style.css), copied in by syncTheme() and
-         kept in step when the app's theme changes; the values here are the app's light theme, for a page on
-         its own (a downloaded file). The slides keep their own colors (--font-color, --bg-color). */
-      #help, #report, #suggestBox {
+         card and the live bar (#51). They take the app's light or dark theme colors (style.css) to match what's
+         on the screen, not the app's own theme (:root.ui-dark, from presentation.js updateSearchTheme()): a dark
+         screen or cover gets the dark panels. The slides keep their own colors (--font-color, --bg-color). */
+      #help, #report, #suggestBox, #askBox {
         background-color: rgba(var(--background-color-rgb), .35);
         position: fixed;
         top: 0;
@@ -457,11 +477,11 @@
         padding: 1rem;
         overflow-y: auto;
       }
-      #help, #report, #suggestBox, #sugCard, #liveBar, #joinCard {
+      #help, #report, #suggestBox, #sugCard, #liveBar, #joinCard, #askBox {
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
         font-weight: normal;
       }
-      #help > div, #report > div, #suggestBox > div {
+      #help > div, #report > div, #suggestBox > div, #askBox > div {
         position: relative;
         background-color: var(--background-color);
         color: var(--text-color);
@@ -472,8 +492,52 @@
         margin-right: auto;
         box-shadow: var(--box-shadow-var);
       }
-      #report > div, #suggestBox > div {
+      #report > div, #suggestBox > div, #askBox > div {
         padding-top: 1rem;
+      }
+      /* A question (presentation.js presAsk): the app's TaskDialog in this page's panel card, over the Menu */
+      #askBox {
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #askBox > div {
+        box-sizing: border-box;
+        width: min(26rem, 100%);
+        margin: 0;
+        padding: 1.25rem 1.25rem 1rem;
+      }
+      #askBox h4 {
+        margin: 0 0 .75rem;
+        font-size: 1.15rem;
+      }
+      #askBox p {
+        margin: 0 0 1rem;
+      }
+      #askBox label {
+        display: block;
+        font-weight: bold;
+      }
+      #askBox .ask-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: .5rem;
+      }
+      #askBox .ask-buttons .btn { /* (over the panels' button margin, below) */
+        margin: 0;
+      }
+      #askBox label input {
+        margin-top: .35rem;
+      }
+      #askBox .btn.primary {
+        background-color: var(--song-color);
+        color: black;
+      }
+      #help .btn.danger, #askBox .btn.danger { /* deletes or can't be undone (style.css .btn.danger) */
+        background-color: var(--danger-color);
+        color: white;
       }
       /* Help & Settings scrolls inside its own card, so its header stays at the card's top */
       #help {
@@ -484,18 +548,211 @@
         overflow-y: auto;
         overscroll-behavior: contain;
       }
+      /* Its tabs (#169): This screen, Style, Sharing, Keys, in the header so they stay put. Tabs, not buttons: plain
+         words on the header's bottom line, the open one bold with a bar under it in the song color. One shows at a
+         time (presentation.js showHelpTab). The app's Help has the same tabs (style.css #helpOverlay .help-tab). */
+      #help .help-tabs {
+        display: flex;
+        flex-basis: 100%;
+        gap: 1.25rem;
+        margin: .1rem 0 -.75rem; /* down onto the header's line */
+      }
+      #help .help-tabs label {
+        position: relative;
+        padding: .45rem 0 .5rem;
+        border-bottom: 3px solid transparent;
+        color: var(--light-text-color);
+        font-size: .95rem;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      #help .help-tabs label::after { /* room for the bold word, so the tabs don't shift when another opens */
+        content: attr(data-label);
+        display: block;
+        height: 0;
+        overflow: hidden;
+        visibility: hidden;
+        font-weight: bold;
+      }
+      #help .help-tabs label:last-child { /* Keys, on its own at the right */
+        margin-left: auto;
+      }
+      #help .help-tabs label:hover {
+        color: var(--text-color);
+      }
+      #help .help-tabs label:has(input:checked) {
+        border-bottom-color: var(--song-color);
+        color: var(--text-color);
+        font-weight: bold;
+      }
+      #help .help-tabs input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      #help .help-tabs label:has(input:focus-visible) {
+        outline: 2px solid var(--song-color);
+        outline-offset: 2px;
+      }
+      /* What the panel does, in a row along its bottom that stays put: Leave on its own at the left */
+      #help .help-foot {
+        position: sticky;
+        bottom: -1rem;
+        z-index: 1;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: .5rem;
+        margin: .75rem -1.25rem -1rem;
+        padding: .75rem 1.25rem;
+        border-top: 1px solid rgba(128, 128, 128, .25);
+        border-radius: 0 0 1.25rem 1.25rem;
+        background-color: var(--background-color);
+      }
+      #help .help-foot .btn {
+        margin: 0;
+        font-size: .85rem;
+      }
+      #help .help-foot .help-leave {
+        margin-right: auto;
+      }
+      #help.docked .help-foot { /* the docked Style tab keeps its height for the settings; the other tabs have these */
+        display: none;
+      }
+      @media (max-width: 39.99rem) { /* a phone: "Stats", so the row fits on one line */
+        #help .help-foot .help-wide {
+          display: none;
+        }
+      }
+      /* the Background's six choices in an even grid, three across, since the Style tab is always narrow (docked, or a
+         phone): a row of six wrapped, leaving two alone on a second line */
+      #help .bg-row .segmented {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border-radius: 1rem;
+      }
+      #help .bg-row .segmented label {
+        padding-left: .5rem;
+        padding-right: .5rem;
+        text-align: center;
+      }
+      #help .bg-row .segmented label:nth-child(3n+1) {
+        border-left: none;
+      }
+      #help .bg-row .segmented label:nth-child(n+4) {
+        border-top: 1px solid rgba(128, 128, 128, .25);
+      }
+      #help .help-tab[hidden] {
+        display: none;
+      }
+      #help .help-tab {
+        border-bottom: none;
+      }
+      #help .help-head .help-side, #help .help-head .help-back {
+        display: none;
+      }
+      #help .help-head .help-min .icon, #help .help-back .icon {
+        width: 1em;
+        height: 1em;
+        vertical-align: -.15em;
+      }
+      /* The Style tab docks the panel to one side with no blur or dimming, so the screen behind shows each change as
+         it's made. Its top row keeps only what styling needs: Move to the other side, Minimize, close. */
+      #help.docked {
+        left: auto;
+        width: min(26rem, 100%);
+        padding: .75rem;
+        background-color: transparent;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+      #help.docked.dock-left {
+        left: 0;
+        right: auto;
+      }
+      #help.docked { /* its drop shadow shows past the panel's edge, so it's clear where the panel ends and the screen begins */
+        overflow: visible;
+      }
+      #help.docked > div {
+        max-height: calc(100vh - 1.5rem);
+      }
+      #help.docked .picture-row:not(.bg-row) { /* a narrower name column, so the controls have room */
+        grid-template-columns: 6.5rem minmax(0, 1fr);
+      }
+      #help.docked .help-head .help-side {
+        display: inline-flex;
+      }
+      #help.docked .help-head h3 {
+        white-space: nowrap;
+      }
+      @media (max-width: 39.99rem) { /* a phone: the bottom half, with the screen above it */
+        #help.docked, #help.docked.dock-left {
+          top: 45vh;
+          left: 0;
+          right: 0;
+          width: auto;
+          padding: 0;
+        }
+        #help.docked > div { /* a sheet up from the bottom: its shadow and top edge set it apart from the words above */
+          max-height: 55vh;
+          border-radius: 1.25rem 1.25rem 0 0;
+          box-shadow: var(--box-shadow-var), 0 -1px 0 var(--line-color);
+        }
+        #help.docked .help-head .help-side {
+          display: none;
+        }
+      }
+      /* Minimize (the app's, lib.js TaskDialog): a bar along the bottom; a tap on it opens the panel again */
+      #help.minimized, #help.minimized.docked, #help.minimized.dock-left {
+        top: auto;
+        left: 0;
+        right: 0;
+        width: auto;
+        height: auto !important;
+        padding: 0;
+        background-color: transparent;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+      #help.minimized > div {
+        max-width: none;
+        padding: .75rem 1.25rem;
+        border-radius: 1rem 1rem 0 0;
+        overflow: hidden;
+        cursor: pointer;
+      }
+      #help.minimized > div > :not(.help-head),
+      #help.minimized .help-head > :not(h3):not(.help-back) {
+        display: none !important;
+      }
+      #help.minimized .help-head {
+        position: static;
+        margin: 0;
+        padding: 0;
+        border: none;
+      }
+      #help.minimized .help-head h3 {
+        font-size: 1rem;
+      }
+      #help.minimized .help-back {
+        display: inline-flex;
+        align-items: center;
+        gap: .25rem;
+        color: var(--light-text-color);
+      }
       #searchbox,
       #searchbox input {
-        color: gray;
+        color: var(--search-fg, gray);
       }
       #searchbox input {
         background: transparent;
       }
       #searchbox input:focus {
-        outline-color: gray;
+        outline-color: var(--search-fg, gray);
       }
       /* A button the way the app draws one (style.css .btn): a rounded pill with a soft shadow */
-      #help .btn, #report .btn, #suggestBox .btn, #sugCard .btn {
+      #help .btn, #report .btn, #suggestBox .btn, #sugCard .btn, #askBox .btn {
         box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
         border: none;
         font: inherit;
@@ -507,7 +764,7 @@
         margin: 0 0 0 .75rem;
         cursor: pointer;
       }
-      #help .btn:active, #report .btn:active, #suggestBox .btn:active, #sugCard .btn:active {
+      #help .btn:active, #report .btn:active, #suggestBox .btn:active, #sugCard .btn:active, #askBox .btn:active {
         transform: scale3d(0.9, 0.9, 1);
       }
       #help .btn.btn-stop {
@@ -563,6 +820,16 @@
       #help .help-head .btn {
         margin: 0;
         font-size: .85rem;
+      }
+      /* Minimize the same size as the app's (style.css .task-min, .player-min): the button keeps the close button's
+         height, and only the arrow and the word get smaller */
+      #help .help-head .help-min {
+        font-size: 1rem;
+        padding: .3125rem .6rem;
+        line-height: 1.2;
+      }
+      #help .help-head .help-min span {
+        font-size: .8em;
       }
       /* the app's one close button (style.css .close-x, #159): a round × on the button surface */
       #help .help-close {
@@ -728,7 +995,7 @@
       /* Backgrounds: a row for each picture */
       #help .picture-row {
         display: grid;
-        grid-template-columns: 9rem 1fr;
+        grid-template-columns: 9rem minmax(0, 1fr); /* (minmax: a long control wraps, never wider than the panel) */
         align-items: center;
         gap: .2rem .75rem;
         margin-bottom: .6rem;
@@ -768,6 +1035,107 @@
       }
       #help .picture-row .segmented label {
         padding: .35rem .75rem;
+      }
+      /* Add a picture: a button that opens the file picker (its input is hidden) */
+      #help .picture-add {
+        margin: 0;
+        padding: .15rem .6rem;
+        font-size: .8rem;
+        cursor: pointer;
+      }
+      /* Dropdowns in the panel look like the app's (style.css select, #159): rounded on the button surface, with
+         the app's own arrow (--select-chevron, light or dark with the panels) */
+      #help select {
+        -webkit-appearance: none;
+        appearance: none;
+        font: inherit;
+        font-size: .85rem;
+        max-width: 100%;
+        padding: .3rem 1.9rem .3rem .75rem;
+        border: none;
+        border-radius: 2rem;
+        background-color: var(--btn-color);
+        background-image: var(--select-chevron);
+        background-repeat: no-repeat;
+        background-position: right .6rem center;
+        background-size: .9em;
+        box-shadow: var(--btn-shadow-var), inset 0 0 0 1px var(--btn-edge);
+        color: var(--text-color);
+        cursor: pointer;
+      }
+      #help input[type=range], #help input[type=checkbox] {
+        accent-color: var(--song-color);
+      }
+      /* The Style section (#169): its settings in groups, made from presstyle.js's list. Rows are the picture
+         rows above; a setting this device changed is marked with a bar in the song color. */
+      /* each group (Words, Chords...) its own smaller fold inside Change the look */
+      #help #styleControls {
+        padding-left: .9rem; /* inside Change the look */
+      }
+      #help #styleControls details.style-group {
+        padding: .55rem 0 .1rem;
+      }
+      #help #styleControls details.style-group:last-child {
+        border-bottom: none;
+      }
+      #help #styleControls details.style-group summary {
+        margin-bottom: .5rem;
+        font-size: .95rem;
+      }
+      #help .style-group-changed {
+        margin-left: .3rem;
+        padding: 0 .4rem;
+        font-size: .75rem;
+        font-weight: normal;
+        border-left: 3px solid var(--song-color);
+        color: var(--light-text-color);
+      }
+      #help .style-row {
+        padding-left: .4rem;
+        border-left: 3px solid transparent;
+      }
+      #help .style-row-changed {
+        border-left-color: var(--song-color);
+      }
+      #help .style-row input[type=range] {
+        width: 10rem;
+      }
+      #help .style-value, #help .style-auto {
+        font-size: .8rem;
+        color: var(--light-text-color);
+      }
+      #help .style-changed .btn, #help .style-admin .btn {
+        margin: .2rem .4rem .2rem 0;
+      }
+      #help .style-admin {
+        display: flex;
+        flex-wrap: wrap;
+        margin-top: .6rem;
+      }
+      #help textarea#styleCssText {
+        width: 100%;
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: .8rem;
+        color: var(--text-color);
+        background-color: var(--background-color);
+        border: 1px solid var(--line-color, rgba(128, 128, 128, .4));
+        border-radius: 6px;
+        padding: .4rem;
+      }
+      #help .style-parts {
+        font-size: .8rem;
+        border-collapse: collapse;
+      }
+      #help .style-parts th {
+        text-align: left;
+        padding: .5rem 0 .2rem;
+      }
+      #help .style-parts td {
+        padding: .1rem .6rem .1rem 0;
+        vertical-align: top;
+      }
+      #help .help-note.problem {
+        color: var(--danger-text);
       }
       /* a screen's Background: the name above its choices, so they fit on one line */
       #help .picture-row.bg-row {
@@ -890,7 +1258,7 @@
         color: inherit;
       }
       /* Suggested songs (#51): the form a follower sends one with, and the card leaders answer on */
-      #suggestBox input, #sugCard input {
+      #suggestBox input, #sugCard input, #askBox input {
         font: inherit;
         width: 100%;
         margin: 0 0 .75rem;
@@ -1022,7 +1390,7 @@
         gap: .5rem;
         align-items: flex-start;
       }
-      #menuButton, #leaveButton, #searchButton {
+      #menuButton, #leaveButton, #searchButton, #nextButton {
         display: none;
         min-height: 2.75rem;
         padding: .5rem 1.1rem;
@@ -1038,15 +1406,17 @@
       }
       body.wholesong #menuButton, body.gridview #menuButton, #menuButton.peek,
       body.wholesong #leaveButton, body.gridview #leaveButton, #leaveButton.peek,
-      body.wholesong #searchButton, body.gridview #searchButton, #searchButton.peek, body.follower #searchButton {
+      body.wholesong #searchButton, body.gridview #searchButton, #searchButton.peek, body.follower #searchButton,
+      body.wholesong #nextButton, body.gridview #nextButton, #nextButton.peek {
         display: block;
       }
-      #menuButton, #leaveButton, #searchButton {
+      #menuButton, #leaveButton, #searchButton, #nextButton {
         transition: opacity .8s;
       }
       body:not(.wholesong):not(.gridview) #menuButton.fade,
       body:not(.wholesong):not(.gridview) #leaveButton.fade,
-      body:not(.wholesong):not(.gridview):not(.follower) #searchButton.fade {
+      body:not(.wholesong):not(.gridview):not(.follower) #searchButton.fade,
+      body:not(.wholesong):not(.gridview) #nextButton.fade {
         opacity: 0;
       }
       #menuButton.start::after, #leaveButton.start::after, #searchButton.start::after {
@@ -1060,6 +1430,12 @@
       }
       #searchButton.start::after {
         content: '  ·  press s';
+      }
+      #nextButton.start::after {
+        content: '  ·  Space';
+        font-weight: normal;
+        color: var(--light-text-color);
+        white-space: pre;
       }
       body.has-livebar #menuButton, body.has-livebar #leaveButton {
         display: none;
@@ -1075,16 +1451,30 @@
       body.searching #searchButton {
         display: none;
       }
-      /* On a black background (t) they go dark too, so a bright button doesn't glare on the projector */
-      body.black #menuButton, body.black #leaveButton, body.black #searchButton {
+      /* Next (#169 follow-up): its partner in the lower right; Space for a touch screen. Out of the way while the
+         search, a suggestion card or the join code has the corner. */
+      #nextButton {
+        position: fixed;
+        right: .75rem;
+        bottom: 1.25rem;
+        z-index: 4;
+      }
+      #nextButton .icon {
+        vertical-align: -.2em;
+      }
+      body.searching #nextButton, body.has-sugcard #nextButton, body:has(#joinCard) #nextButton {
+        display: none;
+      }
+      /* On a dark screen they go dark too, so a bright button doesn't glare on the projector */
+      body.dark #menuButton, body.dark #leaveButton, body.dark #searchButton, body.dark #nextButton {
         background-color: #222;
         color: #ddd;
         box-shadow: 0 2px 6px rgba(0, 0, 0, .6), inset 0 0 0 1px #444;
       }
-      body.black #menuButton.start::after, body.black #leaveButton.start::after, body.black #searchButton.start::after {
+      body.dark #menuButton.start::after, body.dark #leaveButton.start::after, body.dark #searchButton.start::after, body.dark #nextButton.start::after {
         color: #999;
       }
-      #menuButton:active, #leaveButton:active, #searchButton:active {
+      #menuButton:active, #leaveButton:active, #searchButton:active, #nextButton:active {
         transform: scale3d(0.9, 0.9, 1);
       }
       /* After one Esc: a second one within a few seconds leaves the presentation */
@@ -1135,7 +1525,7 @@
       body.has-sugcard #langHint { /* the suggestion card has the corner: the note sits above it (#168) */
         bottom: calc(1.25rem + var(--sugcard-h, 0px) + .5rem);
       }
-      body.black #langHint {
+      body.dark #langHint {
         background-color: rgba(0, 0, 0, .6);
         color: #999;
       }
@@ -1302,15 +1692,24 @@
       /*====================================*/
       /* Chord style overrides below        */
       /*====================================*/
+      /* Part labels and chords (#103): a gray between the words and the screen, so they read apart from the
+         words; the style can pick its own color and size (presstyle.js labelColor, labelSize, chordColor,
+         chordSize). The grays are worked out here on body, so they follow f and t. */
+      body {
+        --label-auto: color-mix(in srgb, var(--font-color) 55%, var(--bg-color));
+        --chord-auto: color-mix(in srgb, var(--font-color) 65%, var(--bg-color));
+      }
       chunk:before {
         display: block;
-        margin-bottom: 1em;
-        font-size: 60%;
-        font-style: italic; 
+        margin-bottom: calc(.6em / var(--label-size, .6)); /* the same room for chords, whatever the label's size */
+        font-size: calc(var(--label-size, .6) * 1em);
+        font-style: italic;
+        color: var(--label-color, var(--label-auto));
       }
       body.presentation chunk[type=verse] span {
-        font-size: 60%;
-        font-style: italic; 
+        font-size: calc(var(--label-size, .6) * 1em);
+        font-style: italic;
+        color: var(--label-color, var(--label-auto));
       }
       body.nochords chunk:before {
         margin-bottom: 0em;
@@ -1320,8 +1719,10 @@
       }
       c {
         position: absolute;
-        bottom: 1em;
+        bottom: calc(1em / var(--chord-size, 1)); /* a line's height up, in the line's size, whatever the chord's */
         white-space: nowrap;
+        font-size: calc(var(--chord-size, 1) * 1em);
+        color: var(--chord-color, var(--chord-auto));
       }
       body.nochords c {
         display: none;
@@ -1429,7 +1830,8 @@
         will-change: transform;
       }
       /* A built-in line drawing (#133): a soft color field, and lines that draw themselves in as the song goes
-         on, with a glow and echo lines that dance a little. Its words are always light. */
+         on, with a glow and echo lines that dance a little. Its field is dark, so Usual words are light on it;
+         a color the style picks wins. */
       #bdArt {
         position: absolute;
         top: 0;
@@ -1441,69 +1843,94 @@
       body.has-art #bdArt {
         display: block;
       }
-      body.has-art {
-        --font-color: white;
-        --veil-rgb: 0, 0, 0;
-      }
       /* Keeping the words easy to read over any background: a soft shadow on the letters, and a soft dark (or
-         light, for dark words) patch that follows the box the words take up */
+         light, for dark words) patch that follows the box the words take up. The words' color decides which
+         (presentation.js styleClasses): a dark veil behind light words, a light one behind dark words. A
+         built-in drawing is dark, so its usual words are light. */
       :root {
         --veil-rgb: 255, 255, 255; /* dark words: a light veil */
       }
-      body.white {
+      body.light-words {
         --veil-rgb: 0, 0, 0;
       }
       body.has-backdrop #slides .content, body.has-front #slides .content {
         text-shadow: 0 0 .3em rgba(var(--veil-rgb), .85), 0 .04em .12em rgba(var(--veil-rgb), .9);
       }
-      /* Calm words: with a background picture or drawing, the words stop at a set size and sit in the middle,
-         so the picture shows around them (scaleText sets the size and the top margin). Bible verses stay left. */
-      body.calm-words:not(.wholesong):not(.gridview) #slides .content {
+      /* Where the words sit, from the style (presstyle.js; presentation.js styleClasses() sets the classes):
+         calm-words (Size: a set size, so a background shows around them; scaleText sets it), words-center (Across),
+         words-middle (Up and down; scaleText sets the top margin), labels-corner and labels-none (Part labels),
+         title-corner and title-none (Title), info-corner (Authors, key and copyright), dark. Bible verses stay left. */
+      body.words-center:not(.wholesong):not(.gridview) #slides .content {
         text-align: center;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides line {
+      body.words-center:not(.wholesong):not(.gridview) #slides line {
         margin-right: 2em; /* matches the room on the left for chords, so lines center */
       }
-      body.calm-words.nochords:not(.wholesong):not(.gridview) #slides line {
+      body.words-center.nochords:not(.wholesong):not(.gridview) #slides line {
         margin-right: 0;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type="bible"] {
+      body.words-center:not(.wholesong):not(.gridview) #slides chunk[type="bible"] {
         text-align: left;
       }
       /* the small text, out of the way of the words, in a plain sans-serif that stays sharp on a projector:
          the part's name in the bottom left corner (no colon), the song's author in the bottom right on its
          first part with the key (musicians read the main screen too), and the copyright at the bottom in the
-         middle on its last. The title is a little smaller than the words. */
+         middle on its last. The title is a little smaller than the words. Its size: presstyle.js cornerSize. */
       body.calm-words:not(.wholesong):not(.gridview) #slides stitle {
-        font-size: .8em;
+        font-size: var(--title-size, .8em);
         padding-bottom: .5em; /* padding, not margin: a margin would merge with the room kept for chords */
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
+      /* The title in the top left corner (title-corner, presstyle.js titlePlace; Calm's own), in the corners'
+         small plain text, so the middle is only the words. A second language's title stays out of the corner. */
+      body.title-corner:not(.wholesong):not(.gridview) #slides .content > stitle {
+        position: absolute;
+        top: 1.2rem;
+        left: 1rem;
+        max-width: 45%;
+        margin: 0;
+        padding: 0;
+        white-space: normal;
+        text-align: left;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
+        font-size: max(14px, calc(var(--corner-size, 2.2) * 1vmin));
+        font-weight: normal;
+        font-style: normal;
+        opacity: .75;
+      }
+      body.title-corner:not(.wholesong):not(.gridview) #slides .second-lang > stitle,
+      body.title-none:not(.wholesong):not(.gridview) #slides stitle {
+        display: none;
+      }
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before,
+      body.info-corner:not(.wholesong):not(.gridview) #slides copyright {
         position: absolute;
         bottom: 1.2rem;
         margin: 0;
         padding: 0;
         font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
-        font-size: max(14px, 2.2vmin);
+        font-size: max(14px, calc(var(--corner-size, 2.2) * 1vmin));
         font-weight: normal;
         font-style: normal;
         opacity: .75;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk:before,
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
         left: 1rem;
+        color: var(--label-color, currentColor); /* automatic: the words' color, dimmed like the other corners */
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
+        color: inherit;
+      }
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info {
         right: 1rem;
         max-width: 45%;
         text-align: right;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info author,
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info scripture_ref,
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info key {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info author,
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info scripture_ref,
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info key {
         float: none;
         display: inline;
         padding: 0;
@@ -1512,57 +1939,75 @@
         font-size: inherit;
         font-style: inherit;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info :empty {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info key {
+        display: var(--key-display, inline);
+      }
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info :empty {
         display: none;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
         font-size: 0;
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse]:before {
         content: 'Verse ' attr(data-verse);
       }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=pre-chorus]:before { content: 'Pre-Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=chorus]:before { content: 'Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type="final chorus"]:before { content: 'Final Chorus'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=bridge]:before { content: 'Bridge'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides chunk[type=ending]:before { content: 'Ending'; }
-      body.calm-words:not(.wholesong):not(.gridview) #slides copyright {
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=pre-chorus]:before { content: 'Pre-Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=chorus]:before { content: 'Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type="final chorus"]:before { content: 'Final Chorus'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=bridge]:before { content: 'Bridge'; }
+      body.labels-corner:not(.wholesong):not(.gridview) #slides chunk[type=ending]:before { content: 'Ending'; }
+      body.info-corner:not(.wholesong):not(.gridview) #slides copyright {
         left: 25%;
         right: 25%;
         text-align: center;
-        font-size: max(12px, 1.8vmin);
+        font-size: max(12px, calc(var(--corner-size, 2.2) * .82vmin));
       }
       /* a song with one part has its author and copyright on the same screen: the copyright goes above */
-      body.calm-words:not(.wholesong):not(.gridview) #slides .song-info ~ copyright {
+      body.info-corner:not(.wholesong):not(.gridview) #slides .song-info ~ copyright {
         bottom: 3.4rem;
       }
-      /* chords sit above each line and reach up into what comes before it; the part's label kept that room
-         open, so with the label moved to a corner, the part keeps the room itself */
-      body.calm-words:not(.nochords):not(.wholesong):not(.gridview) #slides chunk {
-        padding-top: 1em;
-      }
-      /* chords a soft gold and lighter than the words, so a musician's eye can tell the chord rows from the
-         words at a glance (a darker gold for dark words, a light gold for white words) */
-      :root {
-        --chord-color: #8a5a00;
-      }
-      body.white, body.has-art {
-        --chord-color: #fde68a;
-      }
-      /* T and F with a background: T alone (dark words on a black screen) and F alone (white words on a white
-         screen) are how the screen is blanked, so the background picture or drawing and the words go too */
-      body.black:not(.white) #backdrop, body.white:not(.black) #backdrop,
-      body.black:not(.white) #bdFront, body.white:not(.black) #bdFront {
+      /* Part labels hidden (labels-none) */
+      body.labels-none:not(.wholesong):not(.gridview) #slides chunk:before,
+      body.labels-none:not(.wholesong):not(.gridview) #slides chunk[type=verse] span[data-verse] {
         display: none;
       }
-      body.has-backdrop.black:not(.white) #slides, body.has-backdrop.white:not(.black) #slides,
-      body.has-front.black:not(.white) #slides, body.has-front.white:not(.black) #slides {
-        visibility: hidden;
+      /* chords sit above each line and reach up into what comes before it; the part's label kept that room
+         open, so with the label moved to a corner or hidden, the part keeps the room itself */
+      body.labels-corner:not(.nochords):not(.wholesong):not(.gridview) #slides chunk,
+      body.labels-none:not(.nochords):not(.wholesong):not(.gridview) #slides chunk {
+        padding-top: 1em;
+      }
+      /* chords, when centered, a soft gold and lighter than the words, so a musician's eye can tell the chord
+         rows from the words at a glance (a darker gold for dark words, a light gold for light words). The
+         style's own chord color wins (the c rule above). */
+      body.calm-words:not(.wholesong):not(.gridview) #slides {
+        --chord-auto: #8a5a00;
+      }
+      body.calm-words.light-words:not(.wholesong):not(.gridview) #slides {
+        --chord-auto: #fde68a;
       }
       body.calm-words:not(.wholesong):not(.gridview) #slides c {
-        color: var(--chord-color);
         font-weight: normal;
         opacity: .9;
+      }
+      /* Blank screens (#169): capital B and W fill the screen with the style's color for each (presstyle.js
+         blankB, blankW), the words, the thin bar and the background all gone (blanked). t takes off only the words
+         and the bar (words-off): the screen's color, or its background, stays. One blank at a time, and the
+         mirrors blank with the main window. Search still shows. presentation.js blankScreen() sets the classes. */
+      body.blanked {
+        background-color: var(--blank-color) !important;
+      }
+      body.blanked #slides, body.blanked #joinCard, body.blanked #sugCard,
+      body.words-off #slides, body.words-off #joinCard, body.words-off #sugCard {
+        visibility: hidden !important;
+      }
+      /* The thin bar goes too (it was the white strip), but the status bar stays a container so search still
+         works while blanked: no progress bar, so it has no height until the search box opens. */
+      body.blanked #progress, body.words-off #progress {
+        display: none !important;
+      }
+      body.blanked #backdrop, body.blanked #bdFront {
+        display: none !important;
       }
       #bdVeil {
         position: absolute;
