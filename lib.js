@@ -5484,7 +5484,7 @@ function exportInfo(pages) {
   if (pages) parts.push(`${pages} ${pages === 1 ? 'page' : 'pages'}`);
   // what Auto picked (#180): "Auto: 2 columns, words 11 pt, margins 0.4 in"
   const fit = pages && window.exportFit;
-  if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}, words ${fit.words} pt, margins ${fit.margins} in`);
+  if (fit) parts.push(`Auto: ${fit.columns} ${fit.columns === 1 ? 'column' : 'columns'}${fit.centered ? ', centered' : ''}, words ${fit.words} pt, margins ${fit.margins} in`);
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }

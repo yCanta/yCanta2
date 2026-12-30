@@ -2051,6 +2051,7 @@ function lay_out(songbook, cfg, doc) {
 // 3. then the widest margins at the sides (and between columns) that still do,
 // 4. then the widest margins at the top and bottom that still do,
 // 5. then, if two numbers of columns tie, the fewer columns.
+// 6. With one column, it then centers it: as narrow as its widest line, the rest split between the side margins.
 // The sides and the top and bottom go separately: songs whose lines are short don't need the width, and making the
 // side margins smaller for them only left a page that was blank down one side with its words against the other.
 // Each try lays the whole book out (not drawn), a fifth of a second for 400 songs, so it doesn't try every mix:
@@ -2065,6 +2066,108 @@ var AUTO_TEXT_FIELDS = ['booktitle_size', 'booktitle_space', 'songtitle_size', '
 var AUTO_SIDE_FIELDS = ['paper_margin_left', 'paper_margin_right', 'column_gutter'];
 var AUTO_END_FIELDS = ['paper_margin_top', 'paper_margin_bottom'];
 var AUTO_MARGIN_STEPS = 4; // the margins go from as set (0) to the smallest (4) in quarters
+var AUTO_CENTER_SLACK = 6; // points (a twelfth of an inch) a centered column keeps past its widest line
+
+// How wide a column the book's lines need, in points, as calc_heights left them (lay_out first). Counts what is
+// drawn on one line and never wraps or would get cut off: each line of words with its label's indent and its chords,
+// an introduction's chords, the book's title, labels on a line of their own, a title and the author-and-key line when
+// they're on one line, and each index's heading, category names and lines.
+// Leaves out what wraps like a paragraph (a copyright, a Bible reading): the page count watches those (kept_lines).
+// Gives 0 when there is nothing of that kind (a reading on its own). Kept in step with format_page and print_chords.
+function widest_line(songbook, cfg, doc) {
+  const standard = myStringWidth('8)   ', cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc);
+  let widest = 0;
+  const widen = w => { if(w > widest) widest = w; };
+  const one_song = songbook instanceof Song; // a song or a reading printed on its own: no book title or index
+  // the book's title, at its full size (a heading across the top shrinks to fit, and a centered column would make
+  // it shrink)
+  if(!one_song && !cfg.HIDE_BOOKTITLE) widen(myStringWidth(songbook.title, cfg.FONT_FACE, cfg.BOOKTITLE_SIZE, doc));
+  for(const song of one_song ? [songbook] : songbook.songs) {
+    if(song.reading) continue;
+    if(song.title_wrapped.length == 1) widen(myStringWidth(song.title_wrapped[0], cfg.FONT_FACE, cfg.SONGTITLE_SIZE, doc));
+    if(song.small_text.length == 1) widen(myStringWidth(song.small_text[0], cfg.FONT_FACE, cfg.SMALL_SIZE, doc));
+    if(song.introduction && cfg.DISPLAY_CHORDS) widen(myStringWidth(song.introduction, cfg.FONT_FACE, cfg.SONGCHORD_SIZE, doc));
+    for(const chunk of song.chunks) {
+      if(chunk.type == 'introduction' && !cfg.DISPLAY_CHORDS) continue; // not drawn
+      // the label's indent, as format_page works it out
+      let indent = standard;
+      if(VARIABLE_INDENT.indexOf(chunk.type) != -1) {
+        const label = chunk.type == 'verse' ? chunk.num + ')' : chunk.type == 'introduction' ? 'Introduction:' : '';
+        indent = Math.max(myStringWidth(label + '  ', cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc), standard);
+        if(chunk.type == INDENT_NO_LABEL) indent *= 2;
+      }
+      else { // "Chorus:", "Final Chorus:" and the rest go on a line of their own
+        const label = { 'chorus': 'Chorus:', 'bridge': 'Bridge:', 'pre-chorus': 'Pre-Chorus:', 'final chorus': 'Final Chorus:',
+          'ending': 'Ending:' }[chunk.type] || '';
+        if(label) widen(myStringWidth(label, cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc));
+      }
+      const chords_shown = cfg.DISPLAY_CHORDS && chunk.has_chords();
+      for(const line of chunk.lines) {
+        widen(indent + myStringWidth(line.text, cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc));
+        if(!chords_shown || !line.chords) continue;
+        // each chord over its letter; past the end of the words, each keeps the room after the one before that
+        // the chord line had (print_chords)
+        const words_end = line.text.trimEnd().length;
+        let before = null;
+        for(const offset of Object.keys(line.chords).map(Number).sort((a, b) => a - b)) {
+          const chord = line.chords[offset];
+          const width = myStringWidth(chord, cfg.FONT_FACE, cfg.SONGCHORD_SIZE, doc);
+          let x = myStringWidth(line.text.slice(0, offset), cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc);
+          if(before && offset >= words_end) {
+            const room = myStringWidth(' '.repeat(Math.max(1, offset - (before.offset + before.chord.length))), cfg.FONT_FACE, cfg.SONGCHORD_SIZE, doc);
+            x = Math.max(x, before.x + before.width + room);
+          }
+          widen(indent + x + width);
+          before = { offset: offset, chord: chord, width: width, x: x };
+        }
+      }
+    }
+  }
+  // the index's lines: the song's number, then its title or first line set in at twice the bigger size
+  // (an index line too long for its column is cut off, not wrapped, so each index that's shown counts)
+  // (an index's heading and its category names are on lines of their own, never wrapped either)
+  if(one_song) return widest;
+  const index_lines = [];
+  const heading = text => widen(myStringWidth(text, cfg.INDEX_TITLE_FONT, cfg.INDEX_TITLE_SIZE, doc));
+  if(cfg.DISPLAY_INDEX != INDEX_OFF) {
+    heading('Alphabetical Index');
+    index_lines.push(...(songbook.index || []));
+  }
+  if(cfg.DISPLAY_SCRIP_INDEX != INDEX_OFF) {
+    heading('Scripture Index');
+    index_lines.push(...(songbook.scrip_index || []));
+  }
+  if(cfg.DISPLAY_CAT_INDEX != INDEX_OFF) {
+    heading('Category Index');
+    for(const [category, list] of Object.entries(songbook.cat_index || {})) {
+      if(!(list instanceof Array)) continue;
+      widen(myStringWidth(category, cfg.INDEX_CAT_FONT, cfg.INDEX_CAT_SIZE, doc));
+      index_lines.push(...list);
+    }
+  }
+  const set_in = Math.max(cfg.INDEX_SONG_SIZE, cfg.INDEX_FIRST_LINE_SIZE) * 2;
+  for(const entry of index_lines) {
+    if(!(entry instanceof IndexEntry) && !(entry instanceof CatIndexEntry)) continue;
+    const title = entry.is_song_title || entry instanceof CatIndexEntry;
+    widen(set_in + myStringWidth(entry.index_text, title ? cfg.INDEX_SONG_FONT : cfg.INDEX_FIRST_LINE_FONT,
+      title ? cfg.INDEX_SONG_SIZE : cfg.INDEX_FIRST_LINE_SIZE, doc));
+  }
+  return widest;
+}
+
+// The lines that must stay as they are when a column is centered: the lines of each title, of the author-and-key
+// line under it, and of words. Wrapped again in a narrower column, any of these would change the song, not just its
+// margins. A copyright and a Bible reading's verses may wrap again, like any paragraph, as long as the page count
+// stays the same: counting them would stop most books with a reading or a long copyright from being centered.
+function kept_lines(songbook) {
+  let titles = 0, lines = 0;
+  for(const song of songbook instanceof Song ? [songbook] : songbook.songs) {
+    if(song.reading) continue;
+    titles += song.title_wrapped.length + song.small_text.length;
+    for(const chunk of song.chunks) lines += chunk.lines.length;
+  }
+  return titles + ' title lines, ' + lines + ' lines';
+}
 
 async function auto_fit(export_object, form, run) {
   const start = read_config(form, export_object);
@@ -2099,18 +2202,21 @@ async function auto_fit(export_object, form, run) {
   };
   const tried = {};
   let tries = 0;
+  // lays the book out (not drawn) with these settings: how many printed pages, and the book as it was laid out
+  const measure = async settings_now => {
+    await new Promise(resolve => setTimeout(resolve)); // lets a newer export come in
+    if(run != newest_export) throw 'newer';
+    postMessage(['fitting', ++tries]);
+    const cfg = read_config(settings_now, export_object);
+    const doc = new PDFDocument();
+    register_script_fonts(doc);
+    const book = parse(export_object, cfg);
+    const pages = lay_out(book, cfg, doc);
+    return { cfg: cfg, doc: doc, book: book, pages: cfg.page_layout.page_order(pages).length };
+  };
   const pages_with = async (c, s, side, end) => {
     const key = [c, s, side, end].join('|');
-    if(!(key in tried)) {
-      await new Promise(resolve => setTimeout(resolve)); // lets a newer export come in
-      if(run != newest_export) throw 'newer';
-      postMessage(['fitting', ++tries]);
-      const cfg = read_config(settings(c, s, side, end), export_object);
-      const doc = new PDFDocument();
-      register_script_fonts(doc);
-      const pages = lay_out(parse(export_object, cfg), cfg, doc);
-      tried[key] = cfg.page_layout.page_order(pages).length;
-    }
+    if(!(key in tried)) tried[key] = (await measure(settings(c, s, side, end))).pages;
     return tried[key];
   };
   // the first of 0..last for which pages_at gives the fewest pages (last always does), halving the choices each try
@@ -2136,11 +2242,50 @@ async function auto_fit(export_object, form, run) {
       const better = !pick || s < pick.s || (s == pick.s && (side < pick.side || (side == pick.side && end < pick.end)));
       if(better) pick = { c: c, s: s, side: side, end: end };
     }
-    const out = settings(pick.c, pick.s, pick.side, pick.end);
-    // the margins as the line under Download says them: "0.5" or "0.5 to 1"
+    let out = settings(pick.c, pick.s, pick.side, pick.end);
+    // the margins as the line under Download says them: "0.5" or "0.5 to 1" (before centering, below)
     const edges = [...AUTO_SIDE_FIELDS.slice(0, 2), ...AUTO_END_FIELDS].map(name => parseFloat(out[name]) || 0);
     const lo = Math.min(...edges), hi = Math.max(...edges);
-    return [out, { columns: pick.c, words: sizes[pick.s], margins: lo == hi ? String(lo) : lo + ' to ' + hi, pages: fewest, tries: tries }];
+
+    // One column: centered on the page (#180). Song lines are short, so one column across a whole page left the
+    // words down the left and the right half blank. The column gets as narrow as the widest line it holds, and what
+    // that frees goes half to each side margin. If that would wrap a line or add a page (a copyright line, say, wraps
+    // again in a narrower column), it frees less: the most, in eighths, that keeps every line and page as it was.
+    let centered = false;
+    if(pick.c == 1) {
+      const at = await measure(out);
+      const lines = kept_lines(at.book);
+      const widest = widest_line(at.book, at.cfg, at.doc);
+      const room = (at.cfg.PAGE_WIDTH - widest - AUTO_CENTER_SLACK) / 2 / inch; // inches a side
+      if(widest > 0 && room >= 0.05) { // only readings (all paragraph): nothing to go by, so not centered
+        const widen = part => {
+          const o = Object.assign({}, out);
+          for(const name of ['paper_margin_left', 'paper_margin_right']) {
+            o[name] = String(Math.round(((parseFloat(out[name]) || 0) + room * part) * 100) / 100);
+          }
+          return o;
+        };
+        const fits = async eighths => {
+          const m = await measure(widen(eighths / 8));
+          return m.pages <= fewest && kept_lines(m.book) == lines;
+        };
+        let most = 0;
+        if(await fits(8)) most = 8;
+        else {
+          let a = 0, b = 7; // the most eighths that fit, halving the choices each try
+          while(a < b) {
+            const mid = (a + b + 1) >> 1;
+            if(await fits(mid)) a = mid; else b = mid - 1;
+          }
+          most = a;
+        }
+        if(most) {
+          out = widen(most / 8);
+          centered = true;
+        }
+      }
+    }
+    return [out, { columns: pick.c, centered: centered, words: sizes[pick.s], margins: lo == hi ? String(lo) : lo + ' to ' + hi, pages: fewest, tries: tries }];
   }
   catch(err) {
     if(err == 'newer') return [null, null];

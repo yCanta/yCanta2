@@ -166,7 +166,7 @@ Amazing grace, how sweet the sound</pre>
       like, and press Generate PDF. The Preview shows the pages.</p>`],
     ['The fewest pages', `<p>The Auto format, or Auto: Fewest pages on any format, makes the text and margins smaller until
       the songs take the fewest pages, but no smaller than its Smallest words (in points) and Smallest margin. Then it keeps them as big
-      as it can for that many pages, the side margins first. Turning Auto on sets Columns to Auto, so it picks how many columns too. The line under Download says what
+      as it can for that many pages, the side margins first. Turning Auto on sets Columns to Auto, so it picks how many columns too. With one column, it centers the songs on the page: the column is only as wide as the longest line. The line under Download says what
       it picked. A big songbook takes a few seconds.</p>`],
     ['No page turns in a song', `<p>Set Each song starts to "Where it fits with no page turn". A song can go on to the
       next column, or the page facing it, but starts on the next page before you'd have to turn the page in the middle of
