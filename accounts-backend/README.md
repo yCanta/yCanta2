@@ -68,7 +68,7 @@ It lives here, not in the backups project, because this project already has what
 can read accounts, and only emails confirmed with a code count), and permission to send email. Nothing in it is
 reachable from the web app: only its daily trigger, or the editor, runs it.
 
-- **Who gets it:** church admins named on the church's list (the first 10) who have a confirmed recovery email
+- **Who gets it:** church admins named on the church's list who have a confirmed recovery email
   (added in My Profile). Server admins and admins by role aren't named there, so they don't get it. An admin turns
   it off for themself in the app: Admin, "Daily email of changes". That saves `adminEmails: false` on their
   profile in that church. Turned back on, it doesn't send what came in while it was off.

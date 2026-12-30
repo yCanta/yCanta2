@@ -22,6 +22,8 @@ export function loadHelper(props, { logRows = [], sentMail = [], cacheStore = ne
     getRange(row, col) { const rows = this.rows; return { setValue: v => { rows[row - 1][col - 1] = v; } }; },
     hideSheet() {},
   });
+  // the project sheet's lock (Summary.gs, one run at a time): held or not
+  const documentLock = { held: false, tryLock() { if (this.held) return false; this.held = true; return true; }, releaseLock() { this.held = false; } };
   const sandbox = {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, setProperties: values => { for (const k in values) props[k] = String(values[k]); }, deleteProperty: k => { delete props[k]; } }) },
     Utilities: {
@@ -48,7 +50,7 @@ export function loadHelper(props, { logRows = [], sentMail = [], cacheStore = ne
       },
     },
     MailApp: { sendEmail: msg => sentMail.push(msg), getRemainingDailyQuota: () => 100 },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }), getDocumentLock: () => documentLock },
     ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: name => sheet(name), insertSheet: name => sheet(name) }) },
     Date, JSON, Math,

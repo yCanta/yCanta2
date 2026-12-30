@@ -90,10 +90,10 @@ let backMe = await save('vera', newSong(`s-sum-back-${t}`, 'Back Again', 'vera')
 backMe = await save('alice', remove(backMe, 'alice'));
 
 // ---- the first run only notes where things are; a second run at the same time stops
-sandbox.CacheService.getScriptCache().put('summary-running', '1', 600);
+sandbox.LockService.getDocumentLock().tryLock(0);
 sandbox.sendAdminSummaries();
 check('a run while another is going does nothing', !props['SUMMARY_' + DB]);
-sandbox.CacheService.getScriptCache().remove('summary-running');
+sandbox.LockService.getDocumentLock().releaseLock();
 sandbox.sendAdminSummaries();
 check('the first run sends nothing', sentMail.length === 0);
 check('the first run notes where it got to', !!JSON.parse(props['SUMMARY_' + DB] || '{}').seq);
@@ -235,6 +235,16 @@ sandbox.sendAdminSummaries(); // pass over eddie's level change
   check('...and read back the same', JSON.stringify(sandbox.loadSummaryState('big').people) === JSON.stringify(people));
   sandbox.saveSummaryState('big', { seq: '6-x', at: 2, people: { one: 'viewer' } });
   check('...and smaller again leaves no old pieces', Object.keys(props).filter(k => k.startsWith('SUMMARY_big')).length === 2);
+  const hindi = {};
+  for (let i = 0; i < 300; i++) hindi[`\u0915\u093e\u0930\u094d\u0932-${i}-\u{1F3B5}`] = 'viewer';
+  sandbox.saveSummaryState('hindi', { seq: "5-x", at: 1, people: hindi });
+  const hPieces = Object.keys(props).filter(k => k.startsWith('SUMMARY_hindi'));
+  check('Hindi names and emoji: pieces still under 9 KB', hPieces.every(k => Buffer.byteLength(props[k]) < 9000), hPieces.map(k => Buffer.byteLength(props[k])).join(','));
+  check('...and read back the same', JSON.stringify(sandbox.loadSummaryState('hindi').people) === JSON.stringify(hindi));
+  delete props.SUMMARY_hindi_P1;
+  check('a piece deleted by hand: read as nothing saved, no error', sandbox.loadSummaryState('hindi') === null);
+  props.SUMMARY_old = JSON.stringify({ seq: '5-x', at: 1, people: { alice: 'admin' } });
+  check('the first version saved its lists in the head: still read', sandbox.loadSummaryState('old').people.alice === 'admin');
 }
 
 // ---- the pure part, without a server
@@ -255,6 +265,10 @@ const s = sandbox.summarizeChanges([
   { _id: 'h-s-quiet|000001-a', of: 's-quiet', rev: '1-a', replacedBy: 'u-f', version: { title: 'Quiet' } },
   // saved without a copy: an edit by someone not named, since the song's own "edited by" isn't checked
   { _id: 's-bare', _rev: '6-f', _revisions: revs(6, ['f']), title: 'Bare', added: 0, edited: 30, editedBy: 'u-pastor' },
+  // deleted to the Trash and put back, both since last time
+  { _id: 's-both', _rev: '4-d', _revisions: revs(4, ['d', 'c', 'b', 'a']), title: 'Both', added: 0, edited: 30 },
+  { _id: 'h-s-both|000002-b', of: 's-both', rev: '2-b', replacedBy: 'u-del', version: { title: 'Both' } },
+  { _id: 'h-s-both|000003-c', of: 's-both', rev: '3-c', replacedBy: 'u-back', deleted: true, version: { title: 'Both', deletedAt: 25 } },
 ], 10, { a: 'viewer' }, { a: 'viewer' });
 check('edits counted from kept copies that check out', JSON.stringify(s.edited.find(x => x.id === 's-x')?.edits) === JSON.stringify([{ who: 'u-a', times: 1 }, { who: 'u-b', times: 1 }]));
 check('a first revision counts as added, whatever its date', s.added.some(x => x.id === 's-old'));
@@ -262,6 +276,7 @@ check('an old-style delete (nothing kept) takes its title and who from the copy'
 check('a clock set ahead can\'t make a later edit "added"', s.edited.some(x => x.id === 's-clock') && !s.added.some(x => x.id === 's-clock'));
 check("a song named only by a copy that doesn't check out is left out", ![...s.added, ...s.edited].some(x => x.id === 's-quiet'));
 check("an edit without a copy doesn't name who the song says", JSON.stringify(s.edited.find(x => x.id === 's-bare')?.edits) === JSON.stringify([{ who: '', times: 1 }]));
+check('deleted and put back since last time: in both lists, each with who', s.deleted.some(x => x.id === 's-both' && x.by[0] === 'u-del') && s.restored.some(x => x.id === 's-both' && x.by[0] === 'u-back') && !s.edited.some(x => x.id === 's-both'));
 check('no people changes, none listed', s.people.length === 0);
 
 // ---- put the church's lists back for the other tests
