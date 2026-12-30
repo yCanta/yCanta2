@@ -4217,7 +4217,7 @@ only screen and (max-height: 31.25rem) {
     bottom: 0;
   }
   ul li a{
-    border: 1px solid var(--line-color); /* the whole faint outline: a left edge alone showed as a "(" before each name */
+    border-left: 1px solid var(--line-color); /* a faint left edge only, as it was before v22 (Carl's choice); phones are styled apart */
     border-radius: 20px;
     padding: .125rem .5rem;
     margin: 2px 0 2px 0;
