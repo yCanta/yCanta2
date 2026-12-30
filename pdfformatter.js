@@ -338,6 +338,9 @@ function parse(export_object, cfg) {
   let title = export_object.title;
 
   let songbook = new Songbook(title);
+  // the songbook's sections ("— Hymns —", #180), in order: song.section counts them, 1 for the first. Each prints as a
+  // heading before its first song (calc_heights).
+  songbook.section_titles = (export_object.songrefs || []).filter(ref => ref && ref.id === 'section').map(ref => String(ref.title || '').trim());
 
   let song_num = 1;
 
@@ -1114,6 +1117,12 @@ function print_line(doc, font_face=null, font_size=null, y_offset=null, x_offset
   return y_offset + line_space;
 }
 
+// A section's heading (#180): the book title's font, a third bigger than a song's title (to the half point), so it
+// gets smaller with the rest when Auto makes the text smaller
+function section_heading_size(cfg) {
+  return Math.round(cfg.SONGTITLE_SIZE * 1.3 * 2) / 2;
+}
+
 function page_height(p) {
   let h = 0; 
   for(let i of p) {
@@ -1560,9 +1569,23 @@ function calc_heights(songbook, cfg, doc) {
   
   //myStringWdith('8 is copied from format_page - keep them in sync 
   let chunk_width = (cfg.page_layout.get_page_width() - myStringWidth('8)   ', cfg.FONT_FACE, cfg.SONGLINE_SIZE, doc));
+  // A section's heading (#180) goes before its first song, as part of that song's heading, so it never sits alone at
+  // the bottom of a column. (Songs never move out of their section, but the first song in it can change: paginate
+  // measures again after moving songs.) A section with no title, or with no song printed, has no heading.
+  const section_titles = songbook instanceof Song ? [] : (songbook.section_titles || []);
+  const section_size = section_heading_size(cfg);
+  let last_section = 0;
   for(let song of list_of_songs) {
     song.height = 0;
     let song_title;
+
+    song.section_heading = [];
+    const section = song.section || 0;
+    if(section != last_section && section_titles[section - 1]) {
+      song.section_heading = word_wrap(section_titles[section - 1], cfg.page_layout.get_page_width(), cfg.FONT_FACE, section_size, 0, doc);
+      song.height += (section_size + cfg.SONGTITLE_SPACE) * song.section_heading.length + cfg.SONGTITLE_SPACE;
+    }
+    last_section = section;
 
     if(song.reading) { // a Bible reading: just its reference
       song_title = song.title;
@@ -1795,6 +1818,16 @@ function format_page(doc, cfg, page_mapping) {
       //doc.addOutlineEntry(item.title, key, level=outline_level);
 //      outline.addItem(item.title);  
       //XXX: here we could add stuff to make index entries linkable
+
+      // A SECTION'S HEADING ("— Hymns —", #180), centered in the column, before the song that starts the section
+      // (calc_heights measured it as part of the song's heading)
+      for(const line of item.section_heading || []) {
+        const size = section_heading_size(cfg);
+        const width = myStringWidth(line, cfg.FONT_FACE, size, doc);
+        const indent = Math.max(0, (page_mapping.endx - page_mapping.startx - width) / 2);
+        y = print_line(doc, cfg.FONT_FACE, size, y, indent, cfg.SONGTITLE_SPACE, page_mapping, line, page_mapping.startx + indent + width);
+      }
+      if(item.section_heading?.length) y += cfg.SONGTITLE_SPACE;
 
       // SONG TITLE
       for(const [i, title_line] of Object.entries(item.title_wrapped)) {
@@ -2075,7 +2108,7 @@ var AUTO_CENTER_SLACK = 6; // points (a twelfth of an inch) a centered column ke
 
 // How wide a column the book's lines need, in points, as calc_heights left them (lay_out first). Counts what is
 // drawn on one line and never wraps or would get cut off: each line of words with its label's indent and its chords,
-// an introduction's chords, the book's title, labels on a line of their own, a title and the author-and-key line when
+// an introduction's chords, the book's title, a section's heading, labels on a line of their own, a title and the author-and-key line when
 // they're on one line, and each index's heading, category names and lines.
 // Leaves out what wraps like a paragraph (a copyright, a Bible reading): the page count watches those (kept_lines).
 // Gives 0 when there is nothing of that kind (a reading on its own). Kept in step with format_page and print_chords.
@@ -2088,6 +2121,8 @@ function widest_line(songbook, cfg, doc) {
   // it shrink)
   if(!one_song && !cfg.HIDE_BOOKTITLE) widen(myStringWidth(songbook.title, cfg.FONT_FACE, cfg.BOOKTITLE_SIZE, doc));
   for(const song of one_song ? [songbook] : songbook.songs) {
+    // a section's heading on one line (over a song or a reading)
+    if(song.section_heading?.length == 1) widen(myStringWidth(song.section_heading[0], cfg.FONT_FACE, section_heading_size(cfg), doc));
     if(song.reading) continue;
     if(song.title_wrapped.length == 1) widen(myStringWidth(song.title_wrapped[0], cfg.FONT_FACE, cfg.SONGTITLE_SIZE, doc));
     if(song.small_text.length == 1) widen(myStringWidth(song.small_text[0], cfg.FONT_FACE, cfg.SMALL_SIZE, doc));
@@ -2167,6 +2202,7 @@ function widest_line(songbook, cfg, doc) {
 function kept_lines(songbook) {
   let titles = 0, lines = 0;
   for(const song of songbook instanceof Song ? [songbook] : songbook.songs) {
+    titles += (song.section_heading || []).length; // a section's heading, over a song or a reading
     if(song.reading) continue;
     titles += song.title_wrapped.length + song.small_text.length;
     for(const chunk of song.chunks) lines += chunk.lines.length;

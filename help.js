@@ -172,7 +172,8 @@ Amazing grace, how sweet the sound</pre>
       next column, or the page facing it, but starts on the next page before you'd have to turn the page in the middle of
       it. Move songs to fill gaps lets later songs fill the space that leaves, from as many places on as you pick. The
       song numbers follow the new order. Bible readings move the same way, and nothing moves out of its section. The songbook
-      keeps its own order unless you press "Save this order to the songbook" under Download. A song too long for one page
+      keeps its own order unless you press "Save this order to the songbook" under Download. Each section's name prints
+      as a heading before its first song. A song too long for one page
       still runs on.</p>`],
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
