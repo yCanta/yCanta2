@@ -127,6 +127,7 @@
   --i-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5'/%3E%3Ccircle fill='black' stroke='none' cx='12' cy='7.8' r='1.2'/%3E%3C/svg%3E");
   --i-fullscreen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5'/%3E%3C/svg%3E");
   --i-shrink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4v6h6M10 20v-6H4M14 10l6.5-6.5M10 14l-6.5 6.5'/%3E%3C/svg%3E");
+  --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7'/%3E%3C/svg%3E");
   --i-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cmask id='m'%3E%3Crect width='24' height='24' fill='white'/%3E%3Cpath d='M9.5 9.5l5 5M14.5 9.5l-5 5' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/mask%3E%3Ccircle cx='12' cy='12' r='8' fill='black' stroke='none' mask='url(%23m)'/%3E%3C/svg%3E");
 }
 .icon {
@@ -140,9 +141,11 @@
 #songbook_content.showStatus li:is([data-song-status="n"], [data-song-status="a"], [data-song-status="r"]) a:before, /* only a real status has a mark: a section, or a song being dragged in, has none */
 #songbook_content.showStatus li > button.status-btn::before,
 .yt-play.yt-search::after,
+#songbook_content li[data-song-video]:not([data-song-video=""], [data-song-deleted="true"]) > a::after,
 li[data-song-id="reading"] > a::before,
 #keyToggle .chevron::after,
 .version-pill .chevron::after,
+.reading-translation .chevron::after,
 .star:after,
 info:after,
 .fsButton:after,
@@ -757,16 +760,23 @@ button.inline-icon:focus-visible {
   background: rgba(0, 0, 0, .4); /* --scrim, written out: older browsers give a ::backdrop none of the page's variables */
 }
 /* One that works with songs shown behind it (TaskDialog { movable }: Find versions, Link versions, Find Spanish
-   songs, #90 #117): the page isn't dimmed or locked (the songs scroll), and its title bar drags it aside
-   (sortable.js dragDialog moves it from the top left corner, so it starts there, moved to the middle). It isn't
-   the browser's modal kind, so it sits over the page itself: above the round buttons (100) */
+   songs, #90 #117): the page isn't dimmed or locked (the songs scroll), and it drags aside from anywhere but its
+   controls (sortable.js dragDialog moves it from the top left corner, so it starts there, moved to the middle). It
+   isn't the browser's modal kind, so it sits over the page itself: above the round buttons (100). A mouse drag
+   moves it rather than marking its words, as on the Info window */
 .task-dialog.movable {
+  user-select: none;
+  -webkit-user-select: none;
   position: fixed;
   z-index: 1000;
   margin: 0;
   inset: 0 auto auto 0;
   transform: translate3d(calc(50vw - 50%), calc(50dvh - 50%), 0);
   transition: none; /* it follows the finger (the page eases every change) */
+}
+.task-dialog.movable :is(input, textarea) { /* its boxes still take typing and marking (Safari on iPhones won't type in a box that can't be marked) */
+  user-select: text;
+  -webkit-user-select: text;
 }
 .task-dialog.movable::backdrop {
   background: transparent;
@@ -1180,15 +1190,122 @@ button.inline-icon:focus-visible {
   display: inline-block;
   margin: .25rem 0 0;
 }
+/* #152: Search more and Open in YouTube, Search more's box, and Up next: only in the window, not docked */
+#playerDock .player-more,
+#playerDock .player-search,
+#playerDock .player-next {
+  display: none;
+}
+#playerDock[data-look="dialog"] .player-more {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-top: .5rem;
+}
+#playerDock .player-more .btn {
+  margin: 0 !important;
+  font-size: .8rem;
+  text-decoration: none;
+  color: inherit;
+}
+#playerDock .player-more .btn[hidden] { /* Search more, while a Bible recording plays (#173) */
+  display: none;
+}
+#playerDock[data-look="dialog"] .player-search:not([hidden]) {
+  display: flex;
+  gap: .25rem;
+  margin-top: .5rem;
+}
+#playerDock .player-search input {
+  flex: 1;
+  min-width: 0;
+}
+#playerDock .player-search .btn {
+  margin: 0 !important;
+}
+#playerDock[data-look="dialog"] .player-next:not([hidden]) {
+  display: block;
+  margin: .75rem 0 0;
+  text-align: left;
+}
+#playerDock .player-next > summary {
+  padding: .4rem .9rem;
+  font-size: .9rem;
+}
+#playerDock .player-next-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(15rem, 35vh); /* longer lists scroll in it; the window stays on the screen */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#playerDock .player-next-list li {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .3rem .25rem .3rem .75rem;
+  border-top: 1px solid var(--line-color);
+  cursor: grab; /* a row drags to a new place */
+}
+#playerDock .player-next-list li:first-child {
+  border-top: 0;
+}
+#playerDock .player-next-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  line-height: 1.25;
+}
+#playerDock .player-next-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .85rem;
+}
+#playerDock .player-next-text small,
+#playerDock .player-next-list li.none .player-next-text span { /* a songbook's song with no video: grey, skipped */
+  color: var(--light-text-color);
+  font-size: .7rem;
+}
+#playerDock .player-next-list li.none .player-next-text span {
+  font-size: .85rem;
+}
+#playerDock .player-next-x {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+}
+/* Open, Up next makes the window taller: its round ends get more room, so the list stays inside the shape */
+#playerDock[data-look="dialog"]:has(.player-next[open]:not([hidden])) {
+  padding-bottom: 2.5rem;
+}
 /* ▶ under a song's title (#151): a song with no video links gets a search badge on its bottom right corner;
    it spins (the task dialog's spinner) while YouTube is searched */
 .yt-play {
   position: relative;
 }
-#song .yt-play { /* ▶ under a song's title: smaller than other buttons, in the song's color */
+#song .yt-play, /* ▶ under a song's title: smaller than other buttons, in the song's color */
+#song .yt-queue { /* and "+ Up next" beside it (#152) */
   padding: .3125rem .5rem;
   margin: 0 .5rem 0 0;
   background-color: var(--highlight-color);
+}
+#song .yt-queue {
+  font-size: .8em;
+}
+/* only while the player is open: with nothing on, ▶ plays it. (It looks at the player itself, not a class on the
+   page: opening another song resets the page's classes.) */
+body:not(:has(#playerDock:not([hidden]))) .yt-queue {
+  display: none;
+}
+.yt-queue.searching {
+  cursor: progress;
+  opacity: .6;
 }
 .yt-play.yt-search::after {
   --ico: var(--i-search);
@@ -1232,8 +1349,8 @@ button.inline-icon:focus-visible {
 .task-dialog.movable .task-min { /* a window's Minimize: the same size in the player and in Find versions (#103) */
   padding: .3125rem .6rem;
 }
-#playerDock .player-foot .btn {
-  margin: .25rem 0 0;
+#playerDock .player-foot .btn { /* room above, apart from Open in YouTube (or Up next) */
+  margin: .75rem 0 0;
 }
 #playerDock .player-min span, /* only the word gets smaller; the button keeps the X button's size */
 .task-dialog.movable .task-min span {
@@ -1370,9 +1487,12 @@ button.inline-icon:focus-visible {
     width: 22rem;
   }
 }
-/* at the end of the part that scrolls (the subcolumn), not the column around it: there it made the whole
-   column 5rem taller than the screen, so scrolling past the end of a list moved the column, + and all */
-body.player-pill .subcolumn:not(.sidebar)::after {
+/* Room at the end of every page, so its last lines scroll clear of the round + button and of the docked
+   player (1.5rem up, 3rem tall). It's always there, player or not: tied to the player, a song opened after
+   it docked could end under it (#173). It's at the end of the part that scrolls (the subcolumn), not the
+   column around it: there it made the whole column 5rem taller than the screen, so scrolling past the end
+   of a list moved the column, + and all */
+.subcolumn:not(.sidebar)::after {
   content: '';
   display: block;
   height: 5rem;
@@ -1634,8 +1754,42 @@ li[data-song-id="reading"] > a {
 #songList #songbook_content.bible-list li[data-song-id="section"]:has(.bible-note) {
   position: static; /* a note (still loading, nothing found) scrolls away; only a book's header sticks */
 }
-.reading-translations {
-  margin-top: .75rem; /* the Bible's BSB, WEB, KJV buttons above a chapter (#160) */
+.buttonsRight > :is(.reading-translation, .reading-listen) { /* a chapter's "▶ Listen" and "BSB ▾" in its header, beside full width (#160, #173) */
+  width: auto; /* as wide as its words, not one icon's width as the header's other buttons are */
+}
+/* The chapter before on the left, the one after on the right (#173). While the chapter is read they float at
+   the bottom, above the round + button and the docked player (each 4.5rem up); at its end they sit under its
+   verses. They step away while you scroll down and come back when you scroll up or stop (lib.js floatNear). */
+.reading-near {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+  position: sticky;
+  bottom: 5.5rem;
+  pointer-events: none; /* between the two buttons, the verses under them can still be tapped and selected */
+  transition: opacity .2s, translate .2s;
+}
+.reading-near :is(a, button) { /* its buttons can be tapped: the arrows, and "Follow along" while listening (lib.js listenTo) */
+  pointer-events: auto;
+}
+.reading-near a { /* a round arrow, big enough for a thumb; its name ("John 3, the chapter before") is its tooltip */
+  padding: .5rem;
+  line-height: 0;
+}
+.reading-near a .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  vertical-align: 0;
+}
+.reading-near .reading-before .icon { /* the one arrow drawing, turned to point back */
+  scale: -1 1;
+}
+.reading-near.away:not(:focus-within) {
+  opacity: 0;
+  translate: 0 1rem;
+}
+.reading-near.away:not(:focus-within) :is(a, button) {
+  pointer-events: none;
 }
 #songbook_content.bible-list li:is(:has(.bible-ch), :has(.bible-hit)) > a::before {
   display: none; /* no book icon on each chapter and verse: the header says which book */
@@ -1650,9 +1804,12 @@ li[data-song-id="reading"] > a {
 #songbook_content.bible-list :is(.song-filter, .filter-chips) {
   display: none; /* the song filter is for songs */
 }
-.reading-text p.verse-picked {
+.reading-text p:is(.verse-picked, .verse-reading) { /* a verse a search found, or the one being read aloud (#173) */
   background-color: var(--highlight-color);
   transition: background-color .5s;
+}
+html.listening .reading-text p[data-verse] { /* while a recording is on, a tap on a verse moves the reader there (#173) */
+  cursor: pointer;
 }
 /* A reading open in the song column: its verses, and the translation they're from (#157) */
 .reading-text {
@@ -1783,13 +1940,15 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   background: rgba(var(--edit-color-rgb), .9);
 }
 #keyToggle .chevron::after,
-.version-pill .chevron::after {
+.version-pill .chevron::after,
+.reading-translation .chevron::after { /* a chapter's translation chip, the same (#173) */
   --ico: var(--i-chevron-down);
   margin-left: .35rem;
   font-size: .85em;
 }
 #keyToggleContainer.active #keyToggle .chevron::after,
-.version-pill[aria-expanded="true"] .chevron::after {
+.version-pill[aria-expanded="true"] .chevron::after,
+.reading-translation[aria-expanded="true"] .chevron::after {
   --ico: var(--i-chevron-up);
 }
 /* the one switch (#159): a small track, blue when on, with its words beside it; the keyboard reaches it */
@@ -2068,18 +2227,23 @@ info:after {
   display: flex;
 }
 .sidebar .column_header .title,
-#export .column_header .title {
+#export .column_header .title,
+.reading-card .column_header .title { /* a chapter's BSB, WEB, KJV level with its name (#173) */
   align-items: center;
 }
 .title > * {
   flex: auto;
 }
 .sidebar .column_header .buttonsRight, /* a side panel's buttons, in line with its title */
-#export .column_header .buttonsRight { /* and the export's × */
+#export .column_header .buttonsRight, /* and the export's × */
+.reading-card .column_header .buttonsRight { /* and a chapter's BSB, WEB, KJV and full width */
   display: flex;
   align-items: center;
   gap: .5rem;
   padding-top: 0;
+}
+.reading-card .column_header .buttonsRight {
+  gap: .25rem; /* full width as close as the translations are to each other, so "1 Thessalonians 5" fits a phone's row */
 }
 .buttonsRight > .btn, /* a button with words (an old version's Restore) is as wide as they are */
 .buttonsRight > #downloadPDF { /* the export Preview's Download button */
@@ -2089,7 +2253,8 @@ info:after {
 .buttonsRight > #downloadPDF .btn {
   margin: 0;
 }
-.sidebar .buttonsRight > .fsButton { /* the Preview's full screen, in line with Download */
+.sidebar .buttonsRight > .fsButton, /* the Preview's full screen, in line with Download */
+.reading-card .buttonsRight > .fsButton { /* a chapter's, in line with its translation buttons */
   height: 1.5rem;
 }
 /* Each song shown (db.js loadSong): its header, then <song>. Old versions and other versions (#117) open as more
@@ -2259,8 +2424,8 @@ li.sortable-drag > a {
 #songListEdit li[data-song-id="section"] a { /* on the section's orange: the full text color, which reads in dark mode */
   color: var(--text-color);
 }
-/* While a songbook is edited, why its search is gone */
-.edit-search-note {
+/* While a songbook is edited, notes under its title: why its search is gone, and a save made elsewhere (#174) */
+.edit-note {
   margin: .25rem 0 0;
   font-size: .8rem;
   font-style: italic;
@@ -2673,6 +2838,79 @@ select:has(option[value=""]:checked) ~ :is(input) {
 }
 .edit #songbook_content li > .toggle_comment { /* editing: beside the trash can, not on it */
   right: 2.6em;
+}
+/* A songbook's videos (#152). Editing, each song's video button sits left of the trash (and of the comments,
+   when they show): a pin once a video is picked for this songbook, else how many the song has saved, else a
+   search. Not editing, a picked song has a small pin after its name. */
+.edit #songbook_content li > .video-chip {
+  right: 2.6em;
+  display: inline-flex;
+  align-items: center;
+  gap: .15em;
+  font-size: .85rem;
+  color: var(--light-text-color);
+}
+.edit #songbook_content.showComments li > .video-chip {
+  right: 4.6em;
+}
+.edit #songbook_content li > .video-chip.picked {
+  color: var(--text-color);
+}
+#songbook_content li[data-song-video]:not([data-song-video=""], [data-song-deleted="true"]) > a::after {
+  --ico: var(--i-pin);
+  margin-left: .3em;
+  font-size: .85em;
+  color: var(--light-text-color);
+}
+.edit #songbook_content li[data-song-video] > a::after { /* editing, its button says so */
+  display: none;
+}
+/* The songbook's ▶ in its header, before the star: plays its videos in order. Drawn as the star and ⓘ are (a
+   flat box with the icon hung from its top), so the three sit level and in the same grey. */
+.buttonsRight > .sb-play {
+  position: relative;
+  height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  vertical-align: baseline;
+  color: var(--light-text-color);
+  cursor: pointer;
+}
+.buttonsRight > .sb-play .icon {
+  position: absolute;
+  left: .3rem;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: auto; /* the button's own box is flat, so the icon is what takes the tap (it passes it to the button) */
+}
+/* The video picker's rows: the choice on the left, Listen on the right */
+.task-dialog .video-pick li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .35rem;
+}
+.task-dialog .video-pick label {
+  flex: 1;
+  margin: 0;
+}
+.task-dialog .video-pick small {
+  color: var(--light-text-color);
+}
+.video-pick-source {
+  margin: .75rem 0 .25rem;
+}
+.video-pick-words {
+  display: flex;
+  flex-wrap: wrap; /* on a phone, the button goes under the words */
+  align-items: center;
+  gap: .5rem;
+}
+.video-pick-words input {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 .toggle_comment[aria-expanded="true"] { /* its drawer is open */
   background-color: var(--song-color);
@@ -3988,7 +4226,7 @@ only screen and (max-height: 31.25rem) {
     bottom: 0;
   }
   ul li a{
-    border: 1px solid var(--line-color); /* the whole faint outline: a left edge alone showed as a "(" before each name */
+    border-left: 1px solid var(--line-color); /* a faint left edge only, as it was before v22 (Carl's choice); phones are styled apart */
     border-radius: 20px;
     padding: .125rem .5rem;
     margin: 2px 0 2px 0;

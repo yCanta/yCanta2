@@ -16,7 +16,7 @@ function doPost(e) {
         return createJsonResponse(processAnalyticsPost(payload)); // the whole payload: version 2 has more than data
 
       case "search":
-        return createJsonResponse(getSearchResults(payload.query));
+        return createJsonResponse(getSearchResults(payload.query, payload.lang));
 
       case "resetPassword":
         return createJsonResponse(handlePasswordReset(payload.email));

@@ -38,13 +38,32 @@ const BibleList = (() => {
   const row = (id, link, name) => ({ 'song-id': id, 'song-rev': '', 'song-search': '', 'song-status': '', 'song-deleted': false, link, name, facts: null });
   const header = book => row('section', `#${ID}&section`, escapeHtml(book.name));
   const note = text => row('section', `#${ID}&section`, `<span class="bible-note">${escapeHtml(text)}</span>`);
-  const readingHash = ref => `#${ID}&r-${encodeURIComponent(ref)}`;
+  const readingHash = ref => `#${ID}&r-${refInLink(ref)}`;
 
   // A chapter as a reading's reference: "Psalm 23", "John 3". A book with one chapter is all its verses, since
   // "Jude 1" means its first verse.
   function chapterRef(book, chapter) {
     if (book.chapters === 1) return `${book.name} 1-${book.verses[0]}`;
     return `${book.name === 'Psalms' ? 'Psalm' : book.name} ${chapter}`;
+  }
+
+  // The chapter before or after the one a reference is in, as a reference ("John 4" after "John 3:16"), going
+  // on into the next book ("Acts 1" after "John 21"): the chapter buttons and the swipe in the Bible (#173).
+  // null before Genesis 1, after Revelation 22, or when the reference isn't one.
+  function nearChapter(ref, before) {
+    const part = Bible.parse(ref).parts?.[0];
+    const books = Bible.books();
+    let b = part ? books.findIndex(book => book.id === part.book.id) : -1;
+    if (b < 0) return null;
+    let chapter = part.chapter + (before ? -1 : 1);
+    if (chapter < 1) {
+      if (--b < 0) return null;
+      chapter = books[b].chapters;
+    } else if (chapter > books[b].chapters) {
+      if (++b >= books.length) return null;
+      chapter = 1;
+    }
+    return chapterRef(books[b], chapter);
   }
 
   function chapters() {
@@ -108,7 +127,10 @@ const BibleList = (() => {
   // The open chapter's button (or verse) in view, when it's out of sight: opened from a link, or coming back
   // to the Bible, the list would start at Genesis. Called once the chapter is open (the router), since opening
   // it changes the columns' widths. Only the list scrolls: scrollIntoView moved the whole page too.
+  // While a search's verses are listed they stay just as they are, wherever a chapter button goes (#173); clearing
+  // the search brings the open chapter into view then.
   function showOpen() {
+    if (searchTerms(box()?.value || '').length) return;
     // found by its link, as updateAllLinks lights it (which happens after this, at the end of the route)
     const items = window.songbook_list?.items || [];
     const isOpen = openReadingMatch(items.map(item => item.values().link));
@@ -140,6 +162,7 @@ const BibleList = (() => {
     if (!searchTerms(text).length) {
       show(chapters());
       setCount('');
+      if (location.hash.includes('&r-')) showOpen(); // the chapter being read, in view and lit (#173)
       highlightText();
       return;
     }
@@ -331,6 +354,6 @@ const BibleList = (() => {
     highlightText(); // and in the open chapter
   }
 
-  return { ID, open, leave, search, showOpen, prepare, verses, progress, pick(id) { picked = id; }, get picked() { return picked; } };
+  return { ID, open, leave, search, showOpen, prepare, verses, progress, nearChapter, chapterRef, pick(id) { picked = id; }, get picked() { return picked; } };
 })();
 window.BibleList = BibleList; // a top-level const isn't on window by itself: the presentation, in a frame, finds verses with it

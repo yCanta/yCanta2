@@ -326,7 +326,7 @@ function showError(message, { stay = false } = {}) {
 //
 // new TaskDialog(title, { movable: true }) is one that works with songs shown behind it (Find versions, Link
 // versions, Find Spanish songs, #90 #117): it doesn't lock or dim the page, so the songs behind it can be scrolled
-// and read, and its title bar drags it aside (sortable.js dragDialog). On a phone held upright, where it covers the
+// and read, and it drags aside from anywhere but its buttons, boxes and links (sortable.js dragDialog). On a phone held upright, where it covers the
 // songs, Minimize shrinks it to a bar at the bottom; a tap on the bar opens it again. Esc (in it) and Cancel close it.
 class TaskDialog {
   constructor(title, { movable = false } = {}) {
@@ -378,7 +378,7 @@ class TaskDialog {
           this.close();
         }
       });
-      this.unhookDrag = dragDialog(this.dialog, null, null, this.dialog.querySelector('.task-grab'));
+      this.unhookDrag = dragDialog(this.dialog); // from anywhere on it but its controls, like the Info window and the player
       this.dialog.querySelector('.task-min').addEventListener('click', event => { event.stopPropagation(); this.minimize(true); });
       this.dialog.addEventListener('click', () => { if (this.minimized) this.minimize(false); });
     }
@@ -750,6 +750,24 @@ function setAnalytics(on) {
   if (!on) logData('analytics', false);
   saveUserSettings({ analytics: on });
   if (on) logData('analytics', true);
+}
+
+// The day this person last used yCanta, as "2026-12-24" on their own profile (lastUsed), so church admins can
+// see who still uses it (Admin's users list). It is kept even with analytics off: it stays in the church's own
+// database, like "updated by" on a song, and is never sent to the analytics sheet. Only the day, not the time
+// or the device, and saved at most once a day, since each save goes to every device in the church.
+// The sync calls this each time it has caught up with the server (setUpSyncHandler in db.js), so it's only saved
+// on an up-to-date copy of the profile. A church that's only on this device has no sync, and nobody to show it to.
+function localDay(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+function noteLastUsed() {
+  if (!window.loggedin || !window.user?._id) return;
+  const today = localDay();
+  // Only ever later: a device with its clock wrong, or across a time zone, doesn't move it back.
+  // (Days written this way sort in date order as plain text.)
+  if (window.user.lastUsed && window.user.lastUsed >= today) return;
+  saveUserSettings({ lastUsed: today }); // not awaited: nothing waits on it
 }
 
 // Once for each person (on their user record, so not again on their other devices): what analytics sends, and
@@ -1942,7 +1960,7 @@ async function editProfileName() {
 }
 
 // The category list, edited in place: drag to reorder, type to rename, the trash can to remove, and group headings
-// ("----- Seasons" in the list). A renamed category can be renamed on the songs that have it too.
+// ("----- Seasons" in the list). Save asks first when a category was renamed, and can rename it on the songs too.
 async function editCategories() {
   const box = document.getElementById('category_content');
   let doc;
@@ -1963,7 +1981,7 @@ async function editCategories() {
     return divider ? row('heading', divider[1].trim()) : cat ? row('cat', cat, cat) : '';
   }).join('');
   box.innerHTML = `<div class="cat-edit">
-      <p class="cat-edit-help">Drag ${icon('drag')} to move. A group heading starts a new group. Removing a category here doesn't take it off songs that have it.</p>
+      <p class="cat-edit-help">Drag ${icon('drag')} to move. Enter adds a row under the one you're in. A group heading starts a new group. Removing a category here doesn't take it off songs that have it.</p>
       <ul class="cat-list">${rows}</ul>
       <div class="cat-edit-buttons">
         <button type="button" class="btn btn-small" data-add="cat">+ Category</button>
@@ -1988,11 +2006,24 @@ async function editCategories() {
     else if (button.hasAttribute('data-cancel')) loadCategories();
     else if (button.hasAttribute('data-save')) saveCategoryEdits(box, doc);
   });
+  // Enter in a row adds a new empty category row right under it, ready to type in, the way people expect a list
+  // to work. It never saves: Save does that. (Under a group heading, the new row is the first one in that group.)
+  // The Enter that finishes a word in a Chinese or Japanese keyboard isn't one (Safari marks it with keyCode 229),
+  // and holding Enter down adds just one row.
+  list.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || !event.target.matches('.cat-row input')) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    event.target.closest('.cat-row').insertAdjacentHTML('afterend', row('cat', ''));
+    event.target.closest('.cat-row').nextElementSibling.querySelector('input').focus();
+  });
   box.dataset.startList = categoryEditList(box); // what "changed" is measured against
 }
-// The editor's list as it stands, to compare with how it started
+// The editor's list as it stands, to compare with how it started. An empty category row (Enter adds one) isn't
+// saved, so it isn't a change either.
 const categoryEditList = box => JSON.stringify([...box.querySelectorAll('.cat-row')]
-  .map(li => [li.dataset.kind, li.querySelector('input').value.trim()]));
+  .map(li => [li.dataset.kind, li.querySelector('input').value.trim()])
+  .filter(([kind, text]) => kind === 'heading' || text));
 function categoryEditsChanged() {
   const box = document.getElementById('category_content');
   return !!box?.querySelector('.cat-edit') && categoryEditList(box) !== box.dataset.startList;
@@ -2030,7 +2061,18 @@ async function toggleCategoryCard(card) {
   reopenRecentSongs();
 }
 
+// A second press of Save while the first is still working (a double click) does nothing, so two questions
+// about the same rename can't open one on top of the other
 async function saveCategoryEdits(box, doc) {
+  if (box.dataset.saving) return;
+  box.dataset.saving = 'yes';
+  try {
+    await saveCategoryList(box, doc);
+  } finally {
+    delete box.dataset.saving;
+  }
+}
+async function saveCategoryList(box, doc) {
   const categories = [], renames = new Map(), seen = new Set();
   box.querySelectorAll('.cat-row').forEach(li => {
     const text = li.querySelector('input').value.trim().replace(/\s+/g, ' ');
@@ -2042,56 +2084,100 @@ async function saveCategoryEdits(box, doc) {
       if (li.dataset.original && li.dataset.original !== text) renames.set(li.dataset.original, text);
     }
   });
-  try {
-    await db.put({ ...doc, categories });
-  } catch (err) {
-    reportDbError(err, 'save the categories');
-    return;
+  const saveList = () => db.put({ ...doc, categories });
+  if (renames.size) {
+    if (!await saveWithRenames(renames, saveList)) return; // Cancel: nothing saved, the editor stays open with the edits
+  } else {
+    try {
+      await saveList();
+    } catch (err) {
+      reportDbError(err, 'save the categories');
+      return;
+    }
   }
   window.songCategories = categories;
   notyf.info('Categories saved', 'var(--edit-color)');
   loadCategories();
-  if (renames.size) await renameCategoryOnSongs(renames);
 }
 
-// After a rename in the list: the songs that have the old name, renamed too (if the person says so)
-async function renameCategoryOnSongs(renames) {
-  let songs;
+// Save found a renamed category. Before anything is saved, the person sees each rename, old name then new, and
+// picks: change the songs that have the old name too, save only the list, or Cancel. Cancel saves nothing and
+// leaves the editor open with their changes, so a slip (like a stray paste that turned "Table Songs" into
+// "Table SongsLead") can be fixed first. Resolves true once the list is saved.
+async function saveWithRenames(renames, saveList) {
+  // The songs that have an old name (only their ids: each is read again when it's changed)
+  let songs = [], lookupFailed = false;
   try {
     songs = (await db.allDocs({ startkey: 's-', endkey: 's-￿', include_docs: true })).rows
-      .map(r => r.doc).filter(song => Array.isArray(song?.categories) && song.categories.some(c => renames.has(c)));
+      .map(r => r.doc).filter(song => Array.isArray(song?.categories) && song.categories.some(c => renames.has(c)))
+      .map(song => song._id);
   } catch (err) {
-    reportDbError(err, 'find the songs with that category');
-    return;
+    // Can't look (the server can't be reached, say): the list can still be saved, and the songs wait
+    console.error('Could not find the songs with a renamed category', err);
+    lookupFailed = true;
   }
-  if (!songs.length) return;
-  const names = [...renames].map(([from, to]) => `"${from}" → "${to}"`).join(', ');
+  const count = songs.length;
+  const songWord = `${count} song${count === 1 ? '' : 's'}`;
+  const list = [...renames].map(([from, to]) => `<li>"${escapeHtml(from)}" → "${escapeHtml(to)}"</li>`).join('');
+  const songsLine = lookupFailed ? "yCanta couldn't check which songs have the old name, so for now only the list can be saved. Songs keep the old name."
+    : count ? `${songWord} ${count === 1 ? 'has' : 'have'} the old name. Change ${count === 1 ? 'it' : 'them'} too, or save only the list?`
+    : 'No songs have the old name, so only the list changes.';
+  let saved = false;
   const changed = new Set();
-  const dialog = new TaskDialog('Rename on songs too?');
-  const done = await dialog.run({
-    text: `You renamed ${names}. ${songs.length} song${songs.length === 1 ? ' has' : 's have'} the old name. Change ${songs.length === 1 ? 'it' : 'them'} too?`,
-    submit: `Change ${songs.length} song${songs.length === 1 ? '' : 's'}`,
-    cancel: 'Only the list',
-    working: 'Changing the songs…',
+  const dialog = new TaskDialog(renames.size === 1 ? 'Save a renamed category?' : 'Save renamed categories?');
+  const step = dialog.run({
+    html: `<p>You renamed:</p><ul>${list}</ul><p>${songsLine}</p><p data-cancel-note>Cancel saves nothing and goes back to your changes.</p>`,
+    submit: count ? `Change ${songWord} too` : lookupFailed ? 'Save the list' : 'Save',
+    cancel: 'Cancel',
+    working: count ? 'Saving and changing the songs…' : 'Saving…',
     action: async () => {
+      if (!saved) {
+        await saveList(); // if this fails, the error shows here and nothing is saved yet
+        saved = true;
+      }
       let failed = 0;
-      for (const song of songs) {
-        if (changed.has(song._id)) continue; // a retry does only the ones that failed
-        song.categories = [...new Set(song.categories.map(c => renames.get(c) ?? c))];
-        song.edited = Date.now();
-        song.editedBy = window.user._id;
+      for (const id of songs) {
+        if (changed.has(id)) continue; // a retry does only the ones that failed
         try {
-          song._rev = (await saveWithHistory(song)).rev;
-          changed.add(song._id);
+          // The song as it is now, so a retry after a clash (someone saved it meanwhile) saves over the newest
+          // version, and a name is never renamed twice
+          const song = await db.get(id);
+          song.categories = [...new Set((song.categories || []).map(c => renames.get(c) ?? c))];
+          song.edited = Date.now();
+          song.editedBy = window.user._id;
+          await saveWithHistory(song);
+          changed.add(id);
         } catch (err) {
           failed++;
-          console.error('Could not rename the category on', song._id, err);
+          console.error('Could not rename the category on', id, err);
         }
       }
-      if (failed) throw new Error(`${failed} song${failed === 1 ? '' : 's'} couldn't be changed. Try again to finish them.`);
+      if (failed) {
+        // The list is saved now, so Cancel can't take it back: the buttons and words say what they do from here
+        dialog.body.querySelector('[data-cancel-note]')?.remove();
+        dialog.buttons.querySelector('[data-list-only]')?.remove();
+        dialog.buttons.querySelector('[data-cancel]').textContent = 'Close';
+        dialog.buttons.querySelector('[type="submit"]').textContent = 'Try again';
+        throw new Error(`The list is saved, but ${failed} song${failed === 1 ? '' : 's'} couldn't be changed. Try again to finish them.`);
+      }
     },
   });
-  if (done !== null) dialog.close();
+  const cancel = dialog.buttons.querySelector('[data-cancel]');
+  if (count) {
+    cancel.insertAdjacentHTML('afterend', '<button type="button" class="btn" data-list-only>Only the list</button>');
+    dialog.buttons.querySelector('[data-list-only]').addEventListener('click', () => dialog.resolveWith('list'));
+  }
+  cancel.focus(); // a quick second Enter after Save backs out instead of saving
+  const choice = await step;
+  dialog.close();
+  if (choice !== 'list') return saved; // saved (and the songs changed), or Cancel before anything was saved
+  try {
+    await saveList();
+    return true;
+  } catch (err) {
+    reportDbError(err, 'save the categories');
+    return false;
+  }
 }
 
 // Mirrors database/validate.js: editors and church admins change anything; everyone else what they added
@@ -2486,6 +2572,7 @@ function mapSongRowToValue(row) {
     'song-search':              search, // folded already, by each kind of row above (a song's comes from its cache)
     'song-status':              status,
     'song-deleted':             deleted,
+    'song-video':               validVideoId(row.video), // picked in the songbook's Edit (#152)
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
     'name': escapeHtml(title), // List.js shows it as page code: make it text (a section's title too)
     'facts': (deleted || isBookExtra(row.id)) ? null : songFacts(row.doc), // for the song filter (#84)
@@ -2502,7 +2589,7 @@ function setSongbookInfo(songbook) {
   const searchInput = contentEl.querySelector('.search');
   searchInput.disabled = false; // editSongbook disables the input itself
   searchInput.parentElement.removeAttribute('disabled');
-  contentEl.querySelector('.edit-search-note')?.remove(); // the editor's note on why search was gone
+  contentEl.querySelectorAll('.edit-note').forEach(note => note.remove()); // the editor's notes: why search was gone, and a save made elsewhere (#174)
   contentEl.classList.remove('showStatus', 'showComments');
   contentEl.classList.toggle('all-songs', songbook._id === 'sb-allSongs'); // an empty All Songs offers Import (UX audit #18)
   
@@ -2524,6 +2611,7 @@ function setSongbookInfo(songbook) {
   if (!isSpecial) {
     titleEl.closest('.title').insertAdjacentHTML('beforeend', 
       `<span class="buttonsRight" id="sb_buttonsRight">
+        <button type="button" class="sb-play" hidden aria-label="Play this songbook" title="Play this songbook's videos, in order" onclick="event.stopPropagation(); playSongbook()" onpointerenter="sayWhatSongbookPlays(this)" onfocus="sayWhatSongbookPlays(this)">${icon('play')}</button>
         <span class="star" role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Favorite songbook" title="Favorite" onclick="event.stopPropagation(); toggleFavorite('${songbook._id}','fav_sbs')"></span>
         <info role="button" tabindex="0" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }" aria-label="Songbook info" title="Info" onclick="event.stopPropagation(); loadInfo(false);"></info>
       </span>`);
@@ -2585,6 +2673,7 @@ function buildSongbookList(songs, target_class='songbook_content',
       { data: ['song-search'] },
       { data: ['song-status'] },
       { data: ['song-deleted'] },
+      { data: ['song-video'] }, // the video this row plays when the songbook plays (#152)
       { name: 'link', attr: 'href'},
       'name'
     ],
@@ -3061,7 +3150,7 @@ function editHash(e) {
   if (extra === 'reading') { // its verses open on the right, as a song's editor does; its pencil and box still change it
     // not "New Reading" in "Add songs" (a click there adds it), nor a new row whose verses aren't typed yet
     const href = this.querySelector('a')?.getAttribute('href');
-    const ref = href ? decodeURIComponent(href.replace(/^.*&r-/, '')).trim() : '';
+    const ref = href ? refFromLink(href.replace(/^.*&r-/, '')) : '';
     if (this.closest('#songbook_edit_togglesongs') || !ref || ref === 'New Reading') return;
     if (!e.target.closest('button, input, textarea')) location.hash = href.replace(/^.*#/, '').replace(window.songbook._id, window.songbook._id + '?edit');
     return;
@@ -3166,6 +3255,7 @@ function addBookRowButtons(row) {
     row.prepend(statusBtn);
     labelStatusButton(row);
   }
+  addVideoChip(row); // which video it plays when the songbook plays (#152)
   const deleteButton = document.createElement('button');
   deleteButton.innerHTML = icon('trash');
   deleteButton.title = 'Take out of the songbook';
@@ -3194,13 +3284,33 @@ function newBookRow(adderRow) {
 // A reading opens in the song column, as a song does (#157): its verses in the church's translation, under
 // its reference. Its link is #<book>&r-<reference>.
 // translation: the Bible to read it in when the link names one (a verse the Bible's search found in the KJV opens
-// in the KJV, #160). When it isn't the church's the heading says which, and in the Bible songbook a row of
-// buttons switches between them.
+// in the KJV, #160). In the Bible songbook a chip in its header, right of the title, says which is showing and opens
+// a menu of the others (#173); anywhere else the heading says which when it isn't the church's.
 // Switching a chapter to another translation (or to the next chapter) keeps the one on screen until the new
 // verses are ready, and only then swaps them in, so there's no flash of "Loading…" with the buttons gone. If
 // they take longer than READING_WAIT_MS (downloading), "Loading…" shows after all, so a tap never looks ignored.
 const READING_WAIT_MS = 300;
 let readingRuns = 0;
+
+// A chapter's buttons to the chapter before and after float at the bottom while it's read (#173, style.css
+// .reading-near). So they don't sit on the verses you're reading, they step away while you scroll down and
+// come back as soon as you scroll up, or a moment after you stop. Set up once on the song's column.
+const NEAR_BACK_MS = 700;
+function floatNear(scroller) {
+  if (!scroller || scroller.dataset.floatNear) return;
+  scroller.dataset.floatNear = '1';
+  let last = scroller.scrollTop, timer = null;
+  scroller.addEventListener('scroll', () => {
+    const nav = scroller.querySelector('.reading-near');
+    const down = scroller.scrollTop - last;
+    last = scroller.scrollTop;
+    if (!nav) return;
+    if (down > 2) nav.classList.add('away');
+    else if (down < -2) nav.classList.remove('away');
+    clearTimeout(timer);
+    timer = setTimeout(() => nav.classList.remove('away'), NEAR_BACK_MS);
+  }, { passive: true });
+}
 async function showReading(ref, translation) {
   const content = document.querySelector('#song .content');
   const mine = ++readingRuns;
@@ -3221,6 +3331,7 @@ async function showReading(ref, translation) {
       <song><div class="reading-text">Loading…</div></song>
     </section>`;
   const box = card.querySelector('.reading-text');
+  const right = card.querySelector('.buttonsRight'); // its header's buttons, kept a hold of: putIn moves them
   // Still this reading's turn: no other reading opened since, and no song took the column (this reading is
   // still on the page, or before it's put in, the one it replaces is)
   let placed = false;
@@ -3243,35 +3354,70 @@ async function showReading(ref, translation) {
     if (!stillMine()) return;
     putIn();
     const t = passage.translation;
-    window.readingShown = { ref, translation: t.id };
-    if (t.id !== church) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
+    const inBible = window.songbook?._id === 'sb-bible';
+    // In the Bible, the chapters before and after this one (#173): buttons under its verses, and the swipe on a
+    // phone. Each is a link like any chapter's, in the translation on screen; a search's verses stay listed.
+    const near = {};
+    if (inBible) {
+      const linkTo = other => other && readingLink(other) + (t.id === church ? '' : '?' + t.id);
+      near.before = linkTo(BibleList.nearChapter(ref, true));
+      near.after = linkTo(BibleList.nearChapter(ref, false));
+    }
+    window.readingShown = { ref, translation: t.id, near };
+    const buttons = inBible && Bible.translations().length > 1;
+    if (t.id !== church && !buttons) content.querySelector('.reading-ref').textContent = `${ref} · ${t.id}`;
     const vs = passage.verses;
     const chapters = new Set(vs.map(v => v.book + v.chapter)).size > 1; // then each chapter's first verse says which
     box.innerHTML = vs.map((v, i) => {
       const num = chapters && (i === 0 || v.chapter !== vs[i - 1].chapter) ? `${v.chapter}:${v.verse}` : v.verse;
-      return `<p data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
+      return `<p data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}"><sup>${num}</sup> ${escapeHtml(v.text)}</p>`;
     }).join('')
       + `<p class="reading-credit">${escapeHtml(t.credit)}</p>`;
-    if (window.songbook?._id === 'sb-bible' && Bible.translations().length > 1) {
-      // the same chapter in the other translations (the shared .seg buttons); the church's adds nothing to the link
-      const seg = document.createElement('div');
-      seg.className = 'seg reading-translations';
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Translation');
-      Bible.translations().forEach(other => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = other.id;
-        b.title = other.name;
-        b.setAttribute('aria-pressed', String(other.id === t.id));
-        b.onclick = () => {
-          BibleList.pick(other.id === church ? null : other.id); // and the next chapter opens in it too
-          location.hash = readingLink(ref) + (other.id === church ? '' : '?' + other.id);
-        };
-        seg.append(b);
-      });
-      box.before(seg);
+    if (near.before || near.after) {
+      // its name as the list says it, "John 4"; a book with one chapter is just its name ("Jude", not "Jude 1-25")
+      const name = link => escapeHtml(refFromLink(link.replace(/^.*&r-/, '').replace(/\?.*$/, '')).replace(/ 1-\d+$/, ''));
+      box.insertAdjacentHTML('beforeend', `<nav class="reading-near" aria-label="Chapters">
+        ${near.before ? `<a class="btn reading-before" href="${escapeHtml(near.before)}" title="${name(near.before)}, the chapter before" aria-label="${name(near.before)}, the chapter before">${icon('chevron-right')}</a>` : '<span></span>'}
+        ${near.after ? `<a class="btn" href="${escapeHtml(near.after)}" title="${name(near.after)}, the chapter after" aria-label="${name(near.after)}, the chapter after">${icon('chevron-right')}</a>` : ''}
+      </nav>`);
+      floatNear(content.closest('.subcolumn'));
     }
+    if (buttons) {
+      // the same chapter in another translation: a chip in the header saying which is showing, "BSB ▾", in reach
+      // while a long chapter is read (#173). It opens a menu like a song's versions (db.js openChipMenu); the
+      // church's adds nothing to the link.
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'filter-chip reading-translation';
+      chip.title = `${t.name}. Read it in another translation`;
+      chip.setAttribute('aria-haspopup', 'menu');
+      chip.setAttribute('aria-expanded', 'false');
+      chip.setAttribute('aria-controls', 'version_menu');
+      chip.innerHTML = `${escapeHtml(t.id)}<span class="chevron" aria-hidden="true"></span>`;
+      chip.onclick = () => {
+        if (versionMenu?.pill === chip) { closeVersionMenu(true); return; }
+        openChipMenu(chip, {
+          label: 'Translation',
+          fill: menu => {
+            menu.innerHTML = Bible.translations().map(other => `<button type="button" role="menuitemradio" tabindex="-1"
+                aria-checked="${other.id === t.id}" data-version="${escapeHtml(other.id)}">
+                <span class="am-icon" aria-hidden="true">${other.id === t.id ? icon('check') : ''}</span>${escapeHtml(other.id)} · ${escapeHtml(other.name)}</button>`).join('');
+          },
+          pick: id => {
+            BibleList.pick(id === church ? null : id); // and the next chapter opens in it too
+            location.hash = readingLink(ref) + (id === church ? '' : '?' + id);
+          },
+        });
+      };
+      right.prepend(chip); // before full width
+    }
+    // ▶ Listen, before the chip, when the church listens along with a recording that reads these verses (#173)
+    const place = ({ book, chapter, verse }) => ({ book, chapter, verse });
+    window.readingShown.first = vs.length ? place(vs[0]) : null;
+    window.readingShown.last = vs.length ? place(vs.at(-1)) : null;
+    window.readingShown.inBible = inBible;
+    showListen(right);
+    listenAlong(window.readingShown); // a recording playing comes along to this chapter
     highlightText(); // the search box's words, marked in the verses as in a song
   } catch (err) {
     if (!stillMine()) return;
@@ -3284,28 +3430,442 @@ async function showReading(ref, translation) {
 function showVerse(verse) {
   const p = document.querySelector(`#song .reading-text p[data-verse="${Number(verse)}"]`);
   if (!p) return;
+  centerVerse(p);
+  p.classList.add('verse-picked');
+  setTimeout(() => p.classList.remove('verse-picked'), 2500);
+}
+// A verse in the middle of the reading's own scroller (smooth: glide there, as listening moves from verse to verse)
+function centerVerse(p, smooth) {
   let scroller = p.parentElement;
   while (scroller && scroller !== document.body
     && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
     scroller = scroller.parentElement;
   }
-  if (scroller && scroller !== document.body) {
-    const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scroller.scrollTop = top - (scroller.clientHeight - p.offsetHeight) / 2;
+  if (!scroller || scroller === document.body) return;
+  const top = p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  scroller.scrollTo({ top: top - (scroller.clientHeight - p.offsetHeight) / 2, behavior: smooth ? 'smooth' : 'instant' });
+}
+
+// ---- Listening along with a recorded reading (#173, recordings.js) ----
+// A church that turned on a recording in Admin gets ▶ Listen in a chapter's header (or a songbook reading's),
+// before the translation chip. It plays the reading in the player from where these verses start ("Chapter 3"),
+// and while it plays the verse being read is lit and kept in view. Scrolling yourself stops that, and "Follow
+// along" at the bottom starts it again. In the Bible, when the reader goes on to the next chapter the page turns
+// too, if you're still on the chapter being read, and at the end of a day's video the player goes on into the next
+// day's. It works the other way as well: open another chapter (its arrows, a swipe, the list) and the reader goes
+// there with you, and a tap on a verse moves the reader to it. A songbook's reading stops at its last verse, and
+// opening the Bible to look something up doesn't take it away. More than one recording on: Listen opens a menu.
+const listen = { following: true, at: '', stopAfter: null, timer: null };
+
+// The Listen button for the reading on screen (window.readingShown), put before the header's other buttons
+async function showListen(right) {
+  const run = showListen.runs = (showListen.runs || 0) + 1; // asked again meanwhile (a setting changed): the newer one draws it
+  right.querySelector('.reading-listen')?.remove();
+  const shown = window.readingShown;
+  const ids = window.churchRecordingIds || await churchRecordings();
+  if (!ids.length || !shown?.first || window.readingShown !== shown) return;
+  const found = [];
+  for (const id of ids) {
+    try {
+      const rec = await Recordings.get(id);
+      const { book, chapter, verse } = shown.first;
+      if (rec && await Recordings.start(id, book, chapter, verse)) found.push(rec);
+    } catch (err) {} // offline, or a recording that's gone: no button for it
   }
-  p.classList.add('verse-picked');
-  setTimeout(() => p.classList.remove('verse-picked'), 2500);
+  if (!found.length || run !== showListen.runs || window.readingShown !== shown || !right.isConnected) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'filter-chip reading-listen';
+  button.innerHTML = `${icon('play')} Listen`;
+  if (found.length === 1) {
+    button.title = `Listen: ${found[0].name}, read by ${found[0].by}`;
+    button.onclick = () => listenTo(found[0].id);
+  } else {
+    button.title = 'Listen to a recording of it';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', 'version_menu');
+    button.onclick = () => {
+      if (versionMenu?.pill === button) { closeVersionMenu(true); return; }
+      openChipMenu(button, {
+        label: 'Recording',
+        fill: menu => {
+          menu.innerHTML = found.map(rec => `<button type="button" role="menuitem" tabindex="-1" data-version="${escapeHtml(rec.id)}">
+              <span class="am-icon" aria-hidden="true">${icon('play')}</span>${escapeHtml(rec.name)} · ${escapeHtml(rec.by)}</button>`).join('');
+        },
+        pick: id => listenTo(id),
+      });
+    };
+  }
+  right.prepend(button);
 }
+// A recording turned on or off in Admin: the reading on screen gets its Listen button, or loses it
+function refreshListen() {
+  const right = document.querySelector('#song .reading-card .buttonsRight');
+  if (right && window.readingShown?.first) showListen(right);
+}
+
+// A chapter's name as the Bible list writes it ("Psalm 23", "Jude"), and its address there
+function chapterName(book, chapter) {
+  const b = Bible.books().find(x => x.id === book);
+  return b ? BibleList.chapterRef(b, chapter).replace(/ 1-\d+$/, '') : `${book} ${chapter}`;
+}
+function chapterLink(book, chapter) {
+  const b = Bible.books().find(x => x.id === book);
+  return `#${BibleList.ID}&r-${refInLink(BibleList.chapterRef(b, chapter))}`;
+}
+
+// ▶ Listen: the reading on screen, in the player. A chapter read across two days' videos goes on in the next one.
+async function listenTo(id) {
+  const shown = window.readingShown;
+  const { book, chapter, verse } = shown.first;
+  const end = shown.inBible ? lastVerse(book, chapter) : `${shown.last.book} ${shown.last.chapter}:${shown.last.verse}`;
+  let items;
+  try {
+    items = await recordingItems(id, await Recordings.start(id, book, chapter, verse), end, location.hash);
+  } catch (err) {
+    notyf.error("Couldn't load the recording. Check the internet and try again.");
+    return;
+  }
+  if (!items) return;
+  // a songbook's reading stops after its last verse; a chapter of the Bible plays on
+  listen.stopAfter = shown.inBible ? null : end;
+  listen.following = true;
+  listen.at = '';
+  logData('bible-listen', `${id} ${book} ${chapter}:${verse}`); // analytics: which chapters people listen to
+  playSongNow(items, true);
+  listen.timer ||= setInterval(followListen, 250);
+}
+// A chapter's last verse, "JHN 3:36"
+function lastVerse(book, chapter) {
+  return `${book} ${chapter}:${Bible.books().find(b => b.id === book).verses[chapter - 1]}`;
+}
+// The player's list for a recording from one spot on (from: Recordings.start or find): that video, and the next
+// day's too when the reading's last verse (end, "JHN 3:36") isn't in it. Null if the recording doesn't read it.
+// A tap on the player's title opens hash: the songbook's reading it was started from, or else the chapter.
+// Each item knows if it's the Bible's (⏮ ⏭ go by chapter) or a songbook's reading (begin and end: its first and
+// last verses, so ⏮ starts it over and it stops after its end).
+async function recordingItems(id, from, end, hash, begin) {
+  const rec = await Recordings.get(id);
+  if (!rec || !from) return null;
+  const group = ++playerGroup;
+  const [book, cv] = from.video.refs[from.i].split(' ');
+  const chapter = Number(cv.split(':')[0]);
+  const inBible = isBibleHash(hash);
+  const item = ({ video, at }) => ({
+    id: video.v, start: at, recording: id, group, book: rec.name, inBible, begin: begin || from.video.refs[from.i], end,
+    songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter),
+    title: `${video.title}, read by ${rec.by}`, words: `${rec.by} ${video.title}`, found: false, canEdit: false,
+  });
+  const items = [item(from)];
+  if (!from.video.refs.includes(end)) { // the reading ends in the next day's video
+    const next = await Recordings.after(id, from.video.v);
+    if (next) items.push(item(next));
+  }
+  return items;
+}
+// No address, or one in the Bible: a chapter of the Bible, not a songbook's reading
+function isBibleHash(hash) {
+  return !hash || hash.startsWith(`#${BibleList.ID}&`);
+}
+
+// The recording in the player, while it's open: its item in the list, or null (a song playing, or none)
+function listeningItem() {
+  const item = queueItem();
+  return item?.recording && !document.getElementById('playerDock').hidden && window.player?.getPlayerState ? item : null;
+}
+// Moves the reader to a spot (from: Recordings.start or find) and keeps playing, or stays paused if it was.
+// The page follows along again from there. The reading it's for: the Bible (no hash), or a songbook's (hash: its
+// address there; begin and end: its first and last verses, and it stops after end).
+async function moveListen(from, { end, hash = null, begin } = {}) {
+  const item = listeningItem();
+  if (!item || !from) return;
+  const state = window.player.getPlayerState(); // 1 playing, 2 paused, 3 loading more of it
+  const ref = from.video.refs[from.i];
+  const [book, cv] = ref.split(' ');
+  const [chapter, verse] = cv.split(':').map(Number);
+  listen.stopAfter = hash ? end : null; // a songbook's reading stops after its last verse (again, if it already did)
+  listen.following = true;
+  listen.at = '';
+  if (from.video.v === item.id && [1, 2, 3].includes(state)) {
+    window.player.seekTo(from.at, true); // the same video: just a jump (a paused one stays paused)
+    // the recording in the list now stands for this reading: how ⏮ ⏭ go (its next day's video too), and the title
+    // and link of the one that's on (a next day's video waiting in Up next keeps its own chapter's)
+    const reading = { inBible: isBibleHash(hash), begin: begin || ref, end, ...(hash ? { songHash: hash } : {}) };
+    playerQueue.items.forEach(other => { if (other.group === item.group) Object.assign(other, reading); });
+    Object.assign(item, { songTitle: chapterName(book, chapter), songHash: hash || chapterLink(book, chapter) });
+    showPlayerQueue();
+  } else {
+    // another day's video (or one that hasn't started yet): it takes the recording's place in the list
+    const items = await recordingItems(item.recording, from, end, hash, begin);
+    if (!items || listeningItem() !== item) return; // closed, or something else put on, meanwhile
+    playSongNow(items, state === 1 || state === 3);
+  }
+  showListenVerse({ book, chapter, verse }); // lit now, even while paused
+}
+// In the Bible the reader reads on into the next day's video: once a day's video plays, the next day's is put
+// after it in the list, so the player goes on to it when this one ends (and the page turns with it). Not with
+// songs lined up after it in Up next: they play when this day's video ends.
+async function listenOnward(item) {
+  if (!item.inBible) return;
+  const at = playerQueue.items.indexOf(item);
+  if (linedUpAfter(item) >= 0) { // songs lined up since: a next day put in already makes way for them
+    if (playerQueue.items[at + 1]?.nextDay && playerQueue.items[at + 1].group === item.group) {
+      playerQueue.items.splice(at + 1, 1);
+      showPlayerQueue();
+    }
+    return;
+  }
+  if (item.onward) return;
+  item.onward = true; // asked once
+  if (playerQueue.items[at + 1]?.group === item.group) return; // already there (a chapter read over two days)
+  let added;
+  try {
+    const next = await Recordings.after(item.recording, item.id);
+    [added] = (next && await recordingItems(item.recording, next, next.video.refs.at(-1))) || [];
+  } catch (err) {
+    item.onward = false; // offline: asked again
+    return;
+  }
+  const now = playerQueue.items.indexOf(item);
+  if (!added || now < 0 || playerQueue.items[now + 1]?.group === item.group) return; // gone meanwhile, or put there
+  added.group = item.group; // one recording: moving the reader or Listen again takes both out together
+  added.nextDay = true; // put in only to read on: it makes way for songs lined up later
+  playerQueue.items.splice(now + 1, 0, added);
+  showPlayerQueue();
+}
+// In the Bible, another chapter opened while a recording of the Bible plays (its arrows, a swipe, the list): the
+// reader goes there too, from the chapter's start. Not when the page turned because the reader got there first,
+// and not a songbook's reading that's playing (looking something up in the Bible doesn't take it away).
+async function listenAlong(shown) {
+  const item = listeningItem();
+  if (!item?.inBible || !shown?.inBible || !shown.first) return;
+  const { book, chapter } = shown.first;
+  const at = Recordings.verseAt(item.recording, item.id, window.player.getCurrentTime());
+  const reading = at ? `${at.book} ${at.chapter}` : item.songTitle === chapterName(book, chapter) && `${book} ${chapter}`;
+  if (reading === `${book} ${chapter}`) return;
+  let from;
+  try {
+    from = await Recordings.start(item.recording, book, chapter, 1);
+  } catch (err) { return; } // offline: the reader stays where it was
+  if (window.readingShown !== shown) return; // already on to another chapter
+  moveListen(from, { end: lastVerse(book, chapter) });
+}
+// The chapter of the Bible on screen, { book, chapter }, or null (a song open, or a songbook's reading)
+function bibleChapterShown() {
+  const shown = window.readingShown;
+  if (!shown?.inBible || !shown.first || !location.hash.startsWith(`#${BibleList.ID}&r-`)) return null;
+  return shown.first;
+}
+// The chapter before or after one (step -1 or 1), { book, chapter }, going on into the next book; null past the ends
+function stepChapter(book, chapter, step) {
+  const books = Bible.books();
+  const n = books.findIndex(b => b.id === book);
+  if (chapter + step >= 1 && chapter + step <= books[n].chapters) return { book, chapter: chapter + step };
+  const other = books[n + step];
+  return other ? { book: other.id, chapter: step > 0 ? 1 : other.chapters } : null;
+}
+// ⏮ ⏭ while a recording is on. In the Bible they go by chapter: ⏭ to the next one, and ⏮ back to the start of
+// this one, or to the chapter before when this one has only just started (the first few seconds). The page turns
+// too when it's on the chapter being read, like the chapter arrows. But with songs lined up after it in Up next,
+// ⏭ goes on to them, as for any video. A songbook's reading: ⏮ starts it over, and ⏭ goes on to what's next in
+// the list, as for a song. A paused reader stays paused.
+// True when this took care of the button.
+function listenStep(step) {
+  const item = listeningItem();
+  if (!item || (!item.inBible && step > 0)) return false;
+  if (step > 0) {
+    let after = linedUpAfter(item);
+    if (after >= 0) {
+      // to the first song lined up. The recording's videos after this one, not played, are taken out, so ⏮ from the
+      // song comes back to this one, not to a day nobody heard.
+      for (let i = after - 1, at = playerQueue.items.indexOf(item); i > at; i--) {
+        if (playerQueue.items[i].group === item.group) { playerQueue.items.splice(i, 1); after--; }
+      }
+      playQueueAt(after, true);
+      return true;
+    }
+  }
+  listenStepTo(item, step);
+  return true;
+}
+// Where something lined up after a recording starts (a song in Up next, not the recording's own next day), or -1
+function linedUpAfter(item) {
+  const items = playerQueue.items;
+  for (let i = items.indexOf(item) + 1; i > 0 && i < items.length; i++) {
+    if (items[i].group !== item.group && playable(items[i])) return i;
+  }
+  return -1;
+}
+async function listenStepTo(item, step) {
+  const id = item.recording;
+  try {
+    if (!item.inBible) { // a songbook's reading, from its first verse again, stopping after its last
+      const [book, cv] = item.begin.split(' ');
+      const [chapter, verse] = cv.split(':').map(Number);
+      moveListen(await Recordings.start(id, book, chapter, verse), { end: item.end, hash: item.songHash, begin: item.begin });
+      return;
+    }
+    const seconds = window.player.getCurrentTime();
+    const here = Recordings.chapterAt(id, item.id, seconds);
+    if (!here) return;
+    const start = await Recordings.start(id, here.book, here.chapter, 1);
+    const into = start?.video.v === item.id ? seconds - start.at : Infinity; // seconds since it started
+    const to = step < 0 && into > 3 ? here : stepChapter(here.book, here.chapter, step);
+    if (!to) return; // before Genesis 1, or after Revelation 22
+    const from = to === here ? start : await Recordings.start(id, to.book, to.chapter, 1);
+    if (!from) {
+      notyf.info(`The recording doesn't read ${chapterName(to.book, to.chapter)}.`);
+      return;
+    }
+    if (listeningItem() !== item) return; // closed, or something else put on, meanwhile
+    const shown = bibleChapterShown();
+    if (to !== here && shown?.book === here.book && shown?.chapter === here.chapter) {
+      // the page turns, and listenAlong (when the chapter is on screen) has the reader start it
+      const translation = location.hash.match(/\?(\w+)$/)?.[1];
+      location.hash = chapterLink(to.book, to.chapter) + (translation ? '?' + translation : '');
+      return;
+    }
+    moveListen(from, { end: lastVerse(to.book, to.chapter) });
+  } catch (err) {} // offline: the reader stays where it was
+}
+// A tap on a verse while a recording is on: the reader goes to that verse. Not a tap that ends selecting words
+// to copy, or one on a link or button.
+document.addEventListener('click', async event => {
+  const p = event.target.closest?.('#song .reading-text p[data-verse]');
+  const item = p && listeningItem();
+  if (!item || event.target.closest('a, button') || String(window.getSelection?.() || '').trim()) return;
+  const { book, chapter, verse } = p.dataset;
+  let from;
+  try {
+    from = await Recordings.find(item.recording, `${book} ${chapter}:${verse}`, item.id);
+  } catch (err) { return; }
+  if (!from) {
+    notyf.info(`The recording doesn't read ${chapterName(book, Number(chapter))}:${verse}.`);
+    return;
+  }
+  // the reading tapped in: a songbook's (it stops after its last verse, again if it already did), or the Bible's
+  const shown = window.readingShown;
+  const ref = v => `${v.book} ${v.chapter}:${v.verse}`;
+  moveListen(from, shown?.inBible || !shown?.first ? { end: lastVerse(book, Number(chapter)) }
+    : { end: ref(shown.last), hash: location.hash, begin: ref(shown.first) });
+});
+
+// Four times a second while a recording plays: the verse being read, lit and in view
+function followListen() {
+  const item = queueItem();
+  const dock = document.getElementById('playerDock');
+  document.documentElement.classList.toggle('listening', !!listeningItem()); // verses can be tapped (a pointer)
+  if (!playerQueue.items.some(other => other.recording)) { // the player closed, or no recording in it now: stop asking
+    clearInterval(listen.timer);
+    listen.timer = null;
+    return;
+  }
+  if (!item?.recording || dock.hidden || window.player?.getPlayerState?.() !== 1) return;
+  if (window.player.getVideoData?.().video_id !== item.id) return; // the next video still loading
+  listenOnward(item);
+  const at = Recordings.verseAt(item.recording, item.id, window.player.getCurrentTime());
+  if (!at) return;
+  const key = `${at.book} ${at.chapter}:${at.verse}`;
+  if (key !== listen.at) {
+    const before = listen.at;
+    listen.at = key;
+    if (listen.stopAfter) {
+      // a songbook's reading is over: the player stops there, ready to go on if ▶ is pressed again
+      if (before === listen.stopAfter) {
+        listen.stopAfter = null;
+        window.player.pauseVideo();
+        return;
+      }
+      // moved past its end some other way (YouTube's own bar): it plays on from there, as the Bible
+      const last = Recordings.place(item.recording, item.id, listen.stopAfter);
+      if (last >= 0 && at.i > last) listen.stopAfter = null;
+    }
+    // In the Bible the player's title says the chapter being read, and a tap on it opens that chapter. A
+    // songbook's reading keeps its own (a tap opens it in the songbook), even once it plays on past its end.
+    if (!item.inBible) return showListenVerse(at);
+    const name = chapterName(at.book, at.chapter);
+    if (item.songTitle !== name) {
+      item.songTitle = name;
+      item.songHash = chapterLink(at.book, at.chapter);
+      showPlayerQueue();
+    }
+    // In the Bible, on the chapter just finished: the page turns with the reader, in the translation on screen.
+    // Not while a song is open instead.
+    const shown = bibleChapterShown();
+    const [bookBefore, cvBefore] = before.split(' ');
+    const chapterBefore = Number(cvBefore?.split(':')[0]);
+    if (listen.following && shown && before && (at.book !== bookBefore || at.chapter !== chapterBefore)
+      && shown.book === bookBefore && shown.chapter === chapterBefore) {
+      const translation = location.hash.match(/\?(\w+)$/)?.[1];
+      location.hash = chapterLink(at.book, at.chapter) + (translation ? '?' + translation : '');
+      return; // lit once the chapter is on screen
+    }
+  }
+  showListenVerse(at);
+}
+// The verse being read lit (only that one), and in view while following along
+function showListenVerse(at) {
+  const box = document.querySelector('#song .reading-text');
+  if (!box) return;
+  const p = box.querySelector(`p[data-book="${at.book}"][data-chapter="${at.chapter}"][data-verse="${at.verse}"]`);
+  box.querySelectorAll('p.verse-reading').forEach(other => { if (other !== p) other.classList.remove('verse-reading'); });
+  showFollowButton(box, !!p && !listen.following);
+  if (!p || p.classList.contains('verse-reading')) return;
+  p.classList.add('verse-reading');
+  if (listen.following) centerVerse(p, true); // a scroll of ours: only a finger, the wheel or a key stops following
+}
+// "Follow along", at the bottom with the chapter arrows: shown while listening once you've scrolled away
+function showFollowButton(box, show) {
+  let button = box.querySelector('.listen-follow');
+  if (!button && !show) return;
+  if (!button) {
+    let nav = box.querySelector('.reading-near');
+    if (!nav) { // a songbook's reading has no chapter arrows: the button gets the same floating row to itself
+      box.insertAdjacentHTML('beforeend', '<nav class="reading-near" aria-label="Listening"><span></span></nav>');
+      nav = box.querySelector('.reading-near');
+      floatNear(box.closest('.subcolumn'));
+    }
+    nav.firstElementChild.insertAdjacentHTML('afterend',
+      `<button type="button" class="btn btn-small listen-follow" onclick="followAlong()">${icon('play')} Follow along</button>`);
+    if (nav.children.length < 3) nav.insertAdjacentHTML('beforeend', '<span></span>'); // keeps it in the middle
+    button = box.querySelector('.listen-follow');
+  }
+  button.hidden = !show;
+}
+function followAlong() {
+  listen.following = true;
+  const p = document.querySelector('#song .reading-text p.verse-reading');
+  document.querySelector('#song .listen-follow')?.setAttribute('hidden', '');
+  if (p) centerVerse(p, true);
+}
+// Scrolling the reading yourself (a finger, the mouse wheel, the keys) stops following along
+['wheel', 'touchmove', 'keydown'].forEach(type => document.addEventListener(type, event => {
+  if (!listen.timer || !listen.following) return;
+  if (type === 'keydown' && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
+  if (!event.target.closest?.('#song')) return;
+  listen.following = false;
+}, { passive: true }));
 function readingLink(ref) {
-  return '#' + window.songbook._id + '&r-' + encodeURIComponent(ref);
+  return '#' + window.songbook._id + '&r-' + refInLink(ref);
 }
-// Which rows' links are the open reading's, to light them: the page's own link, or when no row has exactly
-// that, the same reading with something else after its ?, like a translation picked or a verse found (#160).
+// A reference as a link writes it (#173): spaces as underscores, and : , ; as they are, so the address reads
+// like the reference: #sb-bible&r-John_3:16. Anything else is coded as usual (an & or a ? would split the link).
+function refInLink(ref) {
+  return encodeURIComponent(String(ref).trim()).replace(/%20/g, '_').replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';');
+}
+// ...and back: the reference a link names
+function refFromLink(text) {
+  return decodeURIComponent(String(text).replace(/_/g, ' ')).trim();
+}
+// Which rows' links are the open reading's (or song's: the swipe finds its place this way too, #173), to light
+// them: the page's own link, or when no row has exactly that, the same reading with something else after its ?,
+// like a translation picked or a verse found (#160).
 // links: the list's row links. Gives a test for one link.
 function openReadingMatch(links) {
-  const open = decodeURIComponent(location.hash);
+  const plain = link => decodeURIComponent(link || '').replace(/_/g, ' '); // a space typed in the address is the same reference
+  const open = plain(location.hash);
   const bare = link => link.replace(/\?[^&]*$/, '');
-  const plain = link => decodeURIComponent(link || '');
   const exact = links.some(link => plain(link) === open);
   return link => (exact ? plain(link) === open : bare(plain(link)) === bare(open));
 }
@@ -3700,7 +4260,7 @@ async function editSongbook() {
     document.querySelectorAll('#songbook_content .song-filter, #songbook_content .filter-chips, #songbook_content .search-tips').forEach(el => el.classList.add('disabled-hidden'));
     // say why the search went away (UX audit #25)
     if (!document.querySelector('#songbook_header .edit-search-note')) {
-      searchInput.parentElement.insertAdjacentHTML('afterend', '<p class="edit-search-note">While you edit, the book shows all its songs, so all of them are saved. To find songs to add, search in Add songs.</p>');
+      searchInput.parentElement.insertAdjacentHTML('afterend', '<p class="edit-note edit-search-note">While you edit, the book shows all its songs, so all of them are saved. To find songs to add, search in Add songs.</p>');
     }
   };
 
@@ -4281,8 +4841,51 @@ async function saveSongbookFromEditor() {
     clearStickyError('save the songbook'); // an earlier failed try's message
   } catch (err) {
     window.songbookEditing = true;
+    // Someone saved this songbook while it was open here (#174): ask before this save replaces theirs. It used to
+    // say "Reload and try again", and a reload throws away the changes made here.
+    if (err?.status === 409 || err?.name === 'conflict') {
+      if (!await okToSaveOver()) return; // keep editing, changes and all
+      const titleEl = document.getElementById('songbook_title');
+      try {
+        titleEl.dataset.rev = (await db.get(titleEl.dataset.songbookId))._rev; // save over the newest version
+      } catch (getErr) {
+        reportDbError(getErr, 'save the songbook', { stay: true });
+        return;
+      }
+      return saveSongbookFromEditor();
+    }
     reportDbError(err, 'save the songbook', { stay: true }); // the editor stays open with the changes
   }
+}
+// Asked when Save finds a newer version of the songbook than the one the edit started from (#174)
+async function okToSaveOver() {
+  const dialog = new TaskDialog('Save over their changes?');
+  const go = await dialog.run({
+    text: "This songbook was saved by someone else while you were editing. Save yours in its place? Theirs is kept in Old versions (in the songbook's Info), so it isn't lost.",
+    submit: 'Save mine', cancel: 'Keep editing',
+    action: () => true,
+  });
+  if (go === null) return false;
+  dialog.close();
+  return true;
+}
+// Someone saved the songbook that is open in Edit here (#174), on another device or in another tab. A sync
+// reloads a songbook you are only looking at, but here that would throw away your changes, so the editor stays
+// as it is and a note under the title says what happened. Save asks before it replaces their version, and
+// Reset starts over from it.
+function songbookChangedWhileEditing(doc) {
+  const who = doc.editedBy === window.user?._id ? 'You' : escapeHtml(personName(doc.editedBy));
+  const where = doc.editedBy === window.user?._id ? ' on another device or tab' : '';
+  const text = `${who} saved this songbook${where} while you were editing. Your changes here are kept. Save asks before it replaces that version, and Reset starts over from it.`;
+  let note = document.querySelector('#songbook_content .edit-changed-note');
+  if (!note) {
+    // on its own line under the search row (the note on why search is gone sits in that row)
+    const row = document.querySelector('#songbook_content .search')?.closest('.search-row');
+    row?.insertAdjacentHTML('afterend', '<p class="edit-note edit-changed-note" role="status"></p>');
+    note = document.querySelector('#songbook_content .edit-changed-note');
+  }
+  if (note) note.innerHTML = text;
+  notyf.info(`${who} saved this songbook. Your changes are kept.`, 'var(--songList-color)');
 }
 
 // A part being edited, as the song keeps it: <line>s, a chord line folded into the line under it as <c>s.
@@ -4581,6 +5184,8 @@ async function prepExport() {
   const progressText = document.getElementById('pdf_progress_text');
   progressBar.style.width = '0%';
   progressText.textContent = '0%';
+  // A book opened for export doesn't keep the last book's font warning (#161)
+  window.exportFontsMissing = null;
   // No PDF yet: the big Download button waits, and the Preview's is empty
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
@@ -4624,7 +5229,16 @@ async function prepExport() {
       } else if (e.data[0] === 'progress') {
         progressBar.style.width = e.data[1];
         progressText.textContent = e.data[1];
+      } else if (e.data[0] === 'script-fonts') { // Hindi or Arabic fonts that couldn't load for this export (#161)
+        window.exportFontsMissing = e.data[1];
+        exportScriptNote();
       }
+    };
+    // The PDF maker couldn't start, or stopped on an error. On an old device it can't load at all (its PDF library
+    // needs Safari 15.4 or newer): say so, instead of leaving the export waiting with no PDF.
+    pdfFormatter.onerror = function(e) {
+      console.warn('The PDF maker stopped:', e.message);
+      notyf.error("The PDF couldn't be made. If this keeps happening, update this device's browser, or try another device.");
     };
   }
 
@@ -4812,19 +5426,24 @@ function exportInfo(pages) {
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
 }
-// The PDF's built-in fonts have no Hindi (Devanagari) or Arabic letters, so those print as the wrong symbols (#90). Until
-// it can print them, the export says which songs have them.
+// The PDF prints Hindi (Devanagari) and Arabic letters with fonts of their own (#161), which pdfformatter.js loads
+// when a book has those letters. Offline, on a device that never saved them, they can't load, and those letters
+// come out as the wrong symbols: then the export says which songs have them. The PDF maker says which fonts were
+// missing for this export (exportFontsMissing, set by its 'script-fonts' message).
 function exportScriptNote() {
   const note = document.getElementById('export_script_note');
   const ob = window.exportObject;
   if (!note || !ob) return;
   const docs = Array.isArray(ob.songs) ? ob.songs.map(song => song.doc).filter(Boolean) : [ob];
-  const found = docs.filter(doc => scriptLangs(doc).length);
+  // only the songs whose letters lost their font: Arabic songs when the Arabic font is missing, Hindi for Hindi
+  const missing = window.exportFontsMissing || [];
+  const lost = [missing.some(name => /Arabic/.test(name)) && 'ar', missing.some(name => /Devanagari/.test(name)) && 'hi'];
+  const found = docs.filter(doc => scriptLangs(doc).some(lang => lost.includes(lang)));
   note.hidden = !found.length;
   if (!found.length) return;
   const names = found.slice(0, 3).map(doc => `"${doc.title}"`).join(', ') + (found.length > 3 ? ` and ${found.length - 3} more` : '');
   note.textContent = `${found.length === 1 ? '1 song has' : `${found.length} songs have`} Hindi or Arabic letters (${names}). `
-    + "The PDF can't print those letters yet: they come out as the wrong symbols.";
+    + "Their fonts couldn't load, so those letters come out as the wrong symbols. Export again once you're online.";
 }
 // Brings the stand-ins in line with the fields: after a click, a Format, Paste, or any change
 function syncExportForm() {
@@ -5045,8 +5664,24 @@ function read_config_form(){
   }
   return new_opts;
 }
-// The id of the row before or after the open one in a list (a songbook's songs, or the songbooks), as the
-// list shows it now; section headings and readings are skipped. null at either end.
+// The link of the row before or after the open one in the songbook's list, as the list shows it now (#173): a
+// song, a reading, a chapter of the Bible or a verse its search found. Rows are found by their links, not their
+// ids, since a reading has no id of its own: it's a line in a songbook, and a chapter of the Bible isn't saved
+// anywhere. Its link is all it has. A song's link ends in its id, so songs go just as they did before.
+// Section headings and notes are skipped (nothing to open). null at either end.
+// It starts from the open row, which is already lit (updateAllLinks), and steps to the one beside it, so a
+// list of 1,400 songs is no slower than a list of 10.
+function neighborLink(before) {
+  let li = document.querySelector('#songbook_content ul.list > li.song-highlight');
+  while (li && (li = before ? li.previousElementSibling : li.nextElementSibling)) {
+    if (li.dataset.songId === 'section') continue;
+    const link = li.querySelector('a')?.getAttribute('href');
+    if (link) return link;
+  }
+  return null;
+}
+// The id of the songbook before or after the open one in the Songbooks list, as the list shows it now. null
+// at either end.
 function neighborRow(listSel, idKey, currentId, before) {
   const ids = [...document.querySelectorAll(`${listSel} > li`)].map(li => li.dataset[idKey]).filter(id => id && !isBookExtra(id));
   const at = ids.indexOf(currentId);
@@ -5256,11 +5891,15 @@ function makeDraggable(dragEl, dragAction, dragSide='right') {
         // a swipe right goes back (the one before), a swipe left goes on (the one after); past either end, up
         const back = dx > 0;
         const songView = dragEl.id === 'song';
-        const neighbor = songView ? neighborRow('#songbook_content ul.list', 'songId', window.song._id, back)
-                                  : neighborRow('#songbooks_container ul.list', 'songbookId', window.songbook._id, back);
+        // a song or a reading: the next row's own link; in the Bible, the next chapter, the same as its buttons,
+        // whatever a search lists (#173); a songbook: the next songbook
+        const bibleNear = songView && window.songbook?._id === 'sb-bible' && window.readingShown?.near;
+        const neighbor = bibleNear ? (back ? bibleNear.before : bibleNear.after)
+                       : songView ? neighborLink(back)
+                       : neighborRow('#songbooks_container ul.list', 'songbookId', window.songbook._id, back);
         if (neighbor) {
           row.style.transform = back ? 'translate3d(-100%, 0, 0)' : 'translate3d(100%, 0, 0)';
-          location.hash = songView ? '#' + formatSbID(window.songbook._id) + '&' + neighbor : '#' + neighbor;
+          location.hash = songView ? neighbor : '#' + neighbor;
         } else {
           location.hash = songView ? '#' + formatSbID(window.songbook._id) : '#songbooks';
         }
@@ -5601,8 +6240,6 @@ function nextSongRev() { stepSongRev(-1); }
 // both can be open, and it keeps playing while you move between songs. It has three looks: a floating
 // window ('dialog'), a pill beside the floating button ('pill'), and a tab tucked on the screen's edge
 // ('tab'). Only CSS changes between them: YouTube's iframe is never moved, so it never reloads.
-const youtubeIds = links => links.map(link => link.match(/(be\/|v\=)([-\w]+)\S/)[0].replace('be/','').replace('v=',''));
-
 function setPlayerLook(look, side) {
   const dock = document.getElementById('playerDock');
   if (look === 'tab') {
@@ -5631,7 +6268,6 @@ function setPlayerLook(look, side) {
   if (look === 'pill') placePill(true);
   dock.dataset.look = look;
   if (look === 'pill') dock.landTimer = setTimeout(() => { dock.dataset.landed = ''; }, 200); // after the .18s rise
-  document.body.classList.toggle('player-pill', !dock.hidden && look === 'pill');
   if (look === 'dialog') {
     // back on screen: where it was, pulled in from any edge it was flung past
     const m = new DOMMatrixReadOnly(getComputedStyle(dock).transform);
@@ -5692,11 +6328,19 @@ function playerDockFlung(x) {
   return false;
 }
 
+// ✕ stops it, and the list is gone: it was for listening now (#152)
 function closePlayer() {
   pauseVideo();
+  // stop too: a pause that comes while a video is still starting up can be ignored, and it would play on with the
+  // window gone
+  try { window.player?.stopVideo?.(); } catch (error) { /* not ready yet: nothing is playing */ }
   const dock = document.getElementById('playerDock');
   dock.hidden = true;
-  document.body.classList.remove('player-pill');
+  playerQueue.items = [];
+  playerQueue.index = 0;
+  playerQueue.closes++; // a search still running for the list just closed adds nothing when it comes back
+  dock.querySelector('.player-search').hidden = true;
+  dock.querySelector('.player-next').open = false; // the next list starts folded shut
 }
 
 // a sideways swipe on the pill tucks it into a tab on that side, low on the screen
@@ -5764,148 +6408,888 @@ function closePlayer() {
   }, true);
 })();
 
-// the title in the player opens the song that's playing
-function openPlayingSong() {
-  const hash = document.getElementById('playerDock').dataset.songHash;
-  if (hash && location.hash !== hash) location.hash = hash;
+// A song's own YouTube links, from the song itself (#152: a song in a songbook or in Up next isn't the one on
+// screen, so it can't go by window.youtube_links). Each video once, in the order they're written.
+function songLinkIds(doc) {
+  // its words and comments, and its introduction and copyright, where some churches put the link (an old song may
+  // keep its words as one piece of text)
+  const text = JSON.stringify([doc?.content ?? '', doc?.introduction ?? '', doc?.copyright ?? '']);
+  // A song's lines are saved as page code, so a typed & is kept as &amp; (in ?app=desktop&v=…). "videoseries"
+  // (in a playlist's embed link) is eleven letters long but not a video. Capitals don't matter in the address.
+  // The privacy-mode embed (youtube-nocookie.com/embed/…), a live video's link (youtube.com/live/…) and the old
+  // youtube.com/v/… are found too.
+  const ids = [...text.matchAll(/youtu(?:\.be\/|be(?:-nocookie)?\.com\/(?:watch\?(?:[^\s"&]*&(?:amp;)?)*v=|embed\/|shorts\/|live\/|v\/))(?!videoseries)([-\w]{11})/gi)].map(m => m[1]);
+  return [...new Set(ids)];
 }
 
-// A song's own YouTube links; or, for a song with none, the top results of a YouTube search for its title
-// and authors (#151), done by the analytics Apps Script (analytics-backend/Youtube.gs), which keeps them a
-// month. Here they're kept for the visit, so ▶ again doesn't ask again.
+// The words a YouTube search sends for a song (#152): its title without notes in brackets ("(CH 642)"), its
+// first author only, and "lyrics". All the authors, word for word ("Dallan Forgaill (6th century) ..."), found
+// hymn-history talks and sheet music more than videos a group can sing along to.
+function songSearchWords(song, lyrics = true) {
+  // Brackets inside brackets go too ("A (b (c) d) e" is "A e"): the innermost pair goes first, again and again.
+  // A bracket that never closes takes the rest with it, and a stray closing one is dropped. This is only the
+  // starting words: what someone types in a search box goes to YouTube as it is.
+  const plain = text => {
+    let words = String(text ?? ''), before;
+    do {
+      before = words;
+      words = words.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, ' ');
+    } while (words !== before);
+    return words.replace(/[([].*$/, ' ').replace(/[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+  const authors = Array.isArray(song?.authors) ? song.authors : String(song?.authors ?? '').split(/[;\n]/); // old imports keep one string (a comma may be "Wesley, Charles")
+  const author = authors.map(plain).find(Boolean) || '';
+  const title = plain(song?.title);
+  // a song with no title or author words gives none: "lyrics" alone would spend a search on random videos
+  if (!title && !author) return '';
+  return [title, author, lyrics ? 'lyrics' : ''].filter(Boolean).join(' ');
+}
+// The language YouTube should favor for a song: its own first language, else the church's usual one (#90)
+function songSearchLang(song) {
+  return songLangs(song)[0] || churchLang();
+}
+
+// A YouTube search (#151), done by the analytics Apps Script (analytics-backend/Youtube.gs), which keeps the
+// answers a month and counts the day's searches. Here answers are kept for the visit too, so asking again is free.
+// Gives back [{ videoId, title }].
 const youtubeSearches = {};
-async function songVideoIds(song, button) {
-  const own = youtubeIds(window.youtube_links || []);
-  if (own.length) return { ids: own, found: false };
-  if (youtubeSearches[song._id]) return youtubeSearches[song._id];
+const youtubeAsking = {}; // searches on their way
+// a search that couldn't reach the script (offline, a broken answer) says so in plain words, not "Failed to fetch"
+const plainSearchError = err => (err instanceof TypeError || err instanceof SyntaxError ? new Error("Couldn't reach YouTube search. Try again later.") : err);
+async function searchYouTube(words, lang, button) {
+  if (!String(words || '').trim()) throw new Error("This song has no title to search YouTube for.");
+  const key = `${words.toLowerCase()}|${lang || ''}`;
+  if (youtubeSearches[key]) return youtubeSearches[key];
+  // a second tap while the first is still asking gets the same answer: one search, not two from the day's 90
+  if (youtubeAsking[key]) return youtubeAsking[key].catch(err => { throw plainSearchError(err); });
   if (!navigator.onLine) throw new Error("You're offline, so YouTube can't be searched.");
-  const authors = Array.isArray(song.authors) ? song.authors.join(' ') : '';
   button?.classList.add('searching');
-  try {
+  youtubeAsking[key] = (async () => {
     const response = await fetch(window.analyticsURL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // no CORS preflight, which Apps Script can't answer
-      body: JSON.stringify({ action: 'search', query: `${String(song.title || '')} ${authors}`.trim() }),
+      body: JSON.stringify({ action: 'search', query: words, lang }),
     });
     const answer = await response.json();
     if (answer.error) throw new Error(answer.error);
     const results = (answer.results || []).filter(result => /^[-\w]{11}$/.test(result.videoId));
-    if (!results.length) throw new Error('YouTube found no videos for this song.');
-    return youtubeSearches[song._id] = {
-      ids: results.map(result => result.videoId),
-      titles: Object.fromEntries(results.map(result => [result.videoId, result.title])), // shown before play
-      found: true,
-    };
+    if (!results.length) throw new Error('YouTube found no videos for that.');
+    results.forEach(result => { videoTitles[result.videoId] ||= Promise.resolve(result.title); });
+    return youtubeSearches[key] = results;
+  })();
+  try {
+    return await youtubeAsking[key];
   } catch (err) {
-    throw err instanceof TypeError || err instanceof SyntaxError ? new Error("Couldn't reach YouTube search. Try again later.") : err;
+    throw plainSearchError(err);
   } finally {
+    delete youtubeAsking[key]; // a failed search can be tried again
     button?.classList.remove('searching');
   }
 }
 
-// "Keep this video" (the player, on found videos): the song gets the playing video as a comment line, the
-// way links are written in songs, so it plays that from now on without a search
-async function keepFoundVideo() {
-  const dock = document.getElementById('playerDock');
-  const videoId = window.player?.getVideoData?.()?.video_id;
-  if (!videoId) return;
-  try {
-    const doc = await db.get(dock.dataset.songId);
-    if (!canEdit(doc)) throw new Error("You're not allowed to change this song.");
-    if (!Array.isArray(doc.content)) throw new Error("This song can't take a link here. Add it in the editor.");
-    doc.content.push([{ type: 'comment' }, ['https://www.youtube.com/watch?v=' + videoId]]);
-    await saveWithHistory(savedByMe(doc));
-    logData('video-keep', `${doc._id} ${videoId}`);
-    delete youtubeSearches[doc._id];
-    dock.classList.remove('found');
-    notyf.success('Kept: this song now plays that video.');
-  } catch (err) {
-    notyf.error(err.message || String(err));
-  }
+// A song's videos: its own links; or, for a song with none, the top results of a YouTube search (#151). found:
+// they came from the search (the player says so, as YouTube's rules want, and offers Keep this video).
+async function songVideoIds(song, button) {
+  const own = songLinkIds(song);
+  if (own.length) return { ids: own, found: false };
+  const results = (await searchYouTube(songSearchWords(song), songSearchLang(song), button)).slice(0, 5);
+  return { ids: results.map(result => result.videoId), found: true };
 }
 
-async function loadSongPlayer(event) {
-  const dock = document.getElementById('playerDock');
-  const song = window.song, hash = location.hash; // as when ▶ was pressed, even if a search takes a moment
-  let videos;
-  try {
-    videos = await songVideoIds(song, event?.currentTarget);
-  } catch (err) {
-    logData('video-search', `${song._id}: ${err.message}`); // analytics: searches that found nothing too
-    notyf.error(err.message);
-    return;
+// A video's title, for the ones a song saves only as a link: YouTube's oEmbed answers any page, with no key and
+// no daily limit. Kept for the visit. An empty title if it can't be had (offline, or the video is gone).
+// At most 4 are asked at once, so a long songbook doesn't send YouTube 60 requests together; the rest wait their
+// turn. One that fails for want of a connection is tried again once the browser is back online, not on every redraw.
+const videoTitles = {};
+const titleAsk = { running: 0, waiting: [], retry: new Set() };
+function videoTitle(id) {
+  return videoTitles[id] ||= new Promise(resolve => {
+    titleAsk.waiting.push(() => fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`)
+      .then(response => (response.ok ? response.json() : {}))
+      .then(answer => String(answer.title || ''))
+      .catch(() => { titleAsk.retry.add(id); return ''; }) // no connection: asked again when it's back
+      .then(resolve));
+    askNextTitles();
+  });
+}
+function askNextTitles() {
+  while (titleAsk.running < 4 && titleAsk.waiting.length) {
+    titleAsk.running++;
+    titleAsk.waiting.shift()().finally(() => { titleAsk.running--; askNextTitles(); });
   }
-  logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
-  const ids = videos.ids;
-  const sameSong = dock.dataset.songId === song._id && dock.dataset.ids === ids.join(' ');
-  dock.dataset.songId = song._id;
-  dock.dataset.ids = ids.join(' ');
-  dock.dataset.songHash = hash;
-  dock.classList.toggle('found', videos.found); // "Results from YouTube", and Keep for those who can edit
-  dock.classList.toggle('can-keep', videos.found && canEdit(song));
-  dock.querySelector('.player-title').textContent = song.title;
-  const wasHidden = dock.hidden;
-  dock.hidden = false;
-  if (wasHidden) {
+}
+window.addEventListener('online', () => {
+  if (!titleAsk.retry.size) return;
+  titleAsk.retry.forEach(id => delete videoTitles[id]);
+  titleAsk.retry.clear();
+  if (!document.getElementById('playerDock')?.hidden) showPlayerQueue(); // the list asks for them again
+});
+
+// ---- The player's list: the song that's on, and Up next (#152) ----
+// yCanta keeps the list and loads one video at a time, rather than handing YouTube a playlist: once a video had
+// played, a new playlist (loadPlaylist/cuePlaylist) often kept showing the old video, or failed ("invalid parameter").
+// Each video in it is { id (YouTube's), title, songId, songTitle, songHash (the address that opens the song),
+// words (the song's title and first author, for Search more, and for Open in YouTube when there's no video), lang,
+// found (from a YouTube search), canEdit (the song), group (the videos added together, one song's), book (the songbook being played),
+// none (a songbook's song that's listed and skipped), skip (why: "No video", "Rejected", "Deleted"), broken (YouTube
+// can't play it here), retried (tried a second time after YouTube's error 5), and for a Bible recording's chapter
+// (#173, recordingItems) start (the second it starts at), recording (the recording's id), inBible, begin and end }.
+// index: the one on. Before it: the ones played (⏮ goes back to them). After it: Up next.
+// Closing the player empties it: it's for listening now, not a saved list.
+// closes: how many times the player was closed (a search that took a while checks it wasn't closed meanwhile).
+// started: whether the video on was asked to play, or only made ready. startWhenReady: a video asked to play
+// before YouTube's player was ready; it plays once it is.
+// choices: how many times someone picked what plays (a ▶, a songbook's ▶, Listen, a tap in Up next, ⏮ ⏭), so a
+// song's ▶ whose search comes back late doesn't push aside something picked after it.
+const playerQueue = { items: [], index: 0, loop: false, closes: 0, choices: 0, started: false, startWhenReady: false };
+let playerGroup = 0;
+const queueItem = () => playerQueue.items[playerQueue.index];
+// broken: YouTube said it can't play here (taken down, private, not allowed on other sites)
+const playable = item => !!(item && item.id && !item.none && !item.broken);
+
+// A song's videos, as items for the list. hash: the address that opens the song (in the songbook it was played from)
+function songQueueItems(song, ids, { found = false, hash = '', book = '' } = {}) {
+  const group = ++playerGroup;
+  const base = {
+    // the address without "?edit": tapping the player's title opens the song to read, not an editor again
+    songId: song._id, songTitle: String(song.title || '(no title)'), songHash: hash.replace(/\?[^&]*/g, '') || `#sb-allSongs&${song._id}`,
+    words: songSearchWords(song, false), lang: songSearchLang(song), canEdit: canEdit(song), group, book,
+  };
+  return ids.map(id => ({ ...base, id, found, title: '' }));
+}
+
+// The player on screen, as the floating window. It's made the first time: YouTube's code loads only then.
+function openPlayer() {
+  const dock = document.getElementById('playerDock');
+  if (dock.hidden) {
+    dock.hidden = false;
     // a fresh start: the floating window, at the top middle like the Info window
     dock.dataset.look = 'dialog';
     dock.style.transform = `translate3d(calc(50vw - 50%), 4rem, 0)`;
   }
   setPlayerLook('dialog');
-
-  // Already a player: swap this song's videos in. A playing one goes straight on to the new song.
-  if (window.player?.cueVideoById) {
-    if (!sameSong) setPlayerQueue(ids, videos.titles, window.player.getPlayerState?.() === 1);
-    return;
-  }
-  setPlayerQueue(ids, videos.titles, false, false); // the player starts it when it's ready (onPlayerReady)
-
-  // Helper function to create YouTube player
-  const createYouTubePlayer = () => {
-    return new YT.Player('player', {
+  // window.player is the page's <div id="player"> until YouTube's player takes its place: only that one has getPlayerState
+  if (window.player?.getPlayerState || window.playerStarting) return;
+  window.playerStarting = true; // a second ▶ while YouTube's code loads doesn't make a second player
+  // If YouTube's code only half loads (a weak connection), the player never gets ready. After a while we give up,
+  // so the next ▶ tries again instead of waiting forever.
+  const tries = openPlayer.tries = (openPlayer.tries || 0) + 1;
+  const giveUp = () => {
+    if (!window.playerStarting || openPlayer.tries !== tries) return;
+    window.playerStarting = false;
+    document.getElementById('yt_script')?.remove();
+    if (!window.YT?.Player) window.YT = undefined; // YouTube's code only loads again once its half-made YT is gone
+    // a player that never got ready: put back the empty spot it takes, for the next one
+    const spot = document.getElementById('player');
+    if (spot && spot.tagName !== 'DIV') spot.replaceWith(Object.assign(document.createElement('div'), { id: 'player' }));
+    window.player = undefined;
+    notyf.error("Couldn't load YouTube's player. Check the internet and try again.");
+  };
+  setTimeout(giveUp, 20000);
+  const make = () => {
+    window.player = new YT.Player('player', {
       height: '',
       width: '100%',
       host: 'http://www.youtube-nocookie.com',
       playerVars: { 'autoplay': 0, 'controls': 1 },
       events: {
         'onReady': onPlayerReady,
-        'onStateChange': onPlayerStateChange
+        'onStateChange': onPlayerStateChange,
+        'onError': onPlayerError,
       }
     });
   };
+  if (window.YT?.Player) return make();
+  const script = document.createElement('script');
+  script.id = 'yt_script';
+  script.src = "https://www.youtube.com/iframe_api";
+  script.onload = () => {
+    const ready = () => {
+      if (!window.playerStarting || openPlayer.tries !== tries) return; // given up
+      window.YT?.Player ? make() : setTimeout(ready, 100);
+    };
+    ready();
+  };
+  script.onerror = () => {
+    window.playerStarting = false;
+    script.remove();
+    notyf.error("Couldn't load YouTube's player. Check the internet and try again.");
+  };
+  document.head.appendChild(script);
+}
 
-  // Load YouTube API if not already loaded
-  const loadYouTubeAPI = () => {
-    return new Promise((resolve) => {
-      if (!document.getElementById('yt_script')) {
-        const script = document.createElement('script');
-        script.id = 'yt_script';
-        script.src = "https://www.youtube.com/iframe_api";
-        document.head.appendChild(script);
+// ▶ under a song's title: this song, now. Up next stays as it was.
+async function loadSongPlayer(event) {
+  const song = window.song, hash = location.hash; // as when ▶ was pressed, even if a search takes a moment
+  const dock = document.getElementById('playerDock');
+  // already on: just show the player, and if its video has ended, play it again from the start
+  if (!dock.hidden && queueItem()?.songId === song._id) {
+    openPlayer();
+    if (window.player?.getPlayerState?.() === 0) {
+      playerQueue.choices++;
+      playQueueAt(playerQueue.index, true);
+    }
+    return;
+  }
+  const closes = playerQueue.closes, choice = ++playerQueue.choices;
+  let videos;
+  try {
+    videos = await songVideoIds(song, event?.currentTarget);
+  } catch (err) {
+    logData('video-search', `${song._id}: ${err.message}`); // analytics: searches that found nothing too
+    notyf.error(escapeHtml(err.message));
+    return;
+  }
+  if (playerQueue.closes !== closes) return; // the player was closed while YouTube was searched: it stays closed
+  if (playerQueue.choices !== choice) return; // something else was picked to play meanwhile: that one stays on
+  logData(videos.found ? 'video-search' : 'video-play', song._id); // analytics: which songs people listen to
+  playSongNow(songQueueItems(song, videos.ids, { found: videos.found, hash }));
+}
 
-        script.onload = () => {
-          // Wait for YT.Player to be available
-          const checkYT = () => {
-            if (typeof YT !== 'undefined' && YT.Player) {
-              resolve();
-            } else {
-              setTimeout(checkYT, 100);
-            }
-          };
-          checkYT();
-        };
-      } else {
-        resolve();
+// Play these now (a song's ▶, or Listen in a songbook's video picker), in place of the rest of the song that's
+// on. The ones played before it and Up next stay. With the player closed, they're the whole list.
+// start: play it right away (Listen's tap). Otherwise it plays straight on only if a video was playing; if not,
+// it waits for ▶ in the player, as a song's ▶ always has.
+function playSongNow(items, start = false) {
+  const dock = document.getElementById('playerDock');
+  const wasPlaying = start || (!dock.hidden && window.player?.getPlayerState?.() === 1);
+  if (dock.hidden || !playerQueue.items.length) {
+    playerQueue.items = items;
+    playerQueue.index = 0;
+  } else {
+    const at = playerQueue.index, group = queueItem()?.group;
+    let end = at;
+    while (end < playerQueue.items.length && playerQueue.items[end].group === group) end++;
+    playerQueue.items.splice(at, end - at, ...items);
+  }
+  openPlayer();
+  playQueueAt(playerQueue.index, wasPlaying);
+}
+
+// "+ Up next" under a song's title, while the player is open: the song goes at the end of the list. All of its
+// own videos (take out the ones you don't want), or, for a song with none, YouTube's top result.
+async function addSongToQueue(event) {
+  const song = window.song, hash = location.hash;
+  const dock = document.getElementById('playerDock');
+  if (dock.hidden || !playerQueue.items.length) return loadSongPlayer(event); // nothing on: it just plays
+  if (event?.currentTarget?.classList.contains('searching')) return; // a second tap while the first searches
+  // already waiting in Up next (a quick second tap, or a song added before): not twice
+  if (playerQueue.items.slice(playerQueue.index + 1).some(item => item.songId === song._id && !item.none)) {
+    notyf.success(`Already in Up next: ${escapeHtml(song.title || 'this song')}`);
+    return;
+  }
+  const closes = playerQueue.closes;
+  let ids = songLinkIds(song), found = false;
+  if (!ids.length) {
+    try {
+      ids = [(await searchYouTube(songSearchWords(song), songSearchLang(song), event?.currentTarget))[0].videoId];
+      found = true;
+    } catch (err) {
+      notyf.error(escapeHtml(err.message));
+      return;
+    }
+  }
+  if (playerQueue.closes !== closes) return; // the player was closed while YouTube was searched
+  const at = playerQueue.items.length;
+  const atEnd = nextPlayable(playerQueue.index, 1, false) < 0; // nothing left to play (skipped songs don't count)
+  playerQueue.items.push(...songQueueItems(song, ids, { found, hash }));
+  logData('video-queue', song._id);
+  // the list had played to its end: this one starts (the tap is the go-ahead)
+  if ((window.player?.getPlayerState?.() === 0 || queueItem()?.broken) && atEnd) { // ended, or stopped on one that can't play
+    playQueueAt(nextPlayable(at - 1, 1, false), true);
+  } else {
+    showPlayerQueue();
+  }
+  notyf.success(`Added to Up next: ${escapeHtml(song.title)}`);
+}
+
+// The video at index on screen: playing it (start) or ready to play
+function playQueueAt(index, start) {
+  const items = playerQueue.items;
+  if (!items.length) return;
+  playerQueue.index = Math.min(Math.max(index, 0), items.length - 1);
+  const item = queueItem();
+  playerQueue.started = !!start;
+  playerQueue.jumpedAt = Date.now(); // an "ended" from the video before, arriving just after this, is ignored
+  if (!window.player?.cueVideoById) playerQueue.startWhenReady = !!start; // YouTube's player is still loading
+  else if (playable(item)) {
+    // a Bible recording's chapter starts part way into its video (#173)
+    const video = item.start ? { videoId: item.id, startSeconds: item.start } : item.id;
+    if (start) window.player.loadVideoById(video);
+    else window.player.cueVideoById(video);
+  }
+  showPlayerQueue();
+}
+// The next video that can play after i (step 1) or before it (step -1), or -1. Past the list's end it goes
+// around to the other end only when wrap is on. A songbook's song with no video is passed over.
+function nextPlayable(i, step, wrap) {
+  const items = playerQueue.items, n = items.length;
+  for (let k = 1; k <= n; k++) {
+    const raw = i + step * k;
+    if ((raw < 0 || raw >= n) && !wrap) return -1;
+    const j = ((raw % n) + n) % n;
+    if (playable(items[j])) return j;
+  }
+  return -1;
+}
+// ⏭ goes around from the end of the list to its start; a video that ends goes on to the next only up to the end,
+// unless 🔁 is on. ⏮ on the first video starts it again from the beginning, as most players do.
+// A Bible recording goes by chapter instead (listenStep, #173).
+function playerPrev() {
+  playerQueue.choices++;
+  if (listenStep(-1)) return;
+  const j = nextPlayable(playerQueue.index, -1, false);
+  if (j >= 0) return playQueueAt(j, true);
+  if (!playable(queueItem()) || !window.player?.seekTo) return;
+  window.player.seekTo(0, true);
+  window.player.playVideo();
+}
+function playerNext() { playerQueue.choices++; if (listenStep(1)) return; const j = nextPlayable(playerQueue.index, 1, true); if (j >= 0) playQueueAt(j, true); }
+
+// What the player shows for the video that's on, and Up next
+function showPlayerQueue() {
+  const dock = document.getElementById('playerDock');
+  const { items, index } = playerQueue;
+  const item = queueItem();
+  // the count leaves out the songs that are skipped (no video, rejected, deleted): "2/4", not "3/5"
+  const count = dock.querySelector('.player-count');
+  const counted = items.filter(other => !other.none);
+  if (count) count.textContent = counted.length > 1 ? `${counted.indexOf(item) + 1}/${counted.length}` : '';
+  // "Playing <songbook>" while the songbook's songs are in the list, even when Listen or a song's ▶ is on in between
+  const book = item?.book || items.find(other => other.book)?.book;
+  dock.querySelector('.player-head').textContent = book ? `Playing ${book}` : 'Playing';
+  dock.querySelector('.player-title').textContent = item?.songTitle || '';
+  // the video's title: from the search or YouTube's oEmbed (known before it plays), else from YouTube once it's loaded
+  const fromYouTube = window.player?.getVideoData?.();
+  const title = item?.title || (item && fromYouTube?.video_id === item.id ? fromYouTube.title : '') || '';
+  // two places: under the video in the window, beside the song's title in the pill
+  dock.querySelectorAll('.player-video-title').forEach(el => { el.textContent = title; });
+  if (item && !item.title && playable(item)) videoTitle(item.id).then(found => { if (found && !item.title) { item.title = found; showPlayerQueue(); } });
+  dock.classList.toggle('found', !!item?.found); // "Results from YouTube", and Keep for those who can edit
+  dock.classList.toggle('can-keep', !!(item?.found && item.canEdit));
+  const open = dock.querySelector('.player-youtube');
+  if (open) open.href = youTubeLink(item);
+  // A Bible recording (#173) has no "Search more": other videos of a day's reading aren't what you're after
+  const more = dock.querySelector('.player-more [onclick="toggleSearchMore()"]');
+  if (more) more.hidden = !!item?.recording;
+  if (item?.recording) dock.querySelector('.player-search').hidden = true;
+  // ...and its ⏮ ⏭ go by chapter in the Bible (listenStep), ⏭ only until a song is lined up after it
+  const byChapter = !!(item?.recording && item.inBible);
+  dock.querySelectorAll('[onclick="playerPrev()"]').forEach(b => { b.ariaLabel = byChapter ? 'Previous chapter' : 'Previous video'; });
+  dock.querySelectorAll('[onclick="playerNext()"]').forEach(b => { b.ariaLabel = byChapter && linedUpAfter(item) < 0 ? 'Next chapter' : 'Next video'; });
+  drawUpNext();
+}
+
+// "Open in YouTube": the video that's on, on YouTube's own site. at: the second to start from, or 0 for the
+// start (a Bible recording's chapter starts part way in). A video that can't play in yCanta still opens: many
+// are only kept off other sites, and play fine on YouTube. With no video at all (a song that's skipped), it
+// searches YouTube for the song instead.
+function youTubeLink(item, at = 0) {
+  if (!item?.id || item.none) return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(item?.words || '');
+  const second = Math.floor(at || item.start || 0);
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(item.id)}${second > 0 ? `&t=${second}s` : ''}`;
+}
+// A tap on "Open in YouTube": the link picks up where the video is right now, and the video here pauses so the
+// two don't play at once. The time is only used if YouTube's player has this video in it.
+function openInYouTube(link) {
+  const item = queueItem();
+  let at = 0;
+  try {
+    if (window.player?.getVideoData?.()?.video_id === item?.id) at = window.player.getCurrentTime();
+  } catch (error) {
+    console.log(error);
+  }
+  link.href = youTubeLink(item, at);
+  pauseVideo();
+}
+
+// What Up next holds right now (which one is on, and the videos after it, in order), to tell if rows drawn
+// earlier still match it
+function upNextKey() {
+  const { items, index } = playerQueue;
+  return `${index}:${items.slice(index + 1).map(item => item.id || '-').join(',')}`;
+}
+// Up next, in the window: each video after the one that's on, with its song's name. A tap plays it, ✕ takes it
+// out, and a drag (with a finger, after holding a moment) moves it.
+function drawUpNext() {
+  const fold = document.querySelector('#playerDock .player-next');
+  if (!fold) return;
+  // not while a finger or the mouse is on a row (a row moving under it would take the tap), nor while one is
+  // being dragged: it's drawn when let go
+  if (window.sortableHolding || drawUpNext.pressed) {
+    drawUpNext.skipped = true;
+    return;
+  }
+  drawUpNext.skipped = false;
+  const { items, index } = playerQueue;
+  const next = items.slice(index + 1);
+  fold.hidden = !next.length;
+  fold.querySelector('.export-more-summary').textContent = `${next.length} ${next.length === 1 ? 'video' : 'videos'}`;
+  const list = fold.querySelector('.player-next-list');
+  list.dataset.drawn = upNextKey(); // what the rows show: a tap or drag first checks the list is still that
+  delete list.dataset.stale;
+  // A song that's skipped (no video, rejected, deleted) and a video YouTube can't play here are grey, and say why
+  const html = next.map(item => `<li${item.none || item.broken ? ' class="none"' : ''}>
+      <span class="player-next-text" role="button" tabindex="0" title="${item.none ? `${item.skip || 'No video'}: it will be skipped` : item.broken ? "This video can't play here" : 'Play this now'}">
+        <span>${escapeHtml(item.none ? item.songTitle : item.title || 'A video of this song')}</span>
+        <small>${item.none ? `${escapeHtml(item.skip || 'No video')}, skipped` : escapeHtml(item.songTitle) + (item.broken ? ", can't play here" : item.found ? ', from YouTube' : '')}</small>
+      </span>
+      <button type="button" class="player-next-x" aria-label="Take it out of Up next" title="Take it out of Up next">${icon('close')}</button>
+    </li>`).join('');
+  // Drawn again only when something in it changed, not on every pause or buffering, so someone moving through the
+  // rows with the keyboard keeps their place. If it does change, the row they were on keeps the focus.
+  if (html !== list.drawnHtml) {
+    const rows = [...list.children], focused = rows.findIndex(row => row.contains(document.activeElement));
+    list.innerHTML = list.drawnHtml = html;
+    if (focused >= 0) (list.children[Math.min(focused, list.children.length - 1)]?.querySelector('.player-next-text') || fold.querySelector('summary'))?.focus();
+  }
+  next.filter(item => playable(item) && !item.title).forEach(item => videoTitle(item.id).then(found => {
+    if (!found || item.title) return;
+    item.title = found;
+    clearTimeout(drawUpNext.later);
+    drawUpNext.later = setTimeout(drawUpNext, 50); // many titles come back together: draw once
+  }));
+  if (!Sortable.get(list)) {
+    Sortable.create(list, {
+      ...SORTABLE_DRAG,
+      filter: '.player-next-x',
+      preventOnFilter: false,
+      // While a row is held the list isn't redrawn, so a video ending or Search more's results can change the list
+      // under it. Then the rows on screen are old: the drop or tap is ignored and the list is drawn as it is now.
+      // (Sortable lets go of the row before it ends the drag, so the redraw waits until the drag's end has looked.)
+      onUnchoose() {
+        window.sortableHolding = false;
+        if (list.dataset.drawn !== upNextKey()) {
+          list.dataset.stale = 'yes';
+          setTimeout(drawUpNext);
+        }
+      },
+      onEnd(evt) {
+        list.drawnHtml = ''; // the drag moved rows on screen: they're drawn again from the list
+        releasePress(); // a drag is over: the list is drawn as it is now
+        drawUpNext.movedAt = Date.now(); // the click a drag ends with doesn't play the row
+        if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext();
+        const from = playerQueue.index + 1 + evt.oldIndex, to = playerQueue.index + 1 + evt.newIndex;
+        if (from !== to) playerQueue.items.splice(to, 0, ...playerQueue.items.splice(from, 1));
+        drawUpNext();
+      },
+    });
+    list.addEventListener('click', event => {
+      releasePress(); // the tap's click is here: the list may be drawn again once it has looked
+      const row = event.target.closest('li');
+      if (!row || Date.now() - (drawUpNext.movedAt || 0) < 300) return;
+      if (list.dataset.stale || list.dataset.drawn !== upNextKey()) return drawUpNext(); // old rows: show the list as it is now
+      const at = playerQueue.index + 1 + [...list.children].indexOf(row);
+      if (event.target.closest('.player-next-x')) {
+        playerQueue.items.splice(at, 1);
+        showPlayerQueue();
+      } else if (playable(playerQueue.items[at])) {
+        playerQueue.choices++;
+        playQueueAt(at, true);
+      } else { // a grey row: say why a tap doesn't play it
+        const item = playerQueue.items[at];
+        notyf.error(item?.broken ? `This video can't play here: ${escapeHtml(item.songTitle)}` : `${escapeHtml(item?.skip || 'No video')}: "${escapeHtml(item?.songTitle || '')}" is skipped.`);
       }
     });
-  };
+    // On a phone the tap's click comes a little after the finger lifts, so the list stays as it is until that
+    // click (or, for a press that never makes one, a moment later)
+    const releasePress = () => {
+      clearTimeout(drawUpNext.letGoLater);
+      if (!drawUpNext.pressed) return;
+      drawUpNext.pressed = false;
+      setTimeout(() => { if (drawUpNext.skipped) drawUpNext(); }); // after the click has had its turn
+    };
+    list.addEventListener('pointerdown', () => {
+      clearTimeout(drawUpNext.letGoLater);
+      drawUpNext.pressed = true;
+    });
+    const letGo = () => {
+      if (!drawUpNext.pressed) return;
+      clearTimeout(drawUpNext.letGoLater);
+      drawUpNext.letGoLater = setTimeout(releasePress, 400);
+    };
+    document.addEventListener('pointerup', letGo, true);
+    document.addEventListener('pointercancel', letGo, true);
+    // a mouse let go outside the browser window sends no pointerup here: it's over once the mouse comes back with
+    // no button down, or the window loses the focus
+    document.addEventListener('pointermove', event => { if (event.pointerType === 'mouse' && !event.buttons) letGo(); }, true);
+    window.addEventListener('blur', letGo);
+    list.addEventListener('keydown', event => {
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('.player-next-text')) {
+        event.preventDefault();
+        event.target.click();
+      }
+    });
+  }
+}
 
-  // Main function logic
-  loadYouTubeAPI().then(() => {
-    window.player = createYouTubePlayer();
-  }).catch(error => {
-    console.error('Error loading YouTube player:', error);
+// Search more (in the window): YouTube's results for the words in the box (the song's title and first author,
+// and "lyrics"), which can be changed. The new ones go right after the song that's on.
+function toggleSearchMore() {
+  const form = document.querySelector('#playerDock .player-search');
+  const item = queueItem();
+  form.hidden = !form.hidden;
+  if (form.hidden) return;
+  form.forItem = item; // the search is for this song, even if the next one starts before Search is pressed
+  form.elements.words.value = item?.words ? `${item.words} lyrics` : ''; // a song with no title starts empty, not "lyrics"
+  form.elements.words.focus();
+}
+async function searchMoreVideos(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const item = form.forItem || queueItem();
+  const words = form.elements.words.value.trim();
+  if (!item || !words) return;
+  if (!playerQueue.items.includes(item)) { // its song was taken out of the list: no search spent on it
+    notyf.error('That song is not in the list anymore.');
+    form.hidden = true;
+    return;
+  }
+  const button = form.querySelector('button');
+  const closes = playerQueue.closes;
+  let results;
+  button.disabled = true;
+  button.textContent = 'Searching…';
+  try {
+    results = await searchYouTube(words, item.lang);
+  } catch (err) {
+    notyf.error(escapeHtml(err.message));
+    return;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Search';
+  }
+  if (playerQueue.closes !== closes) return; // the player was closed meanwhile
+  logData('video-search', `${item.songId} more`);
+  const items = playerQueue.items;
+  const have = new Set(items.filter(other => other.group === item.group).map(other => other.id));
+  const fresh = results.filter(result => !have.has(result.videoId));
+  if (!fresh.length) {
+    notyf.success('No new videos: those are in the list already.');
+    return;
+  }
+  // after that song's videos, wherever they are now (another video may have started during the search). If its
+  // song has already played, they go after the song that's on now, not in the middle of it.
+  const groupEnd = (at, group) => { while (at + 1 < items.length && items[at + 1].group === group) at++; return at; };
+  let end = items.indexOf(item);
+  if (end < 0) return; // its song was taken out of the list meanwhile
+  end = groupEnd(end, item.group);
+  if (end < playerQueue.index) end = groupEnd(playerQueue.index, queueItem().group);
+  // the list had played to its end (or stopped on a video that can't play): the first new one starts
+  const ended = nextPlayable(playerQueue.index, 1, false) < 0 && (window.player?.getPlayerState?.() === 0 || queueItem()?.broken);
+  items.splice(end + 1, 0, ...fresh.map(result => ({ ...item, id: result.videoId, title: result.title, found: true, none: false, broken: false, retried: false })));
+  form.hidden = true;
+  document.querySelector('#playerDock .player-next').open = true;
+  if (ended) playQueueAt(end + 1, true);
+  else showPlayerQueue();
+  notyf.success(`${fresh.length} ${fresh.length === 1 ? 'video' : 'videos'} from YouTube are next.`);
+}
+
+function onPlayerReady(event) {
+  window.playerStarting = false;
+  // the list as it is now (it may have changed while YouTube's code loaded): its video ready to play, or playing
+  // when it was asked to play (a songbook's ▶, Listen)
+  const start = playerQueue.startWhenReady;
+  playerQueue.startWhenReady = false;
+  playQueueAt(playerQueue.index, start);
+}
+
+// A video YouTube can't play here: it's passed over, so a songbook with one dead link plays on to its next song
+// instead of stopping there.
+function onPlayerError(event) {
+  const item = queueItem();
+  if (!item || item.broken) return;
+  const failed = event?.target?.getVideoData?.()?.video_id;
+  if (failed && failed !== item.id) return; // the video before, failing just as another one was picked
+  // YouTube's error 5 is a general player error, sometimes only for a moment: the video is tried once more first
+  if (event?.data === 5 && !item.retried) {
+    item.retried = true;
+    playQueueAt(playerQueue.index, playerQueue.started);
+    return;
+  }
+  item.broken = true;
+  notyf.error(`This video can't play here: ${escapeHtml(item.songTitle)}`);
+  const next = nextPlayable(playerQueue.index, 1, playerQueue.loop);
+  if (next >= 0) playQueueAt(next, playerQueue.started);
+  else showPlayerQueue();
+}
+
+function onPlayerStateChange(event){
+  if (event.target !== window.player) return; // an old player that was given up on and put away
+  const state = window.player.getPlayerState();
+  // playing, or loading to play (YouTube's own ▶ too): if it then fails, the next one plays on
+  if (state === 1 || state === 3) playerQueue.started = true;
+  // a video ended: on to the next in the list; after the last, back to the first only when repeating. An "ended"
+  // that comes just after ⏭ or a tap in Up next is the video before's, late: it doesn't skip the new one.
+  if (state === 0 && Date.now() - (playerQueue.jumpedAt || 0) < 1000) return;
+  if (state === 0) {
+    const next = nextPlayable(playerQueue.index, 1, playerQueue.loop);
+    if (next >= 0) return playQueueAt(next, true);
+  }
+  showPlayerQueue();
+  // every play button of the player (the window's and the tab's) shows play or pause
+  const playing = state === 1;
+  document.querySelectorAll('#playerDock .player-play').forEach(button => { button.innerHTML = icon(playing ? 'pause' : 'play'); });
+  document.getElementById('playerDock').classList.toggle('playing', playing);
+}
+
+// 🔁: the list starts over after its last video (a single video plays again)
+function toggleLoop(){
+  playerQueue.loop = !playerQueue.loop;
+  document.getElementById('loop')?.classList.toggle('looping', playerQueue.loop);
+}
+
+// the title in the player opens the song that's playing
+function openPlayingSong() {
+  const hash = queueItem()?.songHash;
+  if (hash && location.hash !== hash) location.hash = hash;
+}
+
+// "Keep this video" (the player, on found videos): the song gets the playing video as a comment line, the
+// way links are written in songs, so it plays that from now on without a search
+async function keepFoundVideo() {
+  const item = queueItem();
+  if (!playable(item)) return;
+  try {
+    const doc = await db.get(item.songId);
+    if (!canEdit(doc)) throw new Error("You're not allowed to change this song.");
+    if (!Array.isArray(doc.content)) throw new Error("This song can't take a link here. Add it in the editor.");
+    doc.content.push([{ type: 'comment' }, ['https://www.youtube.com/watch?v=' + item.id]]);
+    await saveWithHistory(savedByMe(doc));
+    logData('video-keep', `${doc._id} ${item.id}`);
+    playerQueue.items.forEach(other => { if (other.songId === item.songId && other.id === item.id) other.found = false; });
+    showPlayerQueue();
+    refreshVideoChips(doc._id); // a songbook being edited counts its new link right away
+    notyf.success('Kept: this song now plays that video.');
+  } catch (err) {
+    notyf.error(escapeHtml(err.message || String(err)));
+  }
+}
+
+// A YouTube video id as a song or a songbook row keeps it: 11 letters, numbers, - or _. Anything else gives ''.
+function validVideoId(id) {
+  return typeof id === 'string' && /^[-\w]{11}$/.test(id) ? id : '';
+}
+
+// ---- A songbook's Play (#152) ----
+// ▶ in a songbook's title plays the songbook in its order, one video for each song: the one picked for its row in
+// Edit, else the song's first saved video. Never a YouTube search: a search's top result can be a poor pick, and a
+// list made ahead should play what someone chose. A song with neither shows in Up next as skipped.
+// The songbook's ▶ shows only when there is something to play: a row with a picked video, or a song with a saved
+// link. It starts hidden; songs: the songbook's song records, as it opens.
+function showSongbookPlay(songs) {
+  const button = document.querySelector('#sb_buttonsRight .sb-play');
+  if (!button) return;
+  const picked = (window.songbook?.songrefs || []).some(ref => validVideoId(ref?.video));
+  button.hidden = !(picked || songs.some(doc => doc && !doc._deleted && songLinkIds(doc).length));
+}
+
+// While the songbook is being edited, ▶ plays the picks as last saved, not the ones on screen: its tooltip says so
+function sayWhatSongbookPlays(button) {
+  button.title = window.songbookEditing ? "Play this songbook's videos, in order. Plays the saved picks: Save to hear new ones"
+    : "Play this songbook's videos, in order";
+}
+
+async function playSongbook() {
+  const book = window.songbook;
+  if (!book?.songrefs) return;
+  const refs = book.songrefs.filter(ref => ref && !isBookExtra(ref.id));
+  const closes = playerQueue.closes, choice = playerQueue.choices;
+  let rows;
+  const gone = new Map(); // a deleted song (in the Trash): its old title, so Up next can name it
+  try {
+    rows = (await db.allDocs({ include_docs: true, keys: refs.map(ref => ref.id) })).rows;
+    await Promise.all(rows.filter(row => !row.doc && row.value?.deleted).map(async row => gone.set(row.key, await deletedTitle(row.key, row.value.rev).catch(() => ''))));
+  } catch (err) {
+    reportDbError(err, "read the songbook's songs");
+    return;
+  }
+  // while its songs were read, the player was closed or something else was picked to play: that stays
+  if (playerQueue.closes !== closes || playerQueue.choices !== choice) return;
+  // Every row is listed: a song with no video, a rejected one (✕ in Edit) and a deleted one show in Up next as
+  // skipped, and say why. A song that isn't on this device at all (not synced here) is left out, as the songbook's
+  // list leaves it out.
+  const items = refs.map((ref, i) => {
+    const doc = rows[i]?.doc;
+    if (!doc && !rows[i]?.value?.deleted) return null;
+    if (!doc) {
+      return { id: '', none: true, skip: 'Deleted', songId: ref.id, songTitle: gone.get(ref.id) || 'A deleted song',
+        songHash: `#${book._id}&${ref.id}`, words: '', lang: '', canEdit: false, group: ++playerGroup, book: book.title, found: false, title: '' };
+    }
+    const id = validVideoId(ref.video) || songLinkIds(doc)[0] || '';
+    const [item] = songQueueItems(doc, [id], { hash: `#${book._id}&${doc._id}`, book: book.title });
+    if (ref.status === 'r') Object.assign(item, { none: true, skip: 'Rejected' });
+    else if (!id) Object.assign(item, { none: true, skip: 'No video' });
+    return item;
+  }).filter(Boolean);
+  let first = items.findIndex(playable);
+  if (first < 0) {
+    notyf.error("No song in this songbook has a video yet. Edit the songbook to find one for each song.");
+    return; // nothing to play: a song's ▶ still searching plays when it comes back
+  }
+  // Skipped songs at the top would be passed before the first one plays, out of sight: they're listed right after
+  // it instead, so Up next shows them as skipped like the rest
+  if (first > 0) {
+    items.splice(1, 0, ...items.splice(0, first));
+    first = 0;
+  }
+  playerQueue.choices++; // a song's ▶ still searching doesn't take over from the songbook
+  logData('songbook-play', book._id);
+  playerQueue.items = items;
+  playerQueue.index = first;
+  openPlayer();
+  playQueueAt(first, true); // the tap on ▶ is the go-ahead (a player still loading starts it ready to play)
+  document.querySelector('#playerDock .player-next').open = true; // what's coming
+  showPlayerQueue();
+}
+
+// ---- Picking a songbook row's video, in Edit (#152) ----
+// Each song row in the songbook's Edit gets a small button beside its trash: ▶ and how many videos the song has
+// saved, a search (a song with none saved), or a pin once a video is picked for this row. It opens the song's saved videos and YouTube's results, each with
+// Listen (it plays in the player, beside the editor) and a circle to pick it. The pick is kept on the row and saved
+// with the songbook's Save. It's this songbook's choice: the song itself doesn't change.
+function addVideoChip(row) {
+  if (isBookExtra(row.dataset.songId) || row.dataset.songDeleted === 'true' || row.querySelector(':scope > .video-chip')) return;
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'video-chip';
+  chip.addEventListener('click', event => {
+    event.stopPropagation(); // not the row's click, which opens the song
+    pickRowVideo(row);
   });
+  row.appendChild(chip);
+  showVideoChip(row);
+}
+async function showVideoChip(row) {
+  const chip = row.querySelector(':scope > .video-chip');
+  if (!chip) return;
+  const say = (html, words) => {
+    chip.innerHTML = html;
+    chip.title = words;
+    chip.setAttribute('aria-label', words);
+  };
+  chip.classList.toggle('picked', !!validVideoId(row.dataset.songVideo));
+  if (chip.classList.contains('picked')) return say(icon('pin'), 'A video is picked for this song in this songbook. Change it');
+  let count = 0;
+  try {
+    count = songLinkIds(await db.get(row.dataset.songId)).length;
+  } catch (err) { /* a song that can't be read: offer a search */ }
+  // small, beside the trash: the icon and how many, with the words for a mouse's hover and a screen reader
+  if (count) say(`${icon('play')}${count}`, `${count} ${count === 1 ? 'video' : 'videos'} saved: pick which one plays when the songbook plays`);
+  else say(icon('search'), 'No video saved for this song: find one on YouTube for this songbook');
+}
+// A song's saved videos changed (Keep, or a save that came in by sync): its rows in the songbook being edited show
+// the new count
+function refreshVideoChips(songId) {
+  document.querySelectorAll('#songbook_content li[data-song-id]').forEach(row => {
+    if (row.dataset.songId === songId) showVideoChip(row);
+  });
+}
+
+async function pickRowVideo(row) {
+  let song;
+  try {
+    song = await db.get(row.dataset.songId);
+  } catch (err) {
+    reportDbError(err, 'read the song');
+    return;
+  }
+  const own = songLinkIds(song);
+  const picked = validVideoId(row.dataset.songVideo);
+  // a songbook not saved yet has no address of its own: the player's song title then opens it in All Songs
+  const hash = window.songbook?._id === 'sb-new-songbook' ? '' : `#${window.songbook?._id}&${song._id}`;
+  const shown = new Set(own);
+  const choice = (id, label, note = '') => `<li><label><input type="radio" name="video" value="${id}"${picked === id ? ' checked' : ''}>
+      <span class="video-pick-name"${id ? ` data-video="${id}"` : ''}>${escapeHtml(label)}</span>${note ? ` <small>${escapeHtml(note)}</small>` : ''}</label>
+      ${id ? `<button type="button" class="btn btn-tiny" data-listen="${id}">${icon('play')} Listen</button>` : ''}</li>`;
+  const dialog = new TaskDialog(song.title ? `Video for "${song.title}"` : 'Video for this song', { movable: true });
+  const choosing = dialog.run({
+    html: `<p>Pick the video this song plays when "${escapeHtml(window.songbook?.title || 'this songbook')}" plays.
+      Listen plays it in the player, beside the songbook. The song itself doesn't change.</p>
+      <ul class="backup-list video-pick">
+        ${choice('', own.length ? 'Its first saved video' : 'None: skipped when the songbook plays', own.length ? 'the usual' : '')}
+        ${picked && !own.includes(picked) ? choice(picked, 'The video picked before') : ''}
+        ${own.map((id, i) => choice(id, `Saved video ${i + 1}`)).join('')}
+      </ul>
+      <p class="video-pick-source"><small>Results from YouTube &middot; <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Terms</a> &middot; <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a></small></p>
+      <div class="video-pick-words">
+        <input type="search" name="words" aria-label="Words to search YouTube for" value="${escapeHtml(songSearchWords(song))}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="button" class="btn btn-tiny" data-search>${icon('search')} Search YouTube</button>
+      </div>
+      <ul class="backup-list video-pick" data-found></ul>`,
+    submit: 'Use this video',
+    action: values => validVideoId(values.video), // '': the usual one
+  });
+  if (picked) shown.add(picked);
+  const body = dialog.body;
+  // the saved videos' titles, from YouTube (they're kept only as links)
+  const nameVideos = () => body.querySelectorAll('.video-pick-name[data-video]').forEach(el => {
+    if (el.dataset.named) return;
+    el.dataset.named = 'yes';
+    videoTitle(el.dataset.video).then(title => { if (title) el.textContent = title; });
+  });
+  nameVideos();
+  const words = body.querySelector('[name="words"]');
+  const searchButton = body.querySelector('[data-search]');
+  const search = async () => {
+    // a second Enter while it's searching waits for the same answer, quietly
+    if (!words.value.trim() || searchButton.disabled) return;
+    searchButton.disabled = true;
+    try {
+      const results = await searchYouTube(words.value.trim(), songSearchLang(song));
+      const fresh = results.filter(result => !shown.has(result.videoId));
+      fresh.forEach(result => shown.add(result.videoId));
+      body.querySelector('[data-found]').insertAdjacentHTML('beforeend', fresh.map(result => choice(result.videoId, result.title, 'from YouTube')).join(''));
+      if (!fresh.length) notyf.success('No new videos for those words.');
+    } catch (err) {
+      dialog.showError(err);
+    } finally {
+      searchButton.disabled = false;
+    }
+  };
+  searchButton.addEventListener('click', search);
+  words.addEventListener('keydown', event => {
+    // Esc in the box clears its words first, as search boxes do; Esc in an empty box closes the window
+    if (event.key === 'Escape' && words.value) {
+      event.preventDefault();
+      words.value = '';
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault(); // Enter searches; it doesn't pick yet
+    search();
+  });
+  // the button says what it does: "Its first saved video" takes this row's pick away, back to the usual one
+  const useButton = dialog.buttons.querySelector('[type="submit"]');
+  const nameUseButton = () => {
+    const chosen = body.querySelector('input[name="video"]:checked');
+    useButton.textContent = chosen && !chosen.value && own.length ? 'Use the usual one' : 'Use this video';
+  };
+  body.addEventListener('change', nameUseButton);
+  nameUseButton();
+  body.addEventListener('click', event => {
+    const listen = event.target.closest('[data-listen]');
+    if (!listen) return;
+    const id = listen.dataset.listen;
+    playerQueue.choices++;
+    playSongNow(songQueueItems(song, [id], { hash, found: !own.includes(id) }), true); // the tap is the go-ahead
+  });
+  if (!own.length) search(); // a song with no saved video: YouTube's results right away (one search, kept a month)
+  const id = await choosing;
+  dialog.close();
+  if (id === null) return; // cancelled
+  // The window doesn't block the page, so the edit may have ended (Save, Cancel, Reset) or the song been taken
+  // out while it was open: then the row is gone, and the pick would be lost without a word.
+  if (!window.songbookEditing) {
+    notyf.error(`The songbook's edit ended before you picked, so the video wasn't kept. Edit it again to pick one for "${escapeHtml(song.title || '')}".`);
+    return;
+  }
+  if (!row.isConnected) {
+    notyf.error(`"${escapeHtml(song.title || 'That song')}" left the songbook, so its pick wasn't saved.`);
+    return;
+  }
+  row.dataset.songVideo = id;
+  showVideoChip(row);
 }
 
 function makeUserNameDraggable() {
@@ -5965,68 +7349,6 @@ function makeUserNameDraggable() {
 }
 makeUserNameDraggable();
 
-// The player's list: the song's videos, which one is on, and whether the list repeats. yCanta keeps it and
-// loads one video at a time, rather than handing YouTube a playlist: once a video had played, a new
-// playlist (loadPlaylist/cuePlaylist) often kept showing the old video, or failed ("invalid parameter").
-const playerQueue = { ids: [], titles: {}, index: 0, loop: false };
-
-// a new list: cued at its first video, or playing it (start), and on screen if the player is ready (load)
-function setPlayerQueue(ids, titles = {}, start = false, load = true) {
-  playerQueue.ids = ids;
-  playerQueue.titles = titles || {};
-  playerQueue.index = 0;
-  if (load) playQueueAt(0, start);
-  else showPlayerQueue();
-}
-function playQueueAt(index, start) {
-  const n = playerQueue.ids.length;
-  if (!n || !window.player?.cueVideoById) return;
-  playerQueue.index = (index + n) % n;
-  const id = playerQueue.ids[playerQueue.index];
-  if (start) window.player.loadVideoById(id);
-  else window.player.cueVideoById(id);
-  showPlayerQueue();
-}
-function playerPrev() { playQueueAt(playerQueue.index - 1, true); }
-function playerNext() { playQueueAt(playerQueue.index + 1, true); }
-
-// "2/5", and the video's title: from the search (known before it plays), else from YouTube once it's loaded
-function showPlayerQueue() {
-  const n = playerQueue.ids.length;
-  const count = document.querySelector('#playerDock .player-count');
-  if (count) count.textContent = n > 1 ? `${playerQueue.index + 1}/${n}` : '';
-  const id = playerQueue.ids[playerQueue.index];
-  const fromYouTube = window.player?.getVideoData?.();
-  const title = playerQueue.titles[id] || (fromYouTube?.video_id === id ? fromYouTube.title : '') || '';
-  // two places: under the video in the window, beside the song's title in the pill
-  document.querySelectorAll('#playerDock .player-video-title').forEach(el => { el.textContent = title; });
-}
-
-function onPlayerReady(event) {
-  // the videos of the song whose ▶ was pressed last (it may have changed while YouTube's code loaded)
-  playQueueAt(0, false);
-}
-
-function onPlayerStateChange(event){
-  const state = window.player.getPlayerState();
-  // a video ended: on to the next in the list; after the last, back to the first only when repeating
-  if (state === 0) {
-    const last = playerQueue.index >= playerQueue.ids.length - 1;
-    if (!last || playerQueue.loop) return playQueueAt(playerQueue.index + 1, true);
-  }
-  showPlayerQueue();
-  // every play button of the player (the window's and the tab's) shows play or pause
-  const playing = state === 1;
-  document.querySelectorAll('#playerDock .player-play').forEach(button => { button.innerHTML = icon(playing ? 'pause' : 'play'); });
-  document.getElementById('playerDock').classList.toggle('playing', playing);
-}
-
-// 🔁: the list starts over after its last video (a single video plays again)
-function toggleLoop(){
-  playerQueue.loop = !playerQueue.loop;
-  document.getElementById('loop')?.classList.toggle('looping', playerQueue.loop);
-}
-
 function pauseVideo() {
   try {
     window.player.pauseVideo();
@@ -6044,6 +7366,8 @@ function playVideo() {
 }
 
 function toggleVideo() {
+  if (!window.player?.getPlayerState) return; // YouTube's player is still loading
+  if (queueItem()?.broken) return notyf.error(`This video can't play here: ${escapeHtml(queueItem().songTitle)}`);
   switch(window.player.getPlayerState()){
     case 1:  // playing 
       pauseVideo();

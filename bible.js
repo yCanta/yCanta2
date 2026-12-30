@@ -7,7 +7,15 @@
 //     -> { label: 'John 3:16–18', translation: {id, name, credit}, verses: [{ book, chapter, verse, text }] }
 //   Bible.parse('Ps 95:1, 2, 6, 7')    -> { label, parts: [{ book, chapter, from, to }] } or { error }
 const Bible = (() => {
-  let base = 'bible/'; // where the files are: set to a full address in the presentation window (it has no page address of its own)
+  // Where the files are: beside the page. A test copy opened through githack (raw.githack.com/yCanta/yCanta2/
+  // <branch>/index.html) gets them straight from GitHub instead, from the same branch: githack was very slow to
+  // send the Bible's books, and sometimes cut them off (#160). The presentation window is told it (setBase).
+  function startingBase() {
+    const test = typeof location !== 'undefined' && /(^|\.)githack\.com$/.test(location.hostname)
+      && /^\/([^/]+)\/([^/]+)\/([^/]+)\//.exec(location.pathname);
+    return test ? `https://raw.githubusercontent.com/${test[1]}/${test[2]}/${test[3]}/bible/` : 'bible/';
+  }
+  let base = startingBase();
   let books = null; // [{ id, name, chapters, verses: [verse count of each chapter] }] from bible/books.json
   let translations = null; // [{ id, name, credit, source }] from bible/translations.json
   const bookFiles = new Map(); // 'BSB/JHN' -> its chapters, or the promise of them
@@ -262,6 +270,7 @@ const Bible = (() => {
 
   return {
     setBase(url) { base = url; },
+    base: () => new URL(base, location.href).href, // the full address, for the presentation window
     ready, parse, passage, prefetch, startsWithBook,
     translations: () => translations || [],
     books: () => books || [], // after ready(): each book's id, name, chapters and verse counts

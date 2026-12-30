@@ -15,6 +15,14 @@ const HELP_SECTIONS = [
     ['Your menu', `<p>Your name at the top right opens a menu: this Help, My Profile, Settings (light or dark mode, text
       size, importing songs), Categories, the Trash, and Logout. Each one opens its card on the home page. Editors also
       see Song tools: Find versions, and Find Spanish songs to tag the songs in Spanish.</p>`],
+    ['Your information', `<p>While "Send Analytics" is on in Settings, yCanta sends the yCanta team how it gets used: your
+      sign-in name and church, when and how long you use it, the pages you open, the songs you play, your kind of device
+      and screen, your city (from your internet address), and things like edits and exports. It helps us make yCanta
+      better. Turn it off and yCanta stops collecting it. The last thing it sends is that you turned it off.</p>
+      <p>Your profile keeps the day you last used yCanta, even with analytics off. Only the day, not the time or the
+      device. Like the rest of your profile, it stays with your church's songs, on its server and in its backups, and
+      isn't sent to analytics. Your church admins see it next to your name in the Admin panel, so they can tell who
+      still uses yCanta.</p>`],
   ]},
   { id: 'songs', title: 'Songs', items: [
     ['Typing a song', `<p>Open a song and choose Edit (in its menu button). Put chords on their own line, above the words they
@@ -37,6 +45,12 @@ Amazing grace, how sweet the sound</pre>
       filter, and stays at the top while you scroll through its songs.</p>`],
     ['Deleting', `<p>Delete moves a song to the Trash, and a note offers Undo for a few seconds. Later, put it back from the
       Trash in Settings.</p>`],
+    ['Categories', `<p>Categories (in your menu) lists your church's categories in order. Editors press Edit to change it:
+      drag ${icon('drag')} to move a row, type to rename one, and ${icon('trash')} to take one off the list (songs keep it).
+      Enter adds a new row under the one you're in. A group heading starts a new group, or a plain line if it has no name.</p>
+      <p>If you renamed a category, Save asks before it saves anything. It lists each rename, old name then new, and how many
+      songs have the old name. "Change 8 songs too" (with your number) renames it on those songs as well, "Only the list"
+      leaves the songs as they are, and Cancel saves nothing and goes back, so you can fix a name first.</p>`],
   ]},
   { id: 'books', title: 'Songbooks', items: [
     ['Making a songbook', `<p>On Songbooks, press + Add songbook. Then Edit it (in its menu button) and open "Add songs" to
@@ -47,16 +61,59 @@ Amazing grace, how sweet the sound</pre>
     ['The Bible', `<p>"Bible" in the Songbooks list opens the whole Bible: pick a chapter under its book. Its search box looks
       through every word of the Bible, in all three translations, so a phrase you half remember finds the verse. It uses the
       same rules as song search, and each verse shows under its book. Click a verse to read its chapter, in the translation
-      it was found in. The BSB, WEB and KJV buttons above a chapter switch between them, the next chapters
-      you open stay in the one you picked, and Export prints the one on screen.
+      it was found in. The chip at the top right of a chapter (BSB ▾) switches between the BSB, WEB and KJV, the next chapters
+      you open stay in the one you picked, and Export prints the one on screen. The arrows at the bottom of a chapter go
+      to the chapter before or after it (so does a swipe on a phone). They float there while you read, step out of the
+      way while you scroll down, and come back when you scroll up or stop. The verses a search found stay listed, and when you clear
+      the search the list shows the chapter you're on.
       Type a reference, like John 3:16, to go straight to it. Opening the Bible gets it ready to search; the very first
       time on a device it loads the whole Bible, so a search right away may take a moment. The search box shows how far
       along that is, and says if part of it didn't load (a search tries it again).
-      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.</p>`],
+      A church admin can hide the Bible from the Songbooks list in the Admin panel; readings in songbooks still work.
+      To hear a chapter read aloud, see Listening to the Bible.</p>`],
     ['Order and removing', `<p>While editing, drag songs to put them in order (with a finger, hold a moment first). Drag a song
-      back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>`],
+      back into "Add songs", or use its ${icon('trash')}, to take it out of the book. Cancel puts everything back as it was.</p>
+      <p>If someone saves the same songbook while you are editing it, your changes stay, and a note says so. When you Save,
+      you choose whether yours replaces theirs. Theirs is kept in Old versions (in the songbook's Info), so nothing is
+      lost. Reset starts your edit over from their version.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
       button in front of a song's name to change it. Export can print only the ones you pick.</p>`],
+  ]},
+  { id: 'listen', title: 'Listening', items: [
+    ['Playing a song', `<p>The ${icon('play')} under a song's title plays its videos in a window you can move around. A song
+      with no video saved plays the top YouTube results for it, and says so. If you can edit the song, "Keep this video"
+      saves the one playing in the song. ${icon('chevron-down')} Minimize shrinks the player to a bar at the bottom, and it
+      keeps playing while you look at other songs.</p>`],
+    ['Up next', `<p>While something plays, each song has "${icon('plus')} Up next". It adds that song's saved videos to the end
+      of the list, or the top YouTube result if it has none, so you can line up songs as you find them. Open "Up next" in
+      the player to see what's coming: ${icon('close')} takes one out, a drag moves it, and a tap plays it. A grey one is
+      skipped, and a tap on it says why. Closing the player clears the list.</p>`],
+    ['Other videos', `<p>"Search more" looks on YouTube for more videos of the song playing, with words you can change, and
+      puts them next in line (not while a Bible recording plays). "Open in YouTube" opens the video playing on YouTube's own
+      site, from where it is now, and pauses it here.</p>`],
+    ['Playing a songbook', `<p>The ${icon('play')} beside a songbook's ${icon('star')} plays it from the top, in the songbook's
+      order. Each song plays the video picked for it in this songbook, or else its first saved video. A song with neither
+      is skipped, and so is a song marked ${icon('close')} rejected or one that was deleted: Up next says so. A songbook
+      never plays a search result on its own, so its ${icon('play')} only shows once at least one of its songs has a
+      video.</p>
+      <p>To pick, Edit the songbook. The small button beside a song's ${icon('trash')} shows how many videos it has
+      (${icon('search')} if none). It lists them, and you can search YouTube for more. Listen plays one while you keep
+      editing; pick one and Save (the songbook's ${icon('play')} plays the saved picks). A ${icon('pin')} marks a song with a
+      picked video. The pick belongs to this songbook only:
+      the song itself doesn't change, and a song listed twice can play two different videos.</p>`],
+    ['Listening to the Bible', `<p>If your church has a Bible recording turned on, a chapter has "${icon('play')} Listen" at the
+      top right, before the translation chip. It plays someone reading that chapter aloud, starting at its first verse. The
+      verse being read is lit up and kept on screen, and when the chapter ends the page turns to the next one. It keeps
+      going from one day's reading into the next, unless you've lined up songs in Up next: they play when the day's
+      reading ends. Scroll yourself and the page stops following; "${icon('play')} Follow
+      along" at the bottom picks it up again. Tap a verse to have the reader go to it. Go to another chapter (its
+      arrows, a swipe, or the list) and the reader comes along, from its start; a paused reader stays paused. The
+      player's ${icon('next')} goes to the next chapter (or, with songs lined up in Up next, on to them), and
+      ${icon('prev')} back to the start of this one (tap it again right away for the chapter before). A reading in a
+      songbook has Listen too, and stops after its last verse; there ${icon('prev')} starts it over, and looking
+      something up in the Bible meanwhile doesn't move it. Listen isn't in presentations.</p>
+      <p>The recording reads its own translation, so a word here and there may not match the one on screen. A church admin
+      picks which recordings to show under Bible in the Admin panel; they're off until turned on.</p>`],
   ]},
   { id: 'present', title: 'Presenting', items: [
     ['Starting', `<p>Open a songbook and choose Present (in its menu button). The words fill the screen. Press Space for the
@@ -92,6 +149,8 @@ Amazing grace, how sweet the sound</pre>
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
+    ['Hindi and Arabic songs', `<p>Songs in Hindi or Arabic print in a font made for those letters. Arabic lines read right to
+      left and line up on the right, with each chord over the start of its word.</p>`],
   ]},
   { id: 'keys', title: 'Keys & gestures', items: [
     ['Anywhere', `<p><kbd>?</kbd> opens this Help. <kbd>Esc</kbd> closes it.</p>`],
@@ -102,7 +161,8 @@ Amazing grace, how sweet the sound</pre>
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
       <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> or <kbd>f</kbd> words off ·
       <kbd>B</kbd> <kbd>W</kbd> cover the screen in black or white · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
-    ['On a phone', `<p>Swipe sideways on a song for the next or previous one. Pull a column down to close it. Swipe in from
+    ['On a phone', `<p>Swipe sideways on a song or a reading for the next or previous one in the list; in the Bible, for the
+      next or previous chapter. Pull a column down to close it. Swipe in from
       the left edge to see the column behind. Swipe a side panel ("Add songs", Categories, Preview) to open or close it, or
       tap its tab. Hold a row or a part still for a moment, then drag it. In a presentation, tap once for the Menu and
       double-tap to search. Next, in the lower right, goes to the part people sing next, like Space. Swipe sideways for the

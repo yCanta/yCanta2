@@ -172,15 +172,28 @@
               <div class="content">
                 <div id="all_users"></div>
               </div>
-              <!-- The Bible translation presentations use for this church (#157) -->
-              <div class="content">
-                <label for="church_bible"><b>Bible for presentations</b></label>
-                <div><select id="church_bible" onchange="setChurchBible(this)"></select></div>
-              </div>
-              <!-- The Bible as a book in the Songbooks list, to read and search (#160) -->
-              <div class="content">
-                <label class="switch"><input type="checkbox" id="church_bible_list" checked onchange="setChurchBibleList(this)"><span class="switch-track" aria-hidden="true"></span><b>Bible in the Songbooks list</b></label>
-              </div>
+              <!-- The church's Bible settings together, folded shut like the others (#173); its bar says what's set
+                   (db.js showChurchBibleNote) -->
+              <details class="export-more bible-fold">
+                <summary><span class="export-more-title">Bible</span> <small class="export-more-summary" id="church_bible_note"></small></summary>
+                <div class="people-body">
+                  <!-- The Bible translation presentations use for this church (#157) -->
+                  <div class="content">
+                    <label for="church_bible"><b>Bible for presentations</b></label>
+                    <div><select id="church_bible" onchange="setChurchBible(this)"></select></div>
+                  </div>
+                  <!-- The Bible as a book in the Songbooks list, to read and search (#160) -->
+                  <div class="content">
+                    <label class="switch"><input type="checkbox" id="church_bible_list" checked onchange="setChurchBibleList(this)"><span class="switch-track" aria-hidden="true"></span><b>Bible in the Songbooks list</b></label>
+                  </div>
+                  <!-- Recorded readings a chapter can be listened to with (#173, recordings/recordings.json): each off
+                       until the church turns it on (db.js loadChurchRecordings) -->
+                  <div class="content">
+                    <b>Recordings to listen along with</b>
+                    <div id="church_recordings"></div>
+                  </div>
+                </div>
+              </details>
               <!-- The language a song is in when none is picked on it (#90) -->
               <div class="content">
                 <label for="church_lang"><b>Usual language of songs</b></label>
@@ -286,7 +299,8 @@
                   data-song-rev=""
                   data-song-search=""
                   data-song-status=""
-                  data-song-deleted="">
+                  data-song-deleted=""
+                  data-song-video="">
                   <a href="" class="link name" tabindex="0"></a>
               </li>
             </ul>
@@ -312,7 +326,8 @@
                   data-song-rev=""
                   data-song-search=""
                   data-song-status=""
-                  data-song-deleted="">
+                  data-song-deleted=""
+                  data-song-video="">
                   <a href="" class="link name" tabindex="0" ></a>
                 </li>
               </ul>
@@ -378,7 +393,7 @@
               <div class="export-top">
                 <span id="exportDownload"><button type="button" class="btn export-download" disabled><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> Download PDF</button></span>
                 <small id="export_info" class="export-help"></small>
-                <small id="export_script_note" class="export-help problem" role="status" hidden></small> <!-- Hindi or Arabic letters print as the wrong symbols (#90) -->
+                <small id="export_script_note" class="export-help problem" role="status" hidden></small> <!-- Hindi or Arabic fonts couldn't load, so those letters print as the wrong symbols (#90, #161) -->
                 <div id="pdf_progress_bar">
                   <div id="pdf_progress"></div>
                   <span id="pdf_progress_text"></span>
@@ -689,6 +704,20 @@
         <small>Results from YouTube &middot; <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Terms</a> &middot; <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a></small>
         <button type="button" class="btn btn-small player-keep" onclick="keepFoundVideo()" title="Save this video's link in the song">Keep this video</button>
       </div>
+      <!-- #152: more videos of this song from YouTube (the words can be changed), or YouTube's own search page -->
+      <div class="player-more">
+        <button type="button" class="btn btn-tiny" onclick="toggleSearchMore()" title="Search YouTube for more videos of this song"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg> Search more</button>
+        <a class="btn btn-tiny player-youtube" href="https://www.youtube.com/" target="_blank" rel="noopener" onclick="openInYouTube(this)" title="Watch this video on YouTube's own site, from where it is now">Open in YouTube</a>
+      </div>
+      <form class="player-search" hidden onsubmit="searchMoreVideos(event)">
+        <input type="search" name="words" aria-label="Words to search YouTube for" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="btn btn-tiny">Search</button>
+      </form>
+      <!-- #152: the videos lined up after this one (lib.js drawUpNext) -->
+      <details class="export-more player-next" hidden>
+        <summary><span class="export-more-title">Up next</span> <small class="export-more-summary"></small></summary>
+        <ol class="player-next-list"></ol>
+      </details>
       <div class="player-foot">
         <button type="button" class="btn player-min" onclick="setPlayerLook('pill')" title="Minimize it to the bottom"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#chevron-down"/></svg> Minimize</span></button>
         <button type="button" class="btn" onclick="closePlayer()" title="Stop and close" aria-label="Stop and close"><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
@@ -735,6 +764,7 @@
     <script src="help.js"></script>
     <script src="bible.js"></script>
     <script src="bible-list.js"></script>
+    <script src="recordings.js"></script>
     <script src="presstyle.js"></script> <!-- presentation styles, for Admin (#169) -->
     <script src="myTransposer.js"></script>
     <script src="toTextarea.js"></script>
@@ -937,7 +967,7 @@
       } else if (route.startsWith('sb-')) {
         routeHandledAndStop = await _handleSongbookRoute(piece, context.oldHashOb);
       } else if (route.startsWith('r-')) { // a reading in the book (#157)
-        const ref = decodeURIComponent(route.slice(2));
+        const ref = refFromLink(route.slice(2)); // John_3:16 in the link is John 3:16 (#173)
         window.document.title = `yCanta2: ${window.songbook.title} > ${ref}`;
         // after the ?: a verse the Bible's search found (v18), a translation (KJV), or both (v18.KJV) (#160);
         // going to its Export, and back, keeps the translation that was on screen; in the Bible, one picked with

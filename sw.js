@@ -1,6 +1,6 @@
 // Bump this on every release. A new service worker reloads every file at once; without it, files
 // refresh one at a time and a browser can keep running old scripts next to a new index.html.
-const CACHE_VERSION = 'v29';
+const CACHE_VERSION = 'v34';
 const CACHE = `cache-and-update-${CACHE_VERSION}`;
 // The Bible's book files (#157) are kept in a cache of their own, which a new release leaves alone: a church
 // that has used a book keeps it offline through updates. The text never changes; if bible/build.mjs ever
@@ -15,7 +15,6 @@ var prefetchedURLs = [
   'pouchdb.upsert.min.js',
   'analytics.js',
   'pdfkit.standalone.js',
-  'blob-stream.js',
   'db.js',
   'lib.js',
   'help.js',
@@ -38,6 +37,7 @@ var prefetchedURLs = [
   'qrcode.min.js',
   'bible.js',
   'bible-list.js',
+  'recordings.js', // the recordings to listen along with (#173); their timing files are fetched when used
   'sortable.js',
   'Sortable.min.js',
   'notyf.min.css',
@@ -57,7 +57,8 @@ var prefetchedURLs = [
 ];
 
 // The PDF viewer for export previews: saved in a second step, so the app still installs if it can't be
-// (about 3MB). Without it, an export made offline can't be previewed, only downloaded.
+// (about 3MB). Without it, an export made offline can't be previewed, only downloaded. The PDF's Hindi and
+// Arabic fonts are saved in this step too (at the end of the list).
 var viewerURLs = [
   'pdfjs-2.8.335-dist/web/viewer.html',
   'pdfjs-2.8.335-dist/web/viewer.js',
@@ -117,6 +118,12 @@ var viewerURLs = [
   'pdfjs-2.8.335-dist/web/images/toolbarButton-zoomOut.svg',
   'pdfjs-2.8.335-dist/web/images/treeitem-collapsed.svg',
   'pdfjs-2.8.335-dist/web/images/treeitem-expanded.svg',
+  // The fonts for Hindi and Arabic letters in a PDF (#161), about 680KB. The PDF maker only opens them for a book
+  // that has those letters, but they're saved here with the viewer so such a book can be exported offline too.
+  'fonts/NotoNaskhArabic-Regular.ttf',
+  'fonts/NotoNaskhArabic-Bold.ttf',
+  'fonts/NotoSansDevanagari-Regular.ttf',
+  'fonts/NotoSansDevanagari-Bold.ttf',
 ];
 
 self.addEventListener('install', function(evt) {

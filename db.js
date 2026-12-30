@@ -183,7 +183,7 @@ async function presentationData(songbook) {
   // by) and the church's translation. The books the songs cite are fetched ahead, so they work offline.
   const refs = result.rows.flatMap(row => (row.doc && Array.isArray(row.doc.scripture_ref) ? row.doc.scripture_ref : []));
   Bible.prefetch(refs, translation).catch(() => {});
-  const bible = { base: new URL('bible/', location.href).href, translation };
+  const bible = { base: Bible.base(), translation };
   return { songs, title: songbook.title, bible, langNames };
 }
 
@@ -292,6 +292,7 @@ async function showBibleRow() {
   }
   const box = document.getElementById('church_bible_list');
   if (box) box.checked = window.bibleListShown;
+  showChurchBibleNote();
 }
 async function setChurchBibleList(box) {
   try {
@@ -303,9 +304,63 @@ async function setChurchBibleList(box) {
   showBibleRow();
 }
 
+// The recordings this church listens along with (#173, recordings.js): their ids, in its "settings" doc. None
+// until an admin turns one on: a recording is one church's reading, shared for any church that wants it.
+// Kept in window.churchRecordingIds too, for a chapter's Listen button (lib.js showListen).
+async function churchRecordings() {
+  let ids = [];
+  try {
+    ids = (await db.get('settings')).recordings || [];
+  } catch (err) {}
+  window.churchRecordingIds = ids;
+  return ids;
+}
+// The Admin panel's Bible card: a switch for each recording there is
+async function loadChurchRecordings() {
+  const box = document.getElementById('church_recordings');
+  if (!box) return;
+  const on = await churchRecordings();
+  let list;
+  try {
+    list = await Recordings.list();
+  } catch (err) {
+    box.innerHTML = '<small>Connect once to load the recordings.</small>';
+    return;
+  }
+  box.innerHTML = list.map(r => `<div><label class="switch"><input type="checkbox" data-recording="${escapeHtml(r.id)}"
+      ${on.includes(r.id) ? 'checked' : ''} onchange="setChurchRecording(this)"><span class="switch-track" aria-hidden="true"></span>
+      ${escapeHtml(r.name)}</label>
+      <div><small>Read by <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${escapeHtml(r.by)}</a></small></div></div>`).join('');
+  showChurchBibleNote();
+}
+async function setChurchRecording(box) {
+  const id = box.dataset.recording;
+  try {
+    await db.upsert('settings', doc => {
+      const ids = (doc.recordings || []).filter(other => other !== id);
+      return { ...doc, recordings: box.checked ? [...ids, id] : ids };
+    });
+    notyf.success(box.checked ? 'Chapters can be listened to with this recording.' : 'This recording is off.', 'var(--song-color)');
+  } catch (err) {
+    reportDbError(err, 'change the recordings');
+  }
+  box.checked = (await churchRecordings()).includes(id); // as saved: a save that failed puts the switch back
+  showChurchBibleNote();
+  refreshListen(); // a chapter open now gets its Listen button, or loses it
+}
+// The Bible card's bar, so it says what's set while folded shut: "BSB · in Songbooks · 1 recording"
+async function showChurchBibleNote() {
+  const note = document.getElementById('church_bible_note');
+  if (!note) return;
+  const n = (window.churchRecordingIds || await churchRecordings()).length;
+  note.textContent = [await churchBible(), window.bibleListShown === false ? 'hidden from Songbooks' : 'in Songbooks',
+    n ? `${n} ${n === 1 ? 'recording' : 'recordings'}` : 'no recordings'].join(' · ');
+}
+
 // The Admin panel's Bible menu: the translations there are, the church's picked
 async function loadChurchBible() {
   showBibleRow(); // and its "Show the Bible in Songbooks" box
+  loadChurchRecordings();
   const select = document.getElementById('church_bible');
   try {
     await Bible.ready();
@@ -325,6 +380,7 @@ async function setChurchBible(select) {
   try {
     await db.upsert('settings', doc => ({ ...doc, bible: select.value }));
     notyf.success('Presentations use the ' + select.selectedOptions[0].text + '.', 'var(--song-color)');
+    showChurchBibleNote();
   } catch (err) {
     reportDbError(err, 'change the Bible for presentations');
     loadChurchBible();
@@ -535,7 +591,10 @@ function dbChanges() {
       return;
     }
     updatePresentation(change);
-    if (change.id === 'settings') showBibleRow(); // an admin showed or hid the Bible's row (#160)
+    if (change.id === 'settings') { // an admin changed the church's Bible settings (#160, #173)
+      showBibleRow();
+      churchRecordings().then(refreshListen); // a recording turned on or off: a chapter open now follows
+    }
     // A song or songbook was deleted or restored: keep an open Trash current (#138)
     if (/^(s|sb)-/.test(change.id) && document.querySelector('#trash:not(.closed)')) {
       loadTrash();
@@ -605,9 +664,18 @@ function dbChanges() {
       if (window.songbook_list) {
         window.songbook_list.get('song-id', change.doc._id)
           .forEach(song => {
-            const newValues = {...songData, 'song-status': song.values()['song-status']};
+            // the row keeps its own status and its picked video (#152): those belong to the songbook, not the song
+            // (read from the row on the page: Edit's status button and video picker set them there, and the list's
+            // own copy may be older. A row the list hasn't drawn yet, hidden by a search, has only the list's copy.)
+            const kept = song.elm ? { 'song-status': song.elm.dataset.songStatus || '', 'song-video': song.elm.dataset.songVideo || '' }
+              : { 'song-status': song.values()['song-status'], 'song-video': song.values()['song-video'] };
+            const newValues = {...songData, ...kept};
             song.values(newValues);
           });
+        // a song in this songbook that now has a video link: the songbook's ▶ shows, if it wasn't there (#152)
+        const play = document.querySelector('#sb_buttonsRight .sb-play');
+        if (play?.hidden && window.songbook_list.get('song-id', change.doc._id).length && songLinkIds(change.doc).length) play.hidden = false;
+        refreshVideoChips(change.doc._id); // while editing, its rows count its saved videos again
       }
 
       // Update edit toggle songs list if exists
@@ -638,7 +706,11 @@ function dbChanges() {
                               (document.body.classList.contains('songList') || 
                                document.body.classList.contains('song'));
 
-      if (isCurrentSongbook) {
+      if (isCurrentSongbook && window.songbookEditing) {
+        // Open in Edit here (#174): reloading it would throw away the changes made here. The editor stays as it
+        // is and says so, unless this is the version it was opened from (nothing new to tell).
+        if (document.getElementById('songbook_title')?.dataset.rev !== change.doc._rev) songbookChangedWhileEditing(change.doc);
+      } else if (isCurrentSongbook) {
         window.songbook = '';
         loadSongbook(change.doc._id).catch(() => {}); // a failure is already reported
         notyf.info('Songbook updated', 'var(--songList-color)');
@@ -687,9 +759,13 @@ function dbChanges() {
       window.users[change.doc._id] = change.doc.name;
 
       if (change.doc._id === window.user._id) {
+        const before = window.user;
         window.user = change.doc;
         updateUser();
-        if (!ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
+        // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
+        const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
+          key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
+        if (!onlyLastUsed && !ownUserRevs.saving && !ownUserRevs.has(change.doc._rev)) { // not a setting just saved here (lib.js saveUserSettings)
           notyf.info(`User Updated "${escapeHtml(change.doc.name)}"`, 'var(--edit-color)');
         }
         
@@ -1174,8 +1250,12 @@ function setUpSyncHandler() {
     }).on('denied', reportDenied).on('change', function (change) {
       console.log('Synced some stuff:', change.direction, change.change.docs_written, 'docs');
       // yo, something changed!
-    }).on('paused', function (info) {
-      // replication was paused, usually because of a lost connection
+    }).on('paused', function (err) {
+      // Paused with no error: this device has everything the server has, and the server everything from here.
+      // That's when the day this person last used yCanta is saved (noteLastUsed in lib.js): saved over an old
+      // copy of their profile, it could undo a change made on another device, like turning analytics off.
+      // Paused with an error: the connection was lost, and it tries again by itself.
+      if (!err) noteLastUsed();
     }).on('active', function (info) {
       // replication was resumed
     }).on('complete', function (err) {
@@ -1545,6 +1625,42 @@ function setPersonLevel(sec, name, level) {
 
 const levelLabels = { viewer: 'User', editor: 'Editor', admin: 'Church admin' };
 
+// Everyone's profile in this church, by sign-in name, from this device's copy (sync keeps it current). The
+// Admin list reads the day each person last used yCanta from it (lastUsed, saved by noteLastUsed in lib.js).
+async function churchProfiles() {
+  try {
+    const result = await db.allDocs({ include_docs: true, startkey: 'u-', endkey: 'u-￰' });
+    return new Map(result.rows.filter(row => row.doc).map(row => [row.id.slice(2), row.doc]));
+  } catch (err) {
+    console.warn("Couldn't read the profiles:", err);
+    return new Map();
+  }
+}
+
+// The grey line under a name in the Admin list: when they last used yCanta ("Used today", "Used Dec 20").
+// Server admins also see "Analytics off" for anyone who turned it off, since the analytics sheet is theirs.
+function lastUsedHtml(profile) {
+  let text;
+  let title = '';
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(profile?.lastUsed || '');
+  const date = day && new Date(+day[1], day[2] - 1, +day[3]);
+  if (!profile) {
+    text = "Hasn't signed in yet";
+  } else if (!date || localDay(date) !== profile.lastUsed) { // none, or not a real day (like 2026-13-45)
+    text = 'Last used: no date yet';
+    title = "yCanta keeps the day each person last used it. They haven't used it since it started keeping it.";
+  } else {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const thisYear = date.getFullYear() === new Date().getFullYear();
+    text = profile.lastUsed === localDay() ? 'Used today'
+      : profile.lastUsed === localDay(yesterday) ? 'Used yesterday'
+      : 'Used ' + date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }) });
+  }
+  if (window.church?.serverAdmin && profile?.analytics === false) text += ' · Analytics off';
+  return `<small class="export-more-summary"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</small>`;
+}
+
 // The Admin panel: this church's people. The list is folded shut behind a bar that says who's there (its Remove,
 // Reset password and level menus are a click away, not out in the open), and a click on the bar opens it. It starts
 // shut each time Admin is opened (fresh), and stays as it was while it redraws after a change.
@@ -1575,6 +1691,7 @@ async function loadAllUsers(fresh = false) {
   // Server admins may reset a church admin's password too, unless that person is also a server admin
   // (their sign-in lives in the server's settings, so resetting their account wouldn't change it)
   const serverAdmins = window.church.serverAdmin ? await getServerAdminNames() : null;
+  const profiles = await churchProfiles();
   const canReset = (name, level) => name !== me && (level !== 'admin' || (serverAdmins && !serverAdmins.includes(name)));
 
   // the bar: how many, and how many at each level ("5 people: 1 church admin, 1 editor, 3 users")
@@ -1596,7 +1713,7 @@ async function loadAllUsers(fresh = false) {
     // Fixed columns (name, password, level, remove), with an empty spot where a button doesn't apply,
     // so the level menus line up in every row
     return `<li data-name="${escapeHtml(name)}">
-      <span class="person-name">${escapeHtml(name)}${self ? ' (you)' : ''}</span>
+      <span class="person-name">${escapeHtml(name)}${self ? ' (you)' : ''}${lastUsedHtml(profiles.get(name))}</span>
       ${canReset(name, level) ? `<button onclick="resetChurchPassword(this)" title="Set a new password for ${escapeHtml(name)}">${icon('reset')} Reset password</button>` : '<span></span>'}
       <select aria-label="Level for ${escapeHtml(name)}" onchange="setChurchPersonLevel(this)"${self && !window.church.serverAdmin ? ' disabled title="Ask another church admin to change your own level"' : ''}>${options}</select>
       ${self ? '<span></span>' : '<button onclick="removeChurchPerson(this)">' + icon('trash') + ' Remove</button>'}
@@ -2418,13 +2535,12 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
       });
 
       // Set YouTube links
-      let regex = /(https?:\/\/)?(?:www\.)?(youtu(?:\.be\/([-\w]+)|be\.com\/watch\?v=([-\w]+)))\w/g;
-      const textContent = songEl.textContent;
       if (beside) { // the open song keeps its videos, Key and Chords; this card just shows the other version
         resolve('song_loaded');
         return;
       }
-      window.youtube_links = textContent.match(regex) || [];
+      // the same videos ▶ plays (lib.js songLinkIds, #152), so the search badge shows only when ▶ will search
+      window.youtube_links = songLinkIds(song);
       // Every song gets ▶ (#151): one with links plays them; one without searches YouTube, marked with a badge
       if (!song_rev) {
         const keyElement = songEl.querySelector('key');
@@ -2435,6 +2551,13 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
         youtubeButton.innerHTML = icon('play');
         youtubeButton.onclick = loadSongPlayer;
         keyElement.before(youtubeButton);
+        // and, while the player is open, "+ Up next": this song after what's lined up (#152)
+        const queueButton = document.createElement('button');
+        queueButton.className = 'btn yt-queue';
+        queueButton.title = 'Play this song after the videos lined up in the player';
+        queueButton.innerHTML = `${icon('plus')} Up next`;
+        queueButton.onclick = addSongToQueue;
+        keyElement.before(queueButton);
       }
 
       // Update song placement in songbook
@@ -2666,16 +2789,28 @@ function versionSummary(id, v, titles) {
     return `<p><b>${escapeHtml(v.title || '')}</b>${v.key ? ` <small>Key: ${escapeHtml(v.key)}</small>` : ''}<br>
       <small>${escapeHtml((v.authors || []).filter(Boolean).join(', '))}</small></p>${chunks.join('')}`;
   }
+  // a song with a video picked for this songbook has a pin, as in the songbook (#152)
   const songs = (v.songrefs || []).map(ref => ref.id === 'section' ? escapeHtml(`— ${ref.title || 'Section'} —`)
-    : ref.id === 'reading' ? `${icon('book')} ${escapeHtml(ref.ref || 'Reading')}` : escapeHtml(titles.get(ref.id) || ref.id));
+    : ref.id === 'reading' ? `${icon('book')} ${escapeHtml(ref.ref || 'Reading')}`
+    : escapeHtml(titles.get(ref.id) || ref.id) + (validVideoId(ref.video) ? ` ${icon('pin')}` : ''));
   return `<p><b>${escapeHtml(v.title || '')}</b></p><ol>${songs.map(s => `<li>${s}</li>`).join('')}</ol>`;
 }
 
-// When a version was made and by whom
-function versionLabel(entry) {
+// A songbook version whose only change from the one before it is the videos picked for its songs (#152): its
+// list looks the same, so its label says so
+function onlyPicksChanged(v, before) {
+  if (!before || !Array.isArray(v.songrefs) || !Array.isArray(before.songrefs) || v.title !== before.title) return false;
+  const plain = refs => JSON.stringify(refs.map(({ video, ...rest }) => rest));
+  const picks = refs => JSON.stringify(refs.map(ref => validVideoId(ref.video)));
+  return plain(v.songrefs) === plain(before.songrefs) && picks(v.songrefs) !== picks(before.songrefs);
+}
+
+// When a version was made and by whom. before: the version saved before it, if there is one
+function versionLabel(entry, before) {
   const num = parseInt(entry.rev);
   const v = entry.version;
   if (entry.deleted) return `Version ${num}: deleted by ${escapeHtml(personName(v.deletedBy || entry.replacedBy))}, ${formatDate(v.deletedAt || entry.replacedAt)}`;
+  if (v.edited && onlyPicksChanged(v, before)) return `Version ${num}: videos picked by ${escapeHtml(personName(v.editedBy))}, ${formatDate(v.edited)}`;
   if (v.edited) return `Version ${num}: saved by ${escapeHtml(personName(v.editedBy))}, ${formatDate(v.edited)}`;
   return `Version ${num}: replaced ${formatDate(entry.replacedAt)} by ${escapeHtml(personName(entry.replacedBy))}`;
 }
@@ -2720,7 +2855,7 @@ async function showHistory(id, label) {
     cancel: 'Close',
     html: `${offline}<ol class="history-list">${entries.map((entry, i) => `
       <li><details>
-        <summary>${versionLabel(entry)}</summary>
+        <summary>${versionLabel(entry, entries[i + 1]?.version)}</summary>
         <div class="history-version">${versionSummary(id, entry.version, titles)}</div>
         ${mayRestore && !entry.deleted ? `<button type="button" class="btn" data-restore="${i}">${icon('undo')} Make this the current version</button>` : ''}
       </details></li>`).join('')}</ol>`,
@@ -3218,6 +3353,10 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
         } else {
           const row = { id: songId, status: item.dataset.songStatus || 'n' };
           if (rowKeys.has(songId)) row.key = rowKeys.get(songId);
+          // the video this row plays when the songbook plays (#152), picked in Edit. Kept by the row itself, not
+          // by song (as the key is), so a song in the book twice can play two different videos.
+          const video = validVideoId(item.dataset.songVideo);
+          if (video) row.video = video;
           songbook.songrefs.push(row);
         }
       });
@@ -3410,7 +3549,7 @@ async function loadSongbook(songbook_id, forceReload=false) {
 
       const songDoc = songResult.rows.find(row => row.id === item.id);
       if (songDoc) {
-        return {...songDoc, status: item.status}; // a copy, so a song in the book twice keeps both statuses
+        return {...songDoc, status: item.status, video: item.video}; // a copy, so a song in the book twice keeps both statuses (and videos, #152)
       }
       return null;
     }).filter(Boolean);
@@ -3427,7 +3566,8 @@ async function loadSongbook(songbook_id, forceReload=false) {
     }
     
     setSongbookInfo(result);
-    
+    showSongbookPlay(songResult.rows.map(row => row.doc)); // its ▶, if it has videos to play (#152)
+
     const titleEl = document.querySelector('#songbook_header .title');
     if (titleEl) {
       titleEl.dataset.userFav = window.user.fav_sbs.includes(result._id) ? 'true' : 'false';
@@ -3923,7 +4063,9 @@ async function joinVersionGroups(songId) {
 
 // The menu of versions, under the title. Esc, a click outside it or a scroll closes it; the arrow keys move
 // through it. Its rows look like the menu under your name.
-let versionMenu = null; // { menu, pill }
+// A chapter's translation chip in the Bible ("BSB ▾", lib.js showReading, #173) opens the same menu with its
+// own rows: openChipMenu is the part they share.
+let versionMenu = null; // { menu, pill, fill(menu), pick(value), title (its click opens and closes it too) }
 function versionTitleKey(event) { // the title is a link: Space opens the menu too, as Enter does
   if (event.key === ' ' && versionsOfOpenSong()) { event.preventDefault(); toggleVersionMenu(); }
 }
@@ -3941,13 +4083,28 @@ function toggleVersionMenu() {
   if (versionMenu) { closeVersionMenu(true); return; }
   const pill = versionsOfOpenSong();
   if (!pill) return;
+  openChipMenu(pill, {
+    label: 'Versions of this song',
+    fill: menu => {
+      const open = new Set([...document.querySelectorAll('#song .version-card')].map(el => el.dataset.id));
+      menu.innerHTML = pill.versions.map(doc => `<button type="button" role="menuitemcheckbox" tabindex="-1"
+          aria-checked="${open.has(doc._id)}" data-version="${escapeHtml(doc._id)}" title="${open.has(doc._id) ? 'Close this version' : 'Show this version beside the song'}">
+          <span class="am-icon" aria-hidden="true">${open.has(doc._id) ? icon('check') : ''}</span>${escapeHtml(songLangLabel(doc))} · ${escapeHtml(doc.title)}</button>`).join('');
+    },
+    pick: toggleVersionBeside,
+    title: '#song .song-card:not(.version-card) .title_link',
+  });
+}
+// A chip's menu under it: rows made by fill, each a button with data-version (its value), handed to pick
+function openChipMenu(pill, { label, fill, pick, title = null }) {
+  if (versionMenu) closeVersionMenu();
   const menu = document.createElement('div');
   menu.className = 'version-menu';
   menu.id = 'version_menu';
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Versions of this song');
+  menu.setAttribute('aria-label', label);
   document.body.append(menu);
-  versionMenu = { menu, pill };
+  versionMenu = { menu, pill, fill, pick, title };
   fillVersionMenu();
   pill.setAttribute('aria-expanded', 'true');
   placeVersionMenu();
@@ -3955,7 +4112,7 @@ function toggleVersionMenu() {
     const row = event.target.closest('[data-version]');
     if (!row) return;
     closeVersionMenu(event.detail === 0); // picked with a key: the keyboard goes on from the pill
-    toggleVersionBeside(row.dataset.version);
+    pick(row.dataset.version);
   });
   menu.addEventListener('keydown', event => {
     const rows = [...menu.querySelectorAll('[data-version]')];
@@ -3979,11 +4136,7 @@ function toggleVersionMenu() {
   menu.querySelector('[data-version]')?.focus();
 }
 function fillVersionMenu() {
-  if (!versionMenu) return;
-  const open = new Set([...document.querySelectorAll('#song .version-card')].map(el => el.dataset.id));
-  versionMenu.menu.innerHTML = versionMenu.pill.versions.map(doc => `<button type="button" role="menuitemcheckbox" tabindex="-1"
-      aria-checked="${open.has(doc._id)}" data-version="${escapeHtml(doc._id)}" title="${open.has(doc._id) ? 'Close this version' : 'Show this version beside the song'}">
-      <span class="am-icon" aria-hidden="true">${open.has(doc._id) ? icon('check') : ''}</span>${escapeHtml(songLangLabel(doc))} · ${escapeHtml(doc.title)}</button>`).join('');
+  if (versionMenu) versionMenu.fill(versionMenu.menu);
 }
 // Just under the pill, kept on the screen (it's fixed to the screen, so the song's header doesn't cut it off)
 function placeVersionMenu() {
@@ -4007,7 +4160,7 @@ function closeVersionMenu(focusPill = false) {
 }
 function versionMenuOutside(event) {
   if (!versionMenu || versionMenu.menu.contains(event.target)) return;
-  if (versionMenu.pill.contains(event.target) || event.target.closest?.('#song .song-card:not(.version-card) .title_link')) return; // its own click toggles it
+  if (versionMenu.pill.contains(event.target) || (versionMenu.title && event.target.closest?.(versionMenu.title))) return; // its own click toggles it
   closeVersionMenu();
 }
 // The page scrolled: the menu moves with the pill, and closes once the pill is off the screen

@@ -202,6 +202,10 @@ const tap = async (x, y) => {
 const spot = sel => ev(`(async () => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null;
   el.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 300)); const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
+// Where an element is now, without scrolling. For a drag, spot the start first, then measure the target with
+// this: spotting the target first, the start's scroll could move it (a column has room to scroll at its end, #173)
+const where = sel => ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
 // A finger that presses, holds still, then drags (a phone's drag; a quick move is a scroll)
 // (`during` runs halfway, while the row is still being dragged)
 const touchHoldDrag = async (from, to, hold = 400, steps = 16, during = null) => {
@@ -543,8 +547,9 @@ try {
     await ev(`location.hash = '#${bookId}&${partsId}?edit'`);
     await until(`document.querySelectorAll('#song song .wrap').length === 3`, 'the three-part song in the editor');
     await sleep(500);
-    const firstPart = await spot(gripOf(0));
-    await mouseDrag(await spot(gripOf(2)), { x: firstPart.x, y: firstPart.top - 6 });
+    const lastGrip = await spot(gripOf(2));
+    const firstPart = await where(gripOf(0));
+    await mouseDrag(lastGrip, { x: firstPart.x, y: firstPart.top - 6 });
     ok(JSON.stringify(await chunkOrder()) === JSON.stringify(['Third part', 'First part', 'Second part']), 'mouse: a part dragged to the top moves there', JSON.stringify(await chunkOrder()));
     // a click in a part's words still puts the cursor there (it doesn't start a drag)
     await click('#song song .wrap chunk');
@@ -653,8 +658,9 @@ try {
       await until(`document.querySelectorAll('#song song .wrap').length === 3`, 'the three-part song in the editor on a phone');
       await sleep(800);
       const partsBefore = await chunkOrder();
-      const topPart = await spot(gripOf(0));
-      await touchHoldDrag(await spot(gripOf(2)), { x: topPart.x, y: topPart.top - 6 });
+      const lastGrip = await spot(gripOf(2));
+      const topPart = await where(gripOf(0));
+      await touchHoldDrag(lastGrip, { x: topPart.x, y: topPart.top - 6 });
       const partsAfter = await chunkOrder();
       ok(partsAfter[0] === partsBefore[2], 'finger: press, hold and drag moves a part to the top', JSON.stringify(partsAfter));
       await click('#song .edit_buttons [data-cancel]'); // Cancel
