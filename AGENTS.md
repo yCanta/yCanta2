@@ -55,7 +55,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
   `CACHE_VERSION` in `sw.js`, then ask.
 - **Tests**: the full suites take a while. Run them when asked, and once before a production
   push. While working, check changes by hand in the browser. The three quick tests that need
-  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/search.mjs`) are fine whenever you change the
+  no server (`tests/space-order.mjs`, `tests/chords.mjs`, `tests/capo.mjs`, `tests/search.mjs`) are fine whenever you change the
   code they cover.
 - **Issues**: write `Refs #N` in commit messages, never `Fixes #N` (that closes the issue
   when the commit reaches `master`, before anyone has it). Close an issue once the change
@@ -107,7 +107,7 @@ The team's process (Carl and Evan). Follow it unless one of them says otherwise 
 | The Bible in the Songbooks list (chapters, full-text search) | `bible-list.js` (module `BibleList`) |
 | Listening to a Bible reading (recordings, the lit verse) | `recordings.js` (module `Recordings`), `recordings/` (built by `node recordings/build.mjs`; caption files stay out of the repo), and the "Listening along" section of `lib.js` |
 | Which songs a church uses (Admin, Song use) | `songuse.js` (module `SongUse`): counted quietly as people open songs, saved in `su-` docs |
-| Chord transposing | `myTransposer.js` (module `Transposer`) |
+| Chord transposing, keys and the capo (#176, #177) | `myTransposer.js` (module `Transposer`) |
 | Drag & drop, floating dialogs | `sortable.js` (helper over `Sortable.min.js`) |
 | Server-side save rules (run by CouchDB itself) | `database/validate.js`, `database/live-validate.js` |
 | Accounts helper (and its daily email to church admins, `Summary.gs`), nightly backups, analytics server | `accounts-backend/`, `backups/`, `analytics-backend/` (`.gs` = Apps Script) |

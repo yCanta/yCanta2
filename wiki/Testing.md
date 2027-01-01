@@ -35,6 +35,7 @@ phone-size pass in `app-local.mjs`.
 | `tests/screens-local.mjs` | `node tests/screens-local.mjs shoot <folder>` / `compare <before> <after>` — screenshot regression at every screen size |
 | `tests/space-order.mjs` | Unit test, **no browser/CouchDB**: extracts `spaceTarget`/`chorusTarget` from `presentation.js` source and checks part order |
 | `tests/chords.mjs` | Unit test, **no browser/CouchDB**: chords at the end of a line, through the PDF parser, `word_wrap`, the editor's save, and every song in `Public Domain.json` |
+| `tests/capo.mjs` | Unit test, **no browser/CouchDB**: keys and the capo in `myTransposer.js` (#176, #177): the capo's chord key, the Key label, a song's chords moved to another key or to capo chords, old "F (D capo 3)" keys split, and every song in `Public Domain.json` to each key and back |
 | `tests/search.mjs` | Unit test, **no browser/CouchDB**: the search rule in `lib.js` finds the same songs as the old one in `list.min.js` (run side by side), and section headers stay above matches |
 | `tests/search-speed.mjs` | Timing, not pass/fail, **no browser/CouchDB**: the old and new search side by side on up to 93,000 Bible verses, warm and cold (a fresh process each), plus the plain-array search the Bible list (#160, `bible-list.js`) uses |
 | `tests/fab-fit.html` | Standalone visual harness for checking floating action button layout across screen widths |
@@ -67,7 +68,7 @@ the app test time out, so reseed where shown.
 8. `node tests/ux-local.mjs`
 9. `node tests/live-local.mjs`
 10. `node database/seed-local-church.mjs` and `node tests/song-use-local.mjs`
-11. `node tests/space-order.mjs`, `node tests/chords.mjs` and `node tests/search.mjs`
+11. `node tests/space-order.mjs`, `node tests/chords.mjs`, `node tests/capo.mjs` and `node tests/search.mjs`
 
 Every step should end with 0 failed. A single failure that passes on a rerun is worth a
 note in the release message, not a silent retry.

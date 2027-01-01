@@ -55,7 +55,18 @@ const HELP_SECTIONS = [
       <pre>   G          C        G
 Amazing grace, how sweet the sound</pre>
       <p>Press Enter twice to start a new part. Backspace at the start of a part joins it to the one above. Each part has a
-      type (verse, chorus, bridge…) you can change. Drag a part to move it: with a finger, hold it still for a moment first.</p>`],
+      type (verse, chorus, bridge…) you can change. Drag a part to move it: with a finger, hold it still for a moment first.</p>
+      <p>Type the chords in the key people sing, and put that key in Key. If guitarists play it with a capo, put the fret in
+      Capo, not in the Key: yCanta works out the chords they play.</p>`],
+    ['Keys and the capo', `<p>A song's Key button opens its keys: pick one and the chords on screen move to it. A song with a
+      key and chords also has capo frets there. Pick one to see the chords a guitarist plays with the capo on that fret; the
+      Key then says so, like "D · Capo 3 (F)": D chords, capo on 3, and it sounds in F. The Capo switch beside the Key button
+      turns that on and off. None of this changes the song: it's for your screen.</p>
+      <p>For guitar, turn on "Show capo chords" in Settings. Then a song with a capo opens with the chords you play with the
+      capo on, on each of your devices.</p>
+      <p>Opened from a songbook you can edit, a key or fret you pick can be kept for that songbook: press "Keep G for this
+      songbook" (with the key you picked) in the list of keys. Everyone who opens the song from that songbook gets it, and
+      "Set for this songbook" shows beside the key.</p>`],
     ['Finding a song', `<p>Search looks at a whole song: its title, words, author, scripture, category and more. Capital
       letters and accents don't matter.</p>
       <p>No quotes: what you type is found as one phrase, like <b>amazing grace</b>. With quotes, it works like Gmail search:
@@ -101,6 +112,10 @@ Amazing grace, how sweet the sound</pre>
       <p>If someone saves the same songbook while you are editing it, your changes stay, and a note says so. When you Save,
       you choose whether yours replaces theirs. Theirs is kept in Old versions (in the songbook's Info), so nothing is
       lost. Reset starts your edit over from their version.</p>`],
+    ['A key for each song', `<p>A songbook can sing a song in another key than the song's own, or use another capo fret. While
+      editing, press Key beside a song's ${icon('trash')} and pick them. Everyone who opens the song from this songbook gets
+      that key and fret, and so do the songbook's PDF and its presentation. The song itself doesn't change, and a song listed
+      twice can have two keys. Save keeps them, like the rest of the edit.</p>`],
     ['Status', `<p>Turn on "Song Status" while editing to mark each song ${icon('check')} approved, ${icon('tilde')} new or ${icon('close')} rejected: click the round
       button in front of a song's name to change it. Export can print only the ones you pick.</p>`],
   ]},
@@ -150,7 +165,10 @@ Amazing grace, how sweet the sound</pre>
       own device can be handed the screens.</p>`],
     ['Views', `<p><b>w</b> shows the whole song, <b>g</b> a grid of every song's parts (click a part to show it), and
       <b>t</b> a black background. The thin bar at the bottom is the song, one piece per part; the bright piece is on
-      screen.</p>`],
+      screen.</p>
+      <p>With chords showing (<b>C</b>), a song with a capo shows them in the key people sing. <b>K</b>, or "Capo chords" in
+      Help & Settings, shows the chords a guitarist plays with the capo on instead. A mirror has its own Capo chords switch,
+      so the band's screen can show capo chords while the room sees the words.</p>`],
     ['Two languages', `<p>When a song has versions in other languages (linked in its Info), <b>v</b> or "Second language" in
       Help & Settings shows each part in a second language under it, smaller. Parts match by name: Verse 2 with Verse 2.
       People following on a phone can pick their own language there.</p>`],
@@ -175,6 +193,11 @@ Amazing grace, how sweet the sound</pre>
       keeps its own order unless you press "Save this order to the songbook" under Download. Each section's name prints
       as a heading before its first song. A song too long for one page
       still runs on.</p>`],
+    ['Key and capo', `<p>A song prints in the key it shows on screen. Pick another in Key to print it in that key. A songbook
+      prints each song in the key the songbook picked for it. When chords print and a song has a capo, Capo picks "Sung key"
+      (the chords as sung) or "Guitar chords" (the chords played with the capo on, with a Key line like "D · Capo 3 (F)").
+      A note under them says when the PDF's key isn't the one on screen or the song's own. A saved Format keeps the Key and
+      Capo you picked. Nothing here changes the song.</p>`],
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
       Copy and Paste share them with someone else.</p>`],
     ['A file for another yCanta', `<p>"JSON file" saves the songs as a file another yCanta can import (Settings, Import).</p>`],
@@ -188,7 +211,7 @@ Amazing grace, how sweet the sound</pre>
     ['Presenting', `<p><kbd>Space</kbd> the part people sing next; when the song is finished, start it again · <kbd>→</kbd> <kbd>←</kbd> next or back a part ·
       <kbd>PgDn</kbd> <kbd>PgUp</kbd> next or previous song · <kbd>1</kbd>–<kbd>9</kbd> that verse · <kbd>c</kbd> the
       chorus · <kbd>b</kbd> <kbd>e</kbd> the bridge or the ending · <kbd>s</kbd> search (or a Bible verse) ·
-      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>t</kbd> black background ·
+      <kbd>w</kbd> whole song · <kbd>g</kbd> grid · <kbd>v</kbd> a second language · <kbd>C</kbd> chords · <kbd>K</kbd> capo chords · <kbd>t</kbd> black background ·
       <kbd>f</kbd> white text · <kbd>h</kbd> Help & Settings · <kbd>Esc</kbd> twice to leave. Help & Settings lists them all.</p>`],
     ['On a phone', `<p>Swipe sideways on a song or a reading for the next or previous one in the list; in the Bible, for the
       next or previous chapter. Pull a column down to close it. Swipe in from
