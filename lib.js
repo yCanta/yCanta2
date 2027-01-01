@@ -4499,11 +4499,11 @@ function bindKeyAndChords() {
   container.addEventListener('pointerdown', () => { byKeyboard = false; });
   // The capo (#176). The song's chords are saved in the key it's sung in, and that's what shows, unless this
   // person turned on "Show capo chords" in Settings: then a song with a capo opens with the guitar's chords. The
-  // Capo switch flips between the two; the frets in the key list pick another fret, on this screen only. A song
-  // opened from a songbook that set its own key or capo for it opens with those (#177), and says so.
-  const capoSwitch = document.getElementById('capoSwitch');
+  // frets in the key list switch between them, on this screen only: Off for the key as sung, a fret for the
+  // guitar's chords; the song's own fret is ringed, like its own key. (There was a Capo switch beside Chords too,
+  // but two switches made the row busy, and the Key button already says which chords show.) A song opened from
+  // a songbook that set its own key or capo for it opens with those (#177), and says so.
   const keyFrom = container.querySelector('.key-from');
-  const hasChords = !!container.closest('song')?.querySelector('c, introduction:not(:empty)');
   const song = window.song;
   const songKey = Transposer.keyName(song.key);
   let row, bookKey, bookCapo;
@@ -4513,17 +4513,14 @@ function bindKeyAndChords() {
     bookCapo = row && 'capo' in row ? capoOf(row.capo) : capoOf(song.capo); // and the guitarist's fret
   };
   readRow(window.songbook);
-  let lastCapo = bookCapo; // the fret the Capo switch turns on
   let keepButton = null;
   const picker = Transposer(keyButton, {
     key: bookKey,
     capo: window.user?.showCapo ? bookCapo : 0,
+    ownCapo: bookCapo, // ringed in the list
     onShow: state => {
       window.songView = { id: song._id, key: state.key, capo: state.capo }; // for the export: what shows on screen (#177)
       keyButton.querySelector('.key-name').textContent = state.label;
-      if (state.capo) lastCapo = state.capo;
-      capoSwitch.checked = state.capo > 0;
-      capoSwitch.closest('label').hidden = !(state.moves && hasChords && lastCapo > 0);
       // "Set for this songbook" while it's the book's key and fret that show
       keyFrom.hidden = !(row && (row.useKey || 'capo' in row) && state.key === bookKey && (!state.capo || state.capo === bookCapo));
       if (keepButton) {
@@ -4539,10 +4536,6 @@ function bindKeyAndChords() {
       else document.activeElement?.blur();
     },
   });
-  capoSwitch.addEventListener('change', () => {
-    picker.set({ capo: capoSwitch.checked ? lastCapo : 0 });
-    if (capoSwitch.checked) setChords(true);
-  });
   // "Keep G for this songbook": for someone who can change the songbook it's open from, a picked key (and fret,
   // with the capo on) can be kept for this song in that songbook, for everyone who opens it from there (#177).
   // It sits beside the Key button, not in the list: the list closes when a key is picked.
@@ -4555,7 +4548,7 @@ function bindKeyAndChords() {
       const saved = await keepSongbookKey(song._id, { key: state.key === songKey ? null : state.key, capo: state.capo || null });
       if (saved) {
         readRow(saved);
-        picker.set({}); // now it's the songbook's key: the note shows and the button goes
+        picker.set({ ownCapo: bookCapo }); // now it's the songbook's key and fret: the note shows, the button goes
       }
     });
     picker.set({}); // says the button's words

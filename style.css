@@ -1994,9 +1994,6 @@ capo {
   font-size: .9em;
   color: var(--light-text-color);
 }
-#keyToggleFilter .switch + .switch { /* Chords, then Capo (#176): a little room between them */
-  margin-left: .75rem;
-}
 .switch[hidden] {
   display: none;
 }

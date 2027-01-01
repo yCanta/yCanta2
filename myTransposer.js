@@ -217,7 +217,8 @@
   // The song view's key list (#143) and capo frets (#176). element is the Key button; the list opens under its
   // row. The chords on the page move as a key or a fret is picked. Nothing here is saved: a pick is for this
   // screen only. options: key, the key to start in (a songbook's key for the song, or none for the song's own);
-  // capo, the fret to start on (0: the chords as sung); onShow(state) each time the chords change, the first time
+  // capo, the fret to start on (0: the chords as sung); ownCapo, the song's own fret (or its songbook's), ringed in
+  // the list like the song's own key, so going back to it doesn't rely on memory; onShow(state) each time the chords change, the first time
   // too, and onPick(state) after a key or fret is picked, where state is { key, capo, shapes, label, moves }.
   window.Transposer = function(element, options) {
   const opts = Object.assign({}, Transposer.defaults, options);
@@ -230,6 +231,7 @@
   let shown = savedKey;
   let sung = keyName(opts.key) || savedKey;
   let capo = savedKey ? Number(opts.capo) || 0 : 0;
+  let ownCapo = Number(opts.ownCapo) || 0;
 
   function moveChordsTo(target) {
     if (!shown || !target || shown === target) return;
@@ -290,7 +292,10 @@
     if (keyEl && sung) keyEl.textContent = sung; // a tap on the key searches for songs in the key it's sung in
     const sungKey = sung && getKeyByName(sung);
     keysHtml.querySelectorAll('a[data-key]').forEach(a => a.classList.toggle('selected', a.dataset.key === sungKey?.name));
-    keysHtml.querySelectorAll('a[data-capo]').forEach(a => a.classList.toggle('selected', Number(a.dataset.capo) === capo));
+    keysHtml.querySelectorAll('a[data-capo]').forEach(a => {
+      a.classList.toggle('selected', Number(a.dataset.capo) === capo);
+      a.classList.toggle('default', Number(a.dataset.capo) === ownCapo);
+    });
     opts.onShow?.(state());
   }
 
@@ -312,11 +317,12 @@
   element.parentNode.after(keysHtml); // same spot as the old $(this).parent().after(keysHtml)
   show();
 
-  // For the Capo switch: set the key or the fret from outside the list
+  // Set the key, the fret, or the ringed fret from outside the list (after "Keep … for this songbook")
   return {
     set(change) {
       if ('key' in change) sung = keyName(change.key) || sung;
       if ('capo' in change && savedKey) capo = Number(change.capo) || 0;
+      if ('ownCapo' in change) ownCapo = Number(change.ownCapo) || 0;
       show();
       return state();
     },
