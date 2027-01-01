@@ -757,7 +757,7 @@ function setAnalytics(on) {
 
 // Settings' "I play: Piano / Guitar" (#176): this person's own choice, on their profile, so it follows them to
 // every device. For a guitarist, a song with a capo opens with the chords played with the capo on (bindKeyAndChords),
-// and the export's Capo row starts on Guitar chords. Missing means piano.
+// and the export's Capo row starts on For guitar. Missing means piano.
 function setInstrument(instrument) {
   saveUserSettings({ instrument });
 }
@@ -5609,7 +5609,7 @@ function exportInfo(pages) {
 // A song prints in the key picked on the export form's Key menu, which starts as the key it shows on screen. A
 // Format can keep a key too, and then the Format's key wins; a note under the form says so whenever the printed key
 // isn't the one on screen or the song's saved key. A songbook prints each song in the key the songbook set for it.
-// Capo: Guitar chords prints the chords a guitarist plays with the capo on, and the Key line says "D · Capo 3 (F)".
+// Capo: For guitar prints the chords a guitarist plays with the capo on, and the Key line says "D · Capo 3 (F)".
 // Nothing is saved to the song: the PDF maker gets a copy with its chords moved (Transposer.songIn).
 
 // What the song view shows for the open song, its key and capo fret (bindKeyAndChords keeps it), when the export
@@ -5656,8 +5656,8 @@ function exportFormatValues() {
   return serializeForm('export_form').filter(item => item.name !== 'print_key'
     || (item.value && !document.getElementById('print_key').disabled));
 }
-// The copy of the export the PDF maker gets: each song's chords in the key it prints in, and as guitar chords with
-// the Capo row on Guitar chords (and chords showing)
+// The copy of the export the PDF maker gets: each song's chords in the key it prints in, and as a guitarist plays
+// them with the capo on, with the Capo row on For guitar (and chords showing)
 function exportForPdf(cfg) {
   const ob = window.exportObject;
   const capoOn = cfg.capo_chords === 'yes' && cfg.display_chords === 'yes';
@@ -5699,7 +5699,7 @@ function exportKeyNote() {
     if (moved.length) words = `${moved.length === 1 ? 'One song prints' : `${moved.length} songs print`} in the songbook's own key: `
       + moved.map(song => `${song.doc.title} in ${song.key}`).join(', ') + '.';
     const guitar = capoOn ? docs.filter(song => song.capo > 0).length : 0;
-    if (guitar) words += `${words ? ' ' : ''}${guitar === 1 ? 'One song prints' : `${guitar} songs print`} guitar chords with a capo.`;
+    if (guitar) words += `${words ? ' ' : ''}${guitar === 1 ? 'One song prints' : `${guitar} songs print`} for guitar, with the capo on.`;
   }
   note.textContent = words;
   note.hidden = !words;

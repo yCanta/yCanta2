@@ -196,7 +196,7 @@ Amazing grace, how sweet the sound</pre>
       still runs on.</p>`],
     ['Key and capo', `<p>A song prints in the key it shows on screen. Pick another in Key to print it in that key. A songbook
       prints each song in the key the songbook picked for it. When chords print and a song has a capo, Capo picks "Sung key"
-      (the chords as sung) or "Guitar chords" (the chords played with the capo on, with a Key line like "D · Capo 3 (F)").
+      (the chords as sung) or "For guitar" (the chords played with the capo on, with a Key line like "D · Capo 3 (F)").
       A note under them says when the PDF's key isn't the one on screen or the song's own. A saved Format keeps the Key and
       Capo you picked. Nothing here changes the song.</p>`],
     ['Saving a setup', `<p>"+ Save as a new format" keeps these settings under a name, to pick from the Format menu later.
