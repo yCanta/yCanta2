@@ -60,11 +60,11 @@ Amazing grace, how sweet the sound</pre>
       Capo, not in the Key: yCanta works out the chords they play.</p>`],
     ['Keys and the capo', `<p>A song's Key button opens its keys: pick one and the chords on screen move to it. A song with a
       key and chords also has capo frets there. Pick one to see the chords a guitarist plays with the capo on that fret; the
-      Key then says so, like "D · Capo 3 (F)": D chords, capo on 3, and it sounds in F. Off goes back to
+      Key then says so, like "D · Capo 3 (F)": D chords, capo on 3, and it sounds in F. Piano goes back to
       the chords as sung. The song's own fret has a ring around it, like its own key. None of this changes the song: it's
       for your screen.</p>
-      <p>For guitar, turn on "Show capo chords" in Settings. Then a song with a capo opens with the chords you play with the
-      capo on, on each of your devices.</p>
+      <p>In Settings, pick what you play: Piano or Guitar. With Guitar, a song with a capo opens with the chords you play with
+      the capo on, on each of your devices.</p>
       <p>Opened from a songbook you can edit, a key or fret you pick can be kept for that songbook: press "Keep G for this
       songbook" (with the key you picked) in the list of keys. Everyone who opens the song from that songbook gets it, and
       "Set for this songbook" shows beside the key.</p>`],

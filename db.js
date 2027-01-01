@@ -635,8 +635,8 @@ function dbChanges() {
         updateUser();
         // the Admin panel's daily email switch, turned on or off on another device (#178)
         (document.getElementById('admin_emails') || {}).checked = change.doc.adminEmails !== false;
-        // and Settings' Show capo chords (#176)
-        (document.getElementById('showCapo') || {}).checked = !!change.doc.showCapo;
+        // and Settings' Piano / Guitar (#176)
+        showInstrument();
         // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
         const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
           key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
@@ -927,7 +927,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       document.getElementById('fontSize').value = fontSize;
       document.getElementById('fontSizeOutput').textContent = fontSize + 'px';
       document.getElementById('analytics').checked = window.user.analytics !== false;
-      document.getElementById('showCapo').checked = !!window.user.showCapo; // #176
+      showInstrument(); // Piano / Guitar (#176)
       (document.getElementById('admin_emails') || {}).checked = window.user.adminEmails !== false;
 
       document.body.classList.remove('loading');

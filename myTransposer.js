@@ -277,10 +277,10 @@
     const own = ownKey?.name === key.name ? 'default' : '';
     return `<a tabindex='0' id='${key.name.replace('#','_')}' data-key='${key.name}' class='${own}'>${key.name}</a>`;
   });
-  // and, for a song whose chords can move, the capo frets: Off, then 1 to 7 (#176)
+  // and, for a song whose chords can move, the capo frets: Piano (no capo, the chords as sung), then 1 to 7 (#176)
   const frets = savedKey && song.querySelector('c, introduction:not(:empty)')
     ? `<span class="capo-name">Capo</span>` + [0, 1, 2, 3, 4, 5, 6, 7].map(fret =>
-      `<a tabindex='0' class='fret' data-capo='${fret}' title='${fret ? `Capo on fret ${fret}` : 'No capo'}'>${fret || 'Off'}</a>`).join('')
+      `<a tabindex='0' class='fret' data-capo='${fret}' title='${fret ? `Guitar, capo on fret ${fret}` : 'Piano: the chords as sung'}'>${fret || 'Piano'}</a>`).join('')
     : '';
 
   const keysHtml = document.createElement('div');

@@ -157,10 +157,16 @@
                 </label>
               </div>
               <div class="content">
-                <!-- For guitarists (#176): a song with a capo opens with the chords played with the capo on. On the
-                     profile, so it follows the person to every device (lib.js setShowCapo) -->
-                <label class="switch"><input type="checkbox" id="showCapo" name="showCapo" onchange="setShowCapo(this.checked)"><span class="switch-track" aria-hidden="true"></span><b>Show capo chords</b></label>
-                <div>For guitar: a song with a capo opens with the chords you play with the capo on. Off, in the list under a song's Key button, shows the chords as sung.</div>
+                <!-- Piano or guitar (#176): a guitarist's songs with a capo open with the chords played with the capo on.
+                     On the profile, so it follows the person to every device (lib.js setInstrument). Looks like Dark mode. -->
+                <b>I play</b><br><br>
+                <div id="instrument">
+                  <input type="radio" name="instrument" id="pianoRadio" value="piano" checked onchange="setInstrument(this.value)">
+                  <label for="pianoRadio">Piano</label>
+                  <input type="radio" name="instrument" id="guitarRadio" value="guitar" onchange="setInstrument(this.value)">
+                  <label for="guitarRadio">Guitar</label>
+                </div>
+                <div>Guitar: a song with a capo opens with the chords you play with the capo on. Piano, in the list under a song's Key button, shows the chords as sung.</div>
               </div>
               <div class="content">
                 <label class="switch"><input type="checkbox" id="analytics" name="analytics" checked onchange="setAnalytics(this.checked)"><span class="switch-track" aria-hidden="true"></span><b>Send Analytics</b></label>

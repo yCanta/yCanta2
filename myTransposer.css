@@ -45,7 +45,7 @@ span.c {
   color: black;
 }
 
-/* The capo frets under the keys (#176): "Capo", then Off and 1 to 7, one row of the grid. The first of them starts
+/* The capo frets under the keys (#176): "Capo", then Piano (no capo) and 1 to 7, one row of the grid. The first of them starts
    a new row, so the keys above keep their rows. */
 .transpose-keys .capo-name {
   grid-column: 1;
@@ -55,6 +55,18 @@ span.c {
 }
 .transpose-keys a.fret {
   margin-top: .75em;
+}
+/* Piano (no capo) is a word, not a number: as wide as it needs, on one line; the keys above it stay centered in its
+   column */
+.transpose-keys a.fret[data-capo="0"] {
+  width: auto;
+  min-width: 2.5em;
+  padding-left: .4em;
+  padding-right: .4em;
+  white-space: nowrap;
+}
+.transpose-keys a {
+  justify-self: center;
 }
 /* "Keep G for this songbook" (#177): beside the Key button, after a key or fret is picked */
 #keyToggleFilter .keep-key {

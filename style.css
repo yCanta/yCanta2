@@ -727,21 +727,21 @@ button.inline-icon:focus-visible {
 #appSettings:not(.closed) {
   width: min(30rem, 100%);
 }
-#darkmode {
+#darkmode, #instrument { /* Piano / Guitar looks the same (#176) */
   background: linear-gradient(rgba(255, 255, 255, 0) 45%, rgba(var(--background-color-rgb), 1) 45%, rgba(var(--background-color-rgb), 1) 65%, rgba(255, 255, 255, 0) 65%);  
   display: flex;
 }
-#darkmode input {
+#darkmode input, #instrument input {
   display: none;
 }
-#darkmode label {
+#darkmode label, #instrument label {
   cursor: pointer;
   border-radius: 2rem;
   margin: 0 auto;
   padding: 0 1rem 0.15rem 1rem;
   z-index: 1;
 }
-#darkmode input:checked + label {
+#darkmode input:checked + label, #instrument input:checked + label {
   background-color: var(--background-color);
 }
 

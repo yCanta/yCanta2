@@ -755,10 +755,19 @@ function setAnalytics(on) {
   if (on) logData('analytics', true);
 }
 
-// Settings' "Show capo chords" switch (#176): this person's own choice, on their profile, so it follows them to
-// every device. On, a song with a capo opens with the chords a guitarist plays with the capo on (bindKeyAndChords).
-function setShowCapo(on) {
-  saveUserSettings({ showCapo: on });
+// Settings' "I play: Piano / Guitar" (#176): this person's own choice, on their profile, so it follows them to
+// every device. For a guitarist, a song with a capo opens with the chords played with the capo on (bindKeyAndChords),
+// and the export's Capo row starts on Guitar chords. Missing means piano.
+function setInstrument(instrument) {
+  saveUserSettings({ instrument });
+}
+function playsGuitar() {
+  return window.user?.instrument === 'guitar';
+}
+// Settings' Piano / Guitar choice, from the profile (at sign-in, and when another device changes it)
+function showInstrument() {
+  const radio = document.getElementById(playsGuitar() ? 'guitarRadio' : 'pianoRadio');
+  if (radio) radio.checked = true;
 }
 
 // The Admin panel's "Daily email of changes" switch (#178): a church admin's own choice, on their profile in this
@@ -4498,8 +4507,8 @@ function bindKeyAndChords() {
   container.addEventListener('keydown', () => { byKeyboard = true; });
   container.addEventListener('pointerdown', () => { byKeyboard = false; });
   // The capo (#176). The song's chords are saved in the key it's sung in, and that's what shows, unless this
-  // person turned on "Show capo chords" in Settings: then a song with a capo opens with the guitar's chords. The
-  // frets in the key list switch between them, on this screen only: Off for the key as sung, a fret for the
+  // person picked Guitar in Settings (I play: Piano / Guitar): then a song with a capo opens with the guitar's chords.
+  // The frets in the key list switch between them, on this screen only: Piano for the key as sung, a fret for the
   // guitar's chords; the song's own fret is ringed, like its own key. (There was a Capo switch beside Chords too,
   // but two switches made the row busy, and the Key button already says which chords show.) A song opened from
   // a songbook that set its own key or capo for it opens with those (#177), and says so.
@@ -4516,7 +4525,7 @@ function bindKeyAndChords() {
   let keepButton = null;
   const picker = Transposer(keyButton, {
     key: bookKey,
-    capo: window.user?.showCapo ? bookCapo : 0,
+    capo: playsGuitar() ? bookCapo : 0,
     ownCapo: bookCapo, // ringed in the list
     onShow: state => {
       window.songView = { id: song._id, key: state.key, capo: state.capo }; // for the export: what shows on screen (#177)
@@ -5638,7 +5647,7 @@ function exportKeyDefaults() {
   const own = Transposer.keyName(window.exportObject?.key);
   return [
     { name: 'print_key', value: view?.key && view.key !== own ? view.key : '' },
-    { name: 'capo_chords', value: (view ? view.capo > 0 : !!window.user?.showCapo) ? 'yes' : 'no' },
+    { name: 'capo_chords', value: (view ? view.capo > 0 : playsGuitar()) ? 'yes' : 'no' },
   ];
 }
 // What's saved in a Format, or copied: the form, less the Key menu when it's the song's own key (so the key on
