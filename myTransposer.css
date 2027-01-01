@@ -44,3 +44,24 @@ span.c {
   background: var(--song-color);
   color: black;
 }
+
+/* The capo frets under the keys (#176): "Capo", then Off and 1 to 7, one row of the grid. The first of them starts
+   a new row, so the keys above keep their rows. */
+.transpose-keys .capo-name {
+  grid-column: 1;
+  align-self: center;
+  color: var(--light-text-color);
+  padding-top: .5em;
+}
+.transpose-keys a.fret {
+  margin-top: .75em;
+}
+/* "Keep G for this songbook" (#177): beside the Key button, after a key or fret is picked */
+#keyToggleFilter .keep-key {
+  margin-right: .75rem;
+  vertical-align: middle;
+}
+#keyToggleFilter .keep-key[hidden],
+#song.edit #keyToggleFilter .keep-key {
+  display: none;
+}

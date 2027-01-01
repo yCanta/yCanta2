@@ -1886,7 +1886,7 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
   transition: all .2s !important;
 }
 #keyToggleContainer.active .transpose-keys {
-  max-height: 6.5rem;
+  max-height: 12rem; /* the keys, the capo frets and the songbook button (#176, #177) */
   padding: 1rem;
 }
 #keyToggleContainer .transpose-keys {
@@ -1922,6 +1922,31 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
 }
 #song.edit #keyToggleFilter > key {
   display: inline-block;
+}
+/* The capo fret (#176) is typed beside the key while editing; otherwise the Key button and the Capo switch say it */
+capo {
+  display: none;
+}
+#song.edit capo {
+  display: inline-block;
+  margin-right: 1em;
+  cursor: pointer;
+}
+#song.edit capo:not(:empty)::before {
+  content: 'Capo: ';
+}
+#song.edit capo[contentEditable=true]:empty::before {
+  content: 'Capo ';
+}
+/* "Set for this songbook": the key or capo came from the songbook it was opened from (#177) */
+#keyToggleFilter .key-from {
+  font-size: .9em;
+  color: var(--light-text-color);
+  margin-right: .75rem;
+  vertical-align: middle;
+}
+.key-from[hidden] {
+  display: none;
 }
 #song.edit #keyToggle,
 #song.edit #keyToggleFilter .switch,
@@ -1968,6 +1993,9 @@ stitle, cat, author, scrip_ref, key, copyright, cclis {
 #chunkPreview .switch {
   font-size: .9em;
   color: var(--light-text-color);
+}
+#keyToggleFilter .switch + .switch { /* Chords, then Capo (#176): a little room between them */
+  margin-left: .75rem;
 }
 .switch[hidden] {
   display: none;
@@ -2857,6 +2885,19 @@ select:has(option[value=""]:checked) ~ :is(input) {
   right: 4.6em;
 }
 .edit #songbook_content li > .video-chip.picked {
+  color: var(--text-color);
+}
+/* A song's key and capo in this songbook (#177): a small button left of its video button, "Key" until some are
+   picked, then what they are */
+.edit #songbook_content li > .key-chip {
+  right: 5.2em;
+  font-size: .8rem;
+  color: var(--light-text-color);
+}
+.edit #songbook_content.showComments li > .key-chip {
+  right: 7.2em;
+}
+.edit #songbook_content li > .key-chip.picked {
   color: var(--text-color);
 }
 #songbook_content li[data-song-video]:not([data-song-video=""], [data-song-deleted="true"]) > a::after {

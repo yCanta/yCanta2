@@ -157,6 +157,12 @@
                 </label>
               </div>
               <div class="content">
+                <!-- For guitarists (#176): a song with a capo opens with the chords played with the capo on. On the
+                     profile, so it follows the person to every device (lib.js setShowCapo) -->
+                <label class="switch"><input type="checkbox" id="showCapo" name="showCapo" onchange="setShowCapo(this.checked)"><span class="switch-track" aria-hidden="true"></span><b>Show capo chords</b></label>
+                <div>For guitar: a song with a capo opens with the chords you play with the capo on. The Capo switch beside a song's Key button changes it for that song.</div>
+              </div>
+              <div class="content">
                 <label class="switch"><input type="checkbox" id="analytics" name="analytics" checked onchange="setAnalytics(this.checked)"><span class="switch-track" aria-hidden="true"></span><b>Send Analytics</b></label>
               </div>
               <div class="content">
@@ -307,7 +313,8 @@
                   data-song-search=""
                   data-song-status=""
                   data-song-deleted=""
-                  data-song-video="">
+                  data-song-video=""
+                  data-song-key="">
                   <a href="" class="link name" tabindex="0"></a>
               </li>
             </ul>
@@ -334,7 +341,8 @@
                   data-song-search=""
                   data-song-status=""
                   data-song-deleted=""
-                  data-song-video="">
+                  data-song-video=""
+                  data-song-key="">
                   <a href="" class="link name" tabindex="0" ></a>
                 </li>
               </ul>
@@ -474,6 +482,25 @@
                       </select>
                     </div>
                   </div>
+                  <!-- Printing one song in another key (#177): starts as the key it shows on screen; a Format can
+                       keep one. A songbook prints each song in the key the songbook set for it. (lib.js exportKeys) -->
+                  <div class="export-row" id="export_key_row" hidden>
+                    <span class="export-name">Key</span>
+                    <div class="export-choices">
+                      <select id="print_key" name="print_key" aria-label="Key to print in"></select>
+                    </div>
+                  </div>
+                  <!-- The chords as sung, or as a guitarist plays them with the capo on (#176) -->
+                  <div class="export-row" id="export_capo_row" hidden>
+                    <span class="export-name">Capo</span>
+                    <div class="export-choices">
+                      <div class="seg" data-for="capo_chords" data-values="no=Sung key|yes=Guitar chords"></div>
+                      <select class="seg-field" id="capo_chords" name="capo_chords">
+                        <option value="no">no</option><option value="yes">yes</option>
+                      </select>
+                    </div>
+                  </div>
+                  <small id="export_key_note" class="export-help" hidden></small>
                   <div class="export-row">
                     <span class="export-name">Text size</span>
                     <div class="export-choices">
@@ -674,7 +701,7 @@
                   <div class="export-actions-head">
                     <b>Format</b>
                     <span class="split-pill">
-                      <button type="button" id="export_copy" onclick="copyToClipboard(JSON.stringify(serializeForm('export_form')));" title="Copy this format, to paste into another export"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg> Copy</button><button type="button" id="export_paste" onclick="pasteFromClipboard();" title="Paste a format someone copied"><svg class="icon" aria-hidden="true"><use href="icons.svg#paste"/></svg> Paste</button>
+                      <button type="button" id="export_copy" onclick="copyToClipboard(JSON.stringify(exportFormatValues()));" title="Copy this format, to paste into another export"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg> Copy</button><button type="button" id="export_paste" onclick="pasteFromClipboard();" title="Paste a format someone copied"><svg class="icon" aria-hidden="true"><use href="icons.svg#paste"/></svg> Paste</button>
                     </span>
                   </div>
                   <div id="cfg_buttons"></div>
@@ -1425,7 +1452,7 @@ async function _handleSongbookRoute(piece, oldHashOb) { // bodyClassList removed
       const sections = window.songbook.songrefs.map(ref => ref.id === 'section' ? ++section : section);
       window.exportObject.songs = result.rows
         .map((song, i) => ({ ...(readings[i] ? { id: 'reading', key: 'reading', reading: true, doc: readings[i] }
-          : {...song, status: window.songbook.songrefs[i].status || 'n'}), ref: i, section: sections[i] }))
+          : {...song, status: window.songbook.songrefs[i].status || 'n', ...readRowKey(rowKeyText(window.songbook.songrefs[i]))}), ref: i, section: sections[i] }))
         // Comments stay in, for the JSON export; the PDF maker skips them and songs with nothing else (#62)
         .filter(song => song.key != "section" && song.doc)
         .map(song => ({ ...song, doc: songShape(song.doc) })); // the usual shape, so a bad record can't stop the PDF maker

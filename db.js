@@ -175,7 +175,12 @@ async function presentationData(songbook) {
   const items = await Promise.all(result.rows.map(async (row, i) => {
     const ref = songbook.songrefs[i];
     if (ref.id === 'reading') return readingItem(ref.ref, translation);
-    return row.key != 'section' && row.doc ? { ...row, doc: displaySong(row.doc) } : null;
+    if (row.key == 'section' || !row.doc) return null;
+    // in the key the songbook set for it, and with its capo fret (the songbook's, else the song's) for the windows
+    // and phones that show capo chords (#176, #177)
+    const doc = ref.useKey ? Transposer.songIn(row.doc, { key: ref.useKey }) : row.doc;
+    const capo = 'capo' in ref ? capoOf(ref.capo) : capoOf(row.doc.capo);
+    return { ...row, doc: displaySong(doc), ...(capo ? { capo } : {}) };
   }));
   const songs = items.filter(Boolean);
   const langNames = await addPresentationVersions(songs);
@@ -533,8 +538,8 @@ function dbChanges() {
             // the row keeps its own status and its picked video (#152): those belong to the songbook, not the song
             // (read from the row on the page: Edit's status button and video picker set them there, and the list's
             // own copy may be older. A row the list hasn't drawn yet, hidden by a search, has only the list's copy.)
-            const kept = song.elm ? { 'song-status': song.elm.dataset.songStatus || '', 'song-video': song.elm.dataset.songVideo || '' }
-              : { 'song-status': song.values()['song-status'], 'song-video': song.values()['song-video'] };
+            const kept = song.elm ? { 'song-status': song.elm.dataset.songStatus || '', 'song-video': song.elm.dataset.songVideo || '', 'song-key': song.elm.dataset.songKey || '' }
+              : { 'song-status': song.values()['song-status'], 'song-video': song.values()['song-video'], 'song-key': song.values()['song-key'] };
             const newValues = {...songData, ...kept};
             song.values(newValues);
           });
@@ -630,6 +635,8 @@ function dbChanges() {
         updateUser();
         // the Admin panel's daily email switch, turned on or off on another device (#178)
         (document.getElementById('admin_emails') || {}).checked = change.doc.adminEmails !== false;
+        // and Settings' Show capo chords (#176)
+        (document.getElementById('showCapo') || {}).checked = !!change.doc.showCapo;
         // Opening yCanta on another device only moves the day you last used it (lastUsed): nothing to tell you
         const onlyLastUsed = Object.keys({ ...before, ...change.doc }).every(key =>
           key === '_rev' || key === 'lastUsed' || JSON.stringify(before[key]) === JSON.stringify(change.doc[key]));
@@ -920,6 +927,7 @@ async function dbLogin(type, dbName=false, username=false, pin=false, pwd=false,
       document.getElementById('fontSize').value = fontSize;
       document.getElementById('fontSizeOutput').textContent = fontSize + 'px';
       document.getElementById('analytics').checked = window.user.analytics !== false;
+      document.getElementById('showCapo').checked = !!window.user.showCapo; // #176
       (document.getElementById('admin_emails') || {}).checked = window.user.adminEmails !== false;
 
       document.body.classList.remove('loading');
@@ -2176,6 +2184,10 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
       song.scripture_ref = joinScriptureRefs(fieldList('scripture_ref')); // "Ps 95:1,2" stays one ref
       song.introduction = fieldText('introduction');
       song.key = fieldText('key');
+      // the capo fret guitarists use (#176): a number from 1 to 11, or none
+      const capo = capoOf(fieldText('capo'));
+      if (capo) song.capo = capo;
+      else delete song.capo;
       song.categories = fieldList('categories').sort();
 
       const cclis = fieldText('cclis');
@@ -2206,6 +2218,10 @@ function saveSong(song_id, songElement = document.querySelector('#song .song-car
         if (langs.length) song.langs = langs;
         else delete song.langs; // the church's usual language
       }
+
+      // A yCanta 1 file (the import is the only caller that doesn't change the page's address): an old Key like
+      // "F (D capo 3)" becomes Key F and Capo 3, with the chords in F (#176; splitCapoKey in myTransposer.js)
+      if (!change_url) importCapoKey(song);
 
       // The search text is built when the song is shown (#90, songSearchText in lib.js), not saved
       delete song.search;
@@ -2361,7 +2377,7 @@ function loadSong(song_id, song_rev = false, { beside = false } = {}) {
             ${song.deletedAt && canEdit(song) ? `<button class="btn btn-tiny" onclick="restoreOpenSong(this)">${icon('undo')} Restore</button>` : ''}</p>` : ''}
           <authors><author>${shown.authors.join('</author>, <author>')}</author></authors>
           <scripture_ref><scrip_ref>${shown.scripture_ref.join('</scrip_ref>, <scrip_ref>')}</scrip_ref></scripture_ref>
-          ${!side ? `<span id="keyToggleContainer"><span id="keyToggleFilter">` : ''}<key>${shown.key}</key>${!side ? `<button id="keyToggle" type="button" aria-expanded="false" title="Change the key">Key: <b class="key-name">${shown.key}</b><span class="chevron" aria-hidden="true"></span></button><label class="switch" hidden><input type="checkbox" id="chordSwitch"><span class="switch-track" aria-hidden="true"></span>Chords</label></span></span>` : ''}
+          ${!side ? `<span id="keyToggleContainer"><span id="keyToggleFilter">` : ''}<key>${shown.key}</key><capo>${shown.capo || ''}</capo>${!side ? `<button id="keyToggle" type="button" aria-expanded="false" title="Change the key or the capo">Key: <b class="key-name">${shown.key}</b><span class="chevron" aria-hidden="true"></span></button><span class="key-from" hidden>Set for this songbook</span><label class="switch" hidden><input type="checkbox" id="chordSwitch"><span class="switch-track" aria-hidden="true"></span>Chords</label><label class="switch" hidden><input type="checkbox" id="capoSwitch"><span class="switch-track" aria-hidden="true"></span>Capo</label></span></span>` : ''}
           <categories><cat>${shown.categories.sort().join('</cat>, <cat>')}</cat></categories>
           <cclis>${(song.cclis ? (!isNaN(song.cclis) ? 'CCLI Song #: ' + shown.cclis : 'In CCLI') : '')}</cclis>
           ${!side && song._id !== 's-new-song' ? '<p class="version-overlap" hidden></p>' : ''}
@@ -3233,6 +3249,8 @@ function saveSongbook(songbook_id, songbook_html = document.getElementById('song
           // by song (as the key is), so a song in the book twice can play two different videos.
           const video = validVideoId(item.dataset.songVideo);
           if (video) row.video = video;
+          // the key it's sung in here and the guitar's capo fret, when this songbook set them (#177): also the row's own
+          Object.assign(row, readRowKey(item.dataset.songKey));
           songbook.songrefs.push(row);
         }
       });
@@ -3425,7 +3443,8 @@ async function loadSongbook(songbook_id, forceReload=false) {
 
       const songDoc = songResult.rows.find(row => row.id === item.id);
       if (songDoc) {
-        return {...songDoc, status: item.status, video: item.video}; // a copy, so a song in the book twice keeps both statuses (and videos, #152)
+        // a copy, so a song in the book twice keeps both statuses (and videos, #152, and keys and capos, #177)
+        return {...songDoc, status: item.status, video: item.video, useKey: item.useKey, ...('capo' in item ? { capo: item.capo } : {})};
       }
       return null;
     }).filter(Boolean);
@@ -3737,7 +3756,7 @@ function serializeForm(formId) {
   return serializedArray;
 }
 async function saveExport(name) {
-  let opts = serializeForm('export_form');
+  let opts = exportFormatValues(); // the form, less a key that isn't a choice (#177)
   let cfg = {
     _id: 'cfg-'+window.exportObject._id+window.user._id+(name != '' ? ':'+name.replaceAll(/[^A-Za-z0-9 -]/g, "") : ''),
     cfg: opts,

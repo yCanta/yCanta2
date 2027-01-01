@@ -208,6 +208,11 @@ function joinScriptureRefs(refs) {
 // A copy of a song in the shape the app expects, whatever an old import, a bug or another app saved: text
 // where text belongs, lists where lists belong, and its words as parts of lines. Used before showing,
 // presenting or exporting a song, so one bad record can't stop them. The song itself never changes.
+// A song's capo fret (#176): a whole number from 1 to 11, or 0 for none, whatever was saved or typed
+function capoOf(value) {
+  const fret = Number(String(value ?? '').trim());
+  return Number.isInteger(fret) && fret >= 1 && fret <= 11 ? fret : 0;
+}
 function songShape(doc) {
   if (!doc) return doc;
   const textOf = value => (value == null ? '' : String(value));
@@ -217,6 +222,7 @@ function songShape(doc) {
   return {
     ...doc,
     title: textOf(doc.title), key: textOf(doc.key), introduction: textOf(doc.introduction), copyright: textOf(doc.copyright),
+    capo: capoOf(doc.capo) || undefined, // left out when there's none
     authors: listOf(doc.authors), scripture_ref: joinScriptureRefs(listOf(doc.scripture_ref)),
     categories: doc.categories == null ? [] : listOf(doc.categories),
     content: content.map(chunk => [
@@ -749,6 +755,12 @@ function setAnalytics(on) {
   if (on) logData('analytics', true);
 }
 
+// Settings' "Show capo chords" switch (#176): this person's own choice, on their profile, so it follows them to
+// every device. On, a song with a capo opens with the chords a guitarist plays with the capo on (bindKeyAndChords).
+function setShowCapo(on) {
+  saveUserSettings({ showCapo: on });
+}
+
 // The Admin panel's "Daily email of changes" switch (#178): a church admin's own choice, on their profile in this
 // church, so it follows them to every device. Missing means on. The accounts helper reads it each morning before
 // it emails the church's admins (accounts-backend/Summary.gs).
@@ -1164,7 +1176,9 @@ const EXPORT_AUTO_DEFAULTS = [
   {name: 'move_songs', value: '0'},
 ];
 function applyExportFormat(list) {
-  set_value_by_id(EXPORT_AUTO_DEFAULTS.filter(item => !list.some(set => set.name === item.name)));
+  // A Format that says nothing of the key or the capo (most do) leaves them as the song shows on screen (#177)
+  list = list.filter(item => !(item.name === 'print_key' && !item.value));
+  set_value_by_id([...EXPORT_AUTO_DEFAULTS, ...exportKeyDefaults()].filter(item => !list.some(set => set.name === item.name)));
   set_value_by_id(list);
 }
 function set_value_by_id(list) {
@@ -2617,6 +2631,7 @@ function mapSongRowToValue(row) {
     'song-status':              status,
     'song-deleted':             deleted,
     'song-video':               validVideoId(row.video), // picked in the songbook's Edit (#152)
+    'song-key':                 rowKeyText(row), // the key and capo set for this songbook (#177)
     'link': id === 'reading' ? readingLink(title) : '#'+window.songbook._id+'&'+id, // a reading opens its verses (#157)
     'name': escapeHtml(title), // List.js shows it as page code: make it text (a section's title too)
     'facts': (deleted || isBookExtra(row.id)) ? null : songFacts(row.doc), // for the song filter (#84)
@@ -2718,6 +2733,7 @@ function buildSongbookList(songs, target_class='songbook_content',
       { data: ['song-status'] },
       { data: ['song-deleted'] },
       { data: ['song-video'] }, // the video this row plays when the songbook plays (#152)
+      { data: ['song-key'] }, // the key and capo this songbook set for the song (#177)
       { name: 'link', attr: 'href'},
       'name'
     ],
@@ -3300,6 +3316,7 @@ function addBookRowButtons(row) {
     labelStatusButton(row);
   }
   addVideoChip(row); // which video it plays when the songbook plays (#152)
+  addKeyChip(row); // the key and capo it has in this songbook (#177)
   const deleteButton = document.createElement('button');
   deleteButton.innerHTML = icon('trash');
   deleteButton.title = 'Take out of the songbook';
@@ -4385,6 +4402,44 @@ function addToSongAdder(values) {
   if (item?.elm) bindAdderSong(item.elm);
 }
 
+// A song's row in a songbook (#177): the first place it's listed, with the key (useKey) and capo fret (capo) the
+// songbook set for it, if it set any. null for a built-in list (All Songs, Favorites) or a song not in the book.
+function songbookRow(book, songId) {
+  if (!book?._id?.startsWith('sb-') || !Array.isArray(book.songrefs)) return null;
+  return book.songrefs.find(ref => ref && ref.id === songId) || null;
+}
+// Keep a key (and, when the capo is on, a fret) for a song in the open songbook (#177), for everyone who opens
+// it from there, the PDF and the projector. key null: the song's own key again. capo null: the fret stays as it
+// was. Every row of that song in the book gets it. Gives the saved songbook, or nothing if it couldn't be saved.
+async function keepSongbookKey(songId, { key, capo }) {
+  let doc;
+  try {
+    doc = await db.get(window.songbook._id);
+  } catch (err) {
+    reportDbError(err, 'keep the key for this songbook');
+    return null;
+  }
+  doc.songrefs.forEach(ref => {
+    if (ref?.id !== songId) return;
+    if (key) ref.useKey = key;
+    else delete ref.useKey;
+    if (capo) ref.capo = capo;
+  });
+  doc.edited = Date.now();
+  doc.editedBy = window.user._id;
+  try {
+    const saved = await saveWithHistory(doc);
+    doc._rev = saved.rev;
+  } catch (err) {
+    reportDbError(err, 'keep the key for this songbook');
+    return null;
+  }
+  const row = songbookRow(doc, songId);
+  const song = songShape(window.song);
+  notyf.success(`This songbook now has it in ${escapeHtml(Transposer.keyLabel(row.useKey || song.key, 'capo' in row ? row.capo : song.capo))}`);
+  logData('edited', doc._id);
+  return doc;
+}
 // Under an open song: the Key button opens and closes the key list, and picking a key closes it and shows
 // the chords. The Chords switch, there only when the song has chords, shows and hides them (#143).
 function bindKeyAndChords() {
@@ -4442,15 +4497,69 @@ function bindKeyAndChords() {
   let byKeyboard = false;
   container.addEventListener('keydown', () => { byKeyboard = true; });
   container.addEventListener('pointerdown', () => { byKeyboard = false; });
-  Transposer(keyButton, {
-    onPick: name => {
-      keyButton.querySelector('.key-name').textContent = name;
+  // The capo (#176). The song's chords are saved in the key it's sung in, and that's what shows, unless this
+  // person turned on "Show capo chords" in Settings: then a song with a capo opens with the guitar's chords. The
+  // Capo switch flips between the two; the frets in the key list pick another fret, on this screen only. A song
+  // opened from a songbook that set its own key or capo for it opens with those (#177), and says so.
+  const capoSwitch = document.getElementById('capoSwitch');
+  const keyFrom = container.querySelector('.key-from');
+  const hasChords = !!container.closest('song')?.querySelector('c, introduction:not(:empty)');
+  const song = window.song;
+  const songKey = Transposer.keyName(song.key);
+  let row, bookKey, bookCapo;
+  const readRow = book => {
+    row = songbookRow(book, song._id);
+    bookKey = Transposer.keyName(row?.useKey) || songKey; // the key to sing it in here
+    bookCapo = row && 'capo' in row ? capoOf(row.capo) : capoOf(song.capo); // and the guitarist's fret
+  };
+  readRow(window.songbook);
+  let lastCapo = bookCapo; // the fret the Capo switch turns on
+  let keepButton = null;
+  const picker = Transposer(keyButton, {
+    key: bookKey,
+    capo: window.user?.showCapo ? bookCapo : 0,
+    onShow: state => {
+      window.songView = { id: song._id, key: state.key, capo: state.capo }; // for the export: what shows on screen (#177)
+      keyButton.querySelector('.key-name').textContent = state.label;
+      if (state.capo) lastCapo = state.capo;
+      capoSwitch.checked = state.capo > 0;
+      capoSwitch.closest('label').hidden = !(state.moves && hasChords && lastCapo > 0);
+      // "Set for this songbook" while it's the book's key and fret that show
+      keyFrom.hidden = !(row && (row.useKey || 'capo' in row) && state.key === bookKey && (!state.capo || state.capo === bookCapo));
+      if (keepButton) {
+        const changed = state.key !== bookKey || (state.capo > 0 && state.capo !== bookCapo);
+        keepButton.hidden = !changed;
+        keepButton.textContent = `Keep ${state.capo ? `${state.key}, capo ${state.capo}` : state.key} for this songbook`;
+      }
+    },
+    onPick: () => {
       setOpen(false);
       setChords(true);
       if (byKeyboard) keyButton.focus({ preventScroll: true });
       else document.activeElement?.blur();
     },
   });
+  capoSwitch.addEventListener('change', () => {
+    picker.set({ capo: capoSwitch.checked ? lastCapo : 0 });
+    if (capoSwitch.checked) setChords(true);
+  });
+  // "Keep G for this songbook": for someone who can change the songbook it's open from, a picked key (and fret,
+  // with the capo on) can be kept for this song in that songbook, for everyone who opens it from there (#177).
+  // It sits beside the Key button, not in the list: the list closes when a key is picked.
+  if (row && canEdit(window.songbook) && songKey) {
+    container.querySelector('.key-from').insertAdjacentHTML('afterend', '<button type="button" class="btn btn-tiny keep-key" hidden></button>');
+    keepButton = container.querySelector('.keep-key');
+    keepButton.addEventListener('click', async () => {
+      const state = picker.state();
+      setOpen(false);
+      const saved = await keepSongbookKey(song._id, { key: state.key === songKey ? null : state.key, capo: state.capo || null });
+      if (saved) {
+        readRow(saved);
+        picker.set({}); // now it's the songbook's key: the note shows and the button goes
+      }
+    });
+    picker.set({}); // says the button's words
+  }
   setStop(null); // the list starts closed
   // In the open list: arrows move through the keys (up and down by row), Home and End, a letter jumps to
   // the next key starting with it (D, D#, Db, D ...), Esc closes it (#68). Enter or Space picks.
@@ -4788,7 +4897,7 @@ async function editSong() {
   window.songEditing = true;
   updateAllLinks();
 
-  const elements = songElement.querySelectorAll('.song-title .title_link, authors, scripture_ref, introduction, key, chunk, copyright, cclis');
+  const elements = songElement.querySelectorAll('.song-title .title_link, authors, scripture_ref, introduction, key, capo, chunk, copyright, cclis');
   convertChunksToEditable(elements);
 
   // How the editor works, which nothing else shows (UX audit #14); not part of the song (prepSaveSong drops it)
@@ -4834,7 +4943,7 @@ function songEditState() {
   const card = document.querySelector('#song .song-card');
   if (!card) return '';
   return JSON.stringify([
-    [...card.querySelectorAll('.song-title .title_link, authors, scripture_ref, introduction, key, chunk, copyright, cclis')].map(el => el.textContent),
+    [...card.querySelectorAll('.song-title .title_link, authors, scripture_ref, introduction, key, capo, chunk, copyright, cclis')].map(el => el.textContent),
     [...card.querySelectorAll('.wrap select')].map(select => select.value),
     [...document.querySelectorAll('#categories [type="checkbox"]')].map(box => box.checked),
     !!document.getElementById('ccli-checkbox')?.checked,
@@ -5236,6 +5345,7 @@ async function prepExport() {
   document.getElementById('exportDownload').innerHTML = '<button type="button" class="btn export-download" disabled>' + icon('download') + ' Download PDF</button>';
   document.getElementById('downloadPDF').innerHTML = '';
   exportInfo();
+  setupExportKeys(); // the Key menu and the Capo row, for this song or songbook (#176, #177)
   await loadExcludeChips(); // before a Format is applied, so an old "Needs,Duplicate" reads as the Work to do group
 
   // Trigger chords display change
@@ -5491,6 +5601,106 @@ function exportInfo(pages) {
   document.getElementById('export_info').textContent = parts.filter(Boolean).join(' · ');
   exportScriptNote();
   exportOrderNote(pages);
+}
+
+// ---- Printing in another key, and the capo (#176, #177) ----
+// A song prints in the key picked on the export form's Key menu, which starts as the key it shows on screen. A
+// Format can keep a key too, and then the Format's key wins; a note under the form says so whenever the printed key
+// isn't the one on screen or the song's saved key. A songbook prints each song in the key the songbook set for it.
+// Capo: Guitar chords prints the chords a guitarist plays with the capo on, and the Key line says "D · Capo 3 (F)".
+// Nothing is saved to the song: the PDF maker gets a copy with its chords moved (Transposer.songIn).
+
+// What the song view shows for the open song, its key and capo fret (bindKeyAndChords keeps it), when the export
+// is of that song
+function exportSongView() {
+  const view = window.songView;
+  return view && view.id === window.exportObject?._id ? view : null;
+}
+// Each song the export prints, with the key the songbook set for it (null: its own) and the capo fret it would
+// print with: the songbook's, else the one on screen for a song exported on its own, else the song's
+function exportDocs() {
+  const ob = window.exportObject;
+  if (!ob || ob.reading) return [];
+  if (/^s-/.test(ob._id)) return [{ doc: ob, key: null, capo: exportSongView()?.capo || capoOf(ob.capo) }];
+  return (ob.songs || []).filter(song => !song.reading && song.doc)
+    .map(song => ({ doc: song.doc, key: song.useKey || null, capo: 'capo' in song ? capoOf(song.capo) : capoOf(song.doc.capo) }));
+}
+// When an export opens: the Key menu for one song whose Key is one key, and the Capo row when a song has a capo.
+// A row that's off is also left out of what's read and saved (a disabled field).
+function setupExportKeys() {
+  const ob = window.exportObject;
+  const own = ob && /^s-/.test(ob._id) && !ob.reading && Transposer.keyName(ob.key);
+  const select = document.getElementById('print_key');
+  document.getElementById('export_key_row').hidden = !own;
+  select.disabled = !own;
+  const minor = own && own.endsWith('m') ? 'm' : ''; // own is false for a songbook
+  select.innerHTML = `<option value="">The song's key${own ? ` (${escapeHtml(own)})` : ''}</option>` + (own
+    ? [...new Set(Transposer.keys.map(k => Transposer.keyName(k + minor)))].map(k => `<option value="${k}">${k}</option>`).join('') : '');
+  document.getElementById('capo_chords').disabled = !exportDocs().some(song => song.capo > 0);
+}
+// The key and capo an export starts with, when its Format doesn't say: as on screen, or with the person's Show capo
+// chords setting when the song isn't open
+function exportKeyDefaults() {
+  const view = exportSongView();
+  const own = Transposer.keyName(window.exportObject?.key);
+  return [
+    { name: 'print_key', value: view?.key && view.key !== own ? view.key : '' },
+    { name: 'capo_chords', value: (view ? view.capo > 0 : !!window.user?.showCapo) ? 'yes' : 'no' },
+  ];
+}
+// What's saved in a Format, or copied: the form, less the Key menu when it's the song's own key (so the key on
+// screen stands) or when it isn't there (a songbook)
+function exportFormatValues() {
+  return serializeForm('export_form').filter(item => item.name !== 'print_key'
+    || (item.value && !document.getElementById('print_key').disabled));
+}
+// The copy of the export the PDF maker gets: each song's chords in the key it prints in, and as guitar chords with
+// the Capo row on Guitar chords (and chords showing)
+function exportForPdf(cfg) {
+  const ob = window.exportObject;
+  const capoOn = cfg.capo_chords === 'yes' && cfg.display_chords === 'yes';
+  const move = ({ doc, key, capo }) => Transposer.songIn(doc, { key, capo: capoOn ? capo : 0 });
+  if (/^s-/.test(ob._id)) return ob.reading ? ob : move({ ...exportDocs()[0], key: cfg.print_key || null });
+  const docs = exportDocs();
+  let at = 0;
+  return { ...ob, songs: ob.songs.map(song => (song.reading || !song.doc ? song : { ...song, doc: move(docs[at++]) })) };
+}
+function postExport() {
+  const cfg = read_config_form();
+  pdfFormatter.postMessage([exportForPdf(cfg), cfg]);
+}
+// Under the Key and Capo rows: the key it prints in, when that's not the key on screen or the one saved; for a
+// songbook, the songs it prints in a key of its own. The Capo row shows only while chords show.
+function exportKeyNote() {
+  const note = document.getElementById('export_key_note');
+  const ob = window.exportObject;
+  if (!note || !ob) return;
+  const cfg = read_config_form();
+  const chords = cfg.display_chords === 'yes';
+  const docs = exportDocs();
+  document.getElementById('export_capo_row').hidden = !chords || !docs.some(song => song.capo > 0);
+  const capoOn = chords && cfg.capo_chords === 'yes';
+  let words = '';
+  if (/^s-/.test(ob._id)) {
+    const own = Transposer.keyName(ob.key);
+    if (own && docs.length) {
+      const printed = Transposer.keyLabel(cfg.print_key || own, capoOn ? docs[0].capo : 0);
+      const view = exportSongView();
+      const viewed = view?.key ? Transposer.keyLabel(view.key, view.capo) : own;
+      if (printed !== own || viewed !== printed) {
+        words = `Prints in ${printed}.` + (viewed !== printed ? ` You were viewing ${viewed}.` : '')
+          + ((cfg.print_key || own) !== own ? ` The song is saved in ${own}.` : '');
+      }
+    }
+  } else {
+    const moved = docs.filter(song => song.key && song.key !== Transposer.keyName(song.doc.key));
+    if (moved.length) words = `${moved.length === 1 ? 'One song prints' : `${moved.length} songs print`} in the songbook's own key: `
+      + moved.map(song => `${song.doc.title} in ${song.key}`).join(', ') + '.';
+    const guitar = capoOn ? docs.filter(song => song.capo > 0).length : 0;
+    if (guitar) words += `${words ? ' ' : ''}${guitar === 1 ? 'One song prints' : `${guitar} songs print`} guitar chords with a capo.`;
+  }
+  note.textContent = words;
+  note.hidden = !words;
 }
 
 // ---- Saving the order Move songs made (#180) ----
@@ -5783,12 +5993,13 @@ function export_form_summary_update() {
   }
 
   syncExportForm(); // the button rows, the tables and the "More options" summary
+  exportKeyNote(); // the key it prints in, when that's not the key on screen or the saved one (#177)
 
   // Auto refresh
   if (document.getElementById('auto_refresh').checked) {
     clearTimeout(window.exportTimeout);
     window.exportTimeout = setTimeout(() => {
-      pdfFormatter.postMessage([window.exportObject, read_config_form()]);
+      postExport();
     }, 200);
   }
 }
@@ -6089,7 +6300,7 @@ window.addEventListener('load', function() {
 
 // The export's band (index.html): make the PDF again, or leave the export for the page it was opened from
 function generatePdf() {
-  pdfFormatter.postMessage([window.exportObject, read_config_form()]);
+  postExport();
 }
 function closeExport() {
   window.location.hash = window.location.hash.replace('?export', '');
@@ -7279,6 +7490,93 @@ async function playSongbook() {
   playQueueAt(first, true); // the tap on ▶ is the go-ahead (a player still loading starts it ready to play)
   document.querySelector('#playerDock .player-next').open = true; // what's coming
   showPlayerQueue();
+}
+
+// ---- A songbook row's key and capo (#177) ----
+// A songbook can sing a song in its own key (useKey on the song's row) and give guitarists their own capo fret
+// (capo on the row; 0 is "no capo here"). Everyone who opens the song from that songbook gets them, and so do its
+// PDF and its presentation. The song itself doesn't change. In the songbook's list a row keeps them as one piece of
+// text, "G|5" (data-song-key): the key, then the fret, either one empty when the songbook didn't set it.
+function rowKeyText(row) {
+  const key = Transposer.keyName(row?.useKey) || '';
+  const capo = row && 'capo' in row && row.capo !== undefined ? String(capoOf(row.capo)) : '';
+  return key || capo ? `${key}|${capo}` : '';
+}
+function readRowKey(text) {
+  const [key, capo] = String(text || '').split('|');
+  const found = {};
+  if (Transposer.keyName(key)) found.useKey = Transposer.keyName(key);
+  if (capo !== undefined && capo !== '') found.capo = capoOf(capo);
+  return found;
+}
+// In the songbook's Edit, each song row gets a small Key button beside its video button: "Key" when the songbook
+// uses the song's own key and capo, else what it set ("G", "Capo 5", "G · 5"). It opens a window to pick them.
+function addKeyChip(row) {
+  if (isBookExtra(row.dataset.songId) || row.dataset.songDeleted === 'true' || row.querySelector(':scope > .key-chip')) return;
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = 'key-chip';
+  chip.addEventListener('click', event => {
+    event.stopPropagation(); // not the row's click, which opens the song
+    pickRowKey(row);
+  });
+  row.appendChild(chip);
+  showKeyChip(row);
+}
+function showKeyChip(row) {
+  const chip = row.querySelector(':scope > .key-chip');
+  if (!chip) return;
+  const { useKey, capo } = readRowKey(row.dataset.songKey);
+  const set = useKey || capo !== undefined;
+  chip.classList.toggle('picked', set);
+  chip.textContent = !set ? 'Key' : [useKey, capo === undefined ? '' : capo ? `Capo ${capo}` : 'No capo'].filter(Boolean).join(' · ');
+  const words = set ? `This songbook's key and capo for this song: ${chip.textContent}. Change them` : "Pick a key or capo for this song in this songbook";
+  chip.title = words;
+  chip.setAttribute('aria-label', words);
+}
+async function pickRowKey(row) {
+  let song;
+  try {
+    song = songShape(await db.get(row.dataset.songId));
+  } catch (err) {
+    reportDbError(err, 'read the song');
+    return;
+  }
+  const own = Transposer.keyName(song.key);
+  if (!own) {
+    notyf.error(`"${escapeHtml(song.title || 'This song')}" has no key saved, so its chords can't move. Give the song a key first.`);
+    return;
+  }
+  const { useKey, capo } = readRowKey(row.dataset.songKey);
+  const minor = own.endsWith('m') ? 'm' : '';
+  const keyChoices = [...new Set(Transposer.keys.map(k => Transposer.keyName(k + minor)))]
+    .map(k => `<option value="${k}"${useKey === k ? ' selected' : ''}>${k}</option>`).join('');
+  const songCapo = capoOf(song.capo);
+  const capoChoices = [0, 1, 2, 3, 4, 5, 6, 7].map(fret =>
+    `<option value="${fret}"${capo === fret ? ' selected' : ''}>${fret ? `Capo ${fret}` : 'No capo'}</option>`).join('');
+  const dialog = new TaskDialog(song.title ? `Key for "${song.title}"` : 'Key for this song', { movable: true });
+  const picking = dialog.run({
+    html: `<p>The key "${escapeHtml(window.songbook?.title || 'this songbook')}" sings this song in, and the capo fret guitarists use
+      here. Everyone who opens it from this songbook gets them, and so do its PDF and its presentation. The song itself doesn't change.</p>
+      <p><label>Key <select name="key"><option value="">The song's own (${escapeHtml(own)})</option>${keyChoices}</select></label></p>
+      <p><label>Capo <select name="capo"><option value=""${capo === undefined ? ' selected' : ''}>The song's own (${songCapo ? `capo ${songCapo}` : 'no capo'})</option>${capoChoices}</select></label></p>`,
+    submit: 'Use these',
+    action: values => `${values.key === own ? '' : values.key || ''}|${values.capo ?? ''}`,
+  });
+  const text = await picking;
+  dialog.close();
+  if (text === null || text === undefined) return; // cancelled
+  // the window doesn't block the page: the edit may have ended, or the song been taken out, while it was open
+  if (!window.songbookEditing) {
+    notyf.error(`The songbook's edit ended before you picked, so the key wasn't kept. Edit it again to pick one for "${escapeHtml(song.title || '')}".`);
+    return;
+  }
+  if (!row.isConnected) {
+    notyf.error(`"${escapeHtml(song.title || 'That song')}" left the songbook, so its key wasn't saved.`);
+    return;
+  }
+  row.dataset.songKey = rowKeyText(readRowKey(text));
+  showKeyChip(row);
 }
 
 // ---- Picking a songbook row's video, in Edit (#152) ----

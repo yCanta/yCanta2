@@ -22,6 +22,26 @@ async function handleFile(f) {
   }
   return result;
 }
+// A song whose Key has the capo written in, like "F (D capo 3)", comes in as Key F and Capo 3, with its chords in
+// F, the key people sing (#176). The import's summary counts them, and names any whose chords fit neither key
+// clearly: those keep their chords as they were, for someone to check.
+function importCapoKey(song) {
+  const split = window.Transposer?.splitCapoKey?.(song);
+  if (!split) return;
+  Object.assign(song, split.doc);
+  const i = window.import || {};
+  (i.capoKeys ||= new Set()).add(song._id);
+  if (split.unsure) (i.capoUnsure ||= new Set()).add(song.title);
+}
+// The summary's line about those songs, or '' when there were none
+function capoKeyNote() {
+  const i = window.import || {};
+  if (!i.capoKeys?.size) return '';
+  const n = i.capoKeys.size;
+  let note = `${n} song${n === 1 ? ' had its' : 's had their'} capo written in the Key: now ${n === 1 ? 'it uses' : 'they use'} the Capo field, with chords in the key people sing.`;
+  if (i.capoUnsure?.size) note += ` Check the chords of: ${[...i.capoUnsure].join(', ')}.`;
+  return note;
+}
 function updateProgress(){
   let i = window.import;
   i.progressBar.style.background = 'linear-gradient(to right, '+
@@ -179,6 +199,7 @@ async function importSongV1(f){
         if (i.failed.length) lines.push(`Couldn't save ${plural(i.failed.length, 'file')}: ${i.failed.join(', ')}.`);
         if (i.commentFiles) lines.push(`Comments aren't brought in from a yCanta 1 file (${plural(i.commentFiles, 'songbook')} had them).`);
         if (i.skipped) lines.push(`Left out ${plural(i.skipped, 'file')} that ${i.skipped === 1 ? "isn't a song or songbook" : "aren't songs or songbooks"}.`);
+        if (capoKeyNote()) lines.push(capoKeyNote());
         i.progressText.style.whiteSpace = 'normal';
         i.progressText.textContent = lines.join(' ');
         for(sb_id of songbook_with_comments){
@@ -277,6 +298,7 @@ async function importSongV2(f){
     if (i.n_other) lines.push(`Couldn't save: ${plural(i.n_other, 'item')}.`);
     if (i.comments) lines.push(`Comment threads brought in: ${i.comments}.`);
     if (i.commentsSkipped) lines.push(`Comment threads left out: ${i.commentsSkipped} (only editors can bring in other people's comments).`);
+    if (capoKeyNote()) lines.push(capoKeyNote());
     progressText.style.whiteSpace = 'normal';
     say(lines.join(' '));
   }
@@ -363,7 +385,7 @@ async function importSongV2(f){
   // else may only save what they added (the server's save rules), so their imports are credited to them.
   // (A song's old saved search text is dropped here too: it's built when the song is shown, #90.)
   function creditImport(doc, existing) {
-    if (/^s-/.test(doc._id)) delete doc.search;
+    if (/^s-/.test(doc._id)) { delete doc.search; importCapoKey(doc); }
     if (window.church?.editor || !/^(s|sb)-/.test(doc._id)) return;
     const me = window.user._id;
     doc.addedBy = existing ? existing.addedBy : me;
