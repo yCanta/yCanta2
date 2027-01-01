@@ -65,6 +65,8 @@ presentation_key_map = {
                   "Show/hide help and key bindings for presentation mode"],
   'C'         : [ function() {if(! isSearching()) toggleChords();},
                   "Toggle Chords on/off"   ],
+  'K'         : [ function() {if(! isSearching() && anyCapo()) toggleCapo();},
+                  "Capo chords on/off (#176)" ],
   'w'         : [ function() {if(! isSearching()) toggleWholeSong();},
                   "Show the whole song, or one part at a time (#51)" ],
   'j'         : [ function() {if(! isSearching() && sharing) toggleJoin();},
@@ -369,7 +371,59 @@ function passageItem(id, passage, reading = false) {
 
 // The book's readings come from the main page as verses (it has the Bible files): they become passages here
 function presentableItems(songs) {
-  return presentableSongs(songs.map(song => (song.reading ? passageItem(song.id, song.passage, true) : song)));
+  return prepareCapo(presentableSongs(songs.map(song => (song.reading ? passageItem(song.id, song.passage, true) : song))));
+}
+
+// ---- Capo chords (#176) ----
+// A song with a capo (its own, or the fret the songbook set for it) can show the chords a guitarist plays with the
+// capo on: in this window only, like Chords, with K (capital) or the Capo chords switch. Each window and each phone
+// following picks its own; a mirror asks the main window for its slides with them. The chords are moved once, as
+// the songs come in, by the app's chord mover (myTransposer.js), borrowed from the page around this one.
+function chordMover() {
+  const places = [window, window.parent, window.opener, window.opener && window.opener.parent];
+  for (const place of places) {
+    try { if (place && place.Transposer && place.Transposer.songIn) return place.Transposer; } catch (err) { /* another site */ }
+  }
+  return null;
+}
+// Each song with a capo keeps both: sung (its key and parts as sung) and guitar (with the capo on)
+function prepareCapo(songs) {
+  const mover = chordMover();
+  songs.forEach(song => {
+    if (!mover || song.reading || song.passage || !song.doc || !(song.capo > 0)) return;
+    const guitar = mover.songIn({ key: song.doc.key, content: song.doc.content }, { capo: song.capo });
+    if (guitar.key === song.doc.key) return; // its Key isn't one key, so nothing can move
+    song.sung = { key: song.doc.key, content: song.doc.content };
+    song.guitar = { key: guitar.key, content: guitar.content };
+  });
+  songs.forEach(song => pickCapo(song, capoShown()));
+  return songs;
+}
+function capoShown() { return document.body.classList.contains('capo'); }
+function anyCapo() { return !!(window.songbook && (window.songbook.songs || []).some(song => song.guitar)); }
+function pickCapo(song, on) {
+  if (!song || !song.sung) return;
+  const pick = on ? song.guitar : song.sung;
+  song.doc.key = pick.key;
+  song.doc.content = pick.content;
+}
+// Something drawn with a song's other chords, then back: a mirror's slide when it shows capo chords and this
+// window doesn't, or the other way
+function withCapo(song, on, make) {
+  if (!song || !song.sung || on === capoShown()) return make();
+  pickCapo(song, on);
+  try { return make(); } finally { pickCapo(song, capoShown()); }
+}
+function toggleCapo(touch = false) {
+  if (isSearching()) return;
+  const on = !capoShown();
+  document.body.classList.toggle('capo', on);
+  if (!isMirror()) (window.songbook.songs || []).forEach(song => pickCapo(song, on));
+  if (isMirror() || (current_song && !document.getElementById('pres_title'))) setView(currentView(), true); // drawn again
+  if (!touch) {
+    const box = document.getElementById('chngCapo');
+    if (box) box.checked = on;
+  }
 }
 
 function showBibleProblem(message) {
@@ -681,8 +735,11 @@ function updateMirror(win) {
     const winDoc = win.document;
     // the part, or the whole song if that window shows whole songs (its own choice, #51)
     const whole = winDoc.body.classList.contains('wholesong');
+    // with capo chords or without, as that window picked (#176)
+    const capo = winDoc.body.classList.contains('capo');
     winDoc.querySelector('#slides').innerHTML = '<div id="cur_slide" class="slide"><div class="content">'
-      + (whole ? wholeSongHtml() : part_slide_html) + '</div></div>';
+      + (whole ? withCapo(current_song, capo, () => wholeSongHtml()) : capo === capoShown() ? part_slide_html : part_slide_other_html)
+      + '</div></div>';
     winDoc.querySelector('#statusbar').innerHTML = document.getElementById('progress').outerHTML;
     win.scaleText();
     const card = winDoc.getElementById('joinCard');
@@ -700,6 +757,7 @@ function updateMirror(win) {
 function isMirror() { return document.getElementById('data').getAttribute('data') === 'mirror'; }
 const mirror_key_map = {
   'C': toggleChords,
+  'K': toggleCapo, // capo chords (#176)
   'w': toggleWholeSong,
   't': blackScreen,
   'f': whiteScreen,
@@ -788,7 +846,9 @@ function liveSet() {
       if (song.passage) return { id: song.id, passage: song.passage, reading: true };
       const slideDoc = doc => ({ title: doc.title, authors: doc.authors, scripture_ref: doc.scripture_ref, key: doc.key,
         copyright: doc.copyright, content: doc.content });
-      const item = { id: song.id, doc: slideDoc(song.doc) };
+      // the chords as sung, even while this screen shows capo chords, and the fret: each phone picks its own (#176)
+      const item = { id: song.id, doc: slideDoc(song.sung ? { ...song.doc, ...song.sung } : song.doc) };
+      if (song.capo > 0) item.capo = song.capo;
       // its languages and its versions in others (#90): new fields, so a follower on an older app shows the song as before
       if (songVersions(song).length) {
         item.langs = song.langs || [];
@@ -1005,6 +1065,9 @@ function liveSongs(songs) {
     });
     const item = { id: String(song.id), doc: cleanDoc(song.doc || {}) };
     item.doc.search = liveSearchText(item.doc); // so search finds it on this phone too (#103)
+    // the guitar's capo fret, a whole number from 1 to 11, for this phone's Capo chords (#176)
+    const capo = Math.round(Number(song.capo));
+    if (capo >= 1 && capo <= 11) item.capo = capo;
     // its versions in other languages (#90): a language is a short code, nothing else
     const code = value => (typeof value === 'string' && /^[a-z]{2,3}$/.test(value) ? value : null);
     if (Array.isArray(song.versions)) {
@@ -1597,6 +1660,9 @@ function toggleHelp() {
     const follower = isFollower();
     const main = !mirror && !follower;
     const on = name => document.body.classList.contains(name); // set to match the screen as it is now
+    // a song in the book has a capo (#176); a mirror asks the window that opened it
+    let capoHere = false;
+    try { capoHere = mirror ? window.opener.anyCapo() : anyCapo(); } catch (err) { /* the main window is gone */ }
     let content = '<div id="help"><div>';
     content += '<div class="help-head"><h3>' + (mirror ? 'This window' : 'Help & Settings') + '</h3>'
       + (main ? '<button type="button" class="btn" onclick="savePresentation()" title="Download this presentation as one file, to open offline or email">Download</button>'
@@ -1619,6 +1685,7 @@ function toggleHelp() {
       + switchHtml('fgText', 'White text', on('white'), 'whiteScreen(true)', 'f')
       + switchHtml('bgColor', 'Black background', on('black'), 'blackScreen(true)', 't')
       + switchHtml('chngChords', 'Chords', !on('nochords'), 'toggleChords(true)', 'C (capital)')
+      + (capoHere ? switchHtml('chngCapo', 'Capo chords', on('capo'), 'toggleCapo(true)', 'K (capital): the chords a guitarist plays with the capo on') : '')
       + switchHtml('chngMarker', 'Next-part arrow', !on('nomarker'), 'toggleMarker()', 'A small arrow on the part Space goes to')
       + '</div>';
     // This screen's background: a drawing, the pictures, or nothing. Each mirror picks its own (Screens &
@@ -1668,6 +1735,7 @@ function toggleHelp() {
     const keys = mirror ? [
       [['w'], 'Whole song, or one part'],
       [['C'], 'Chords on or off (capital C)'],
+      ...(capoHere ? [[['K'], 'Capo chords on or off (capital K)']] : []),
       [['t'], 'Black background'], [['f'], 'White text'],
       [['h', '?'], 'This panel'], [['Esc'], 'Close this panel'],
     ] : [
@@ -1688,6 +1756,7 @@ function toggleHelp() {
       [['w'], 'Whole song, or one part'],
       [['g'], 'Grid, or one part'],
       [['C'], 'Chords on or off (capital C)'],
+      ...(capoHere ? [[['K'], 'Capo chords on or off (capital K)']] : []),
       [['t'], 'Black background'], [['f'], 'White text'],
       ...(follower ? [] : [[['j'], 'While sharing: the QR code on the screens'], [['l'], 'Presentation Stats']]),
       [['h', '?'], 'This panel'],
@@ -1807,6 +1876,7 @@ function toggleMarker() {
 // the rest faded, and the part Space goes to marked. Handy for leaders on tablets. Moving still goes part by
 // part. (yCanta 1 had this as "Song mode".)
 let part_slide_html = ''; // the part on screen, as one slide: what a mirror showing parts gets
+let part_slide_other_html = ''; // the same part with the other chords, capo or as sung (#176)
 function wholeSongHtml(song = current_song) {
   if (!song || !song.doc) return '';
   const target = song === current_song ? spaceDestination(song) : null;
@@ -2463,6 +2533,9 @@ function showChunk(name) {
     }
 
     part_slide_html = build_chunk(current_song.doc.content[current_song.chunk_index]);
+    // and with the other chords (capo or as sung), for a mirror that picked them (#176)
+    part_slide_other_html = current_song.sung
+      ? withCapo(current_song, !capoShown(), () => build_chunk(current_song.doc.content[current_song.chunk_index])) : part_slide_html;
     const view = currentView();
     const slideContent = document.querySelector('#cur_slide .content');
     if (view === 'grid') setTimeout(scrollGrid, drawGrid(slideContent) ? GRID_SLIDE_MS + 20 : 0);
@@ -3571,8 +3644,9 @@ function mirrorSet(index, what, value) {
     if (what === 'view') win.setView(value);
     else if (what === 'bg') { win.mirrorBg = value; pictureMirror(win); }
     else {
-      const cls = { white: 'white', black: 'black', chords: 'nochords', marker: 'nomarker' }[what];
+      const cls = { white: 'white', black: 'black', chords: 'nochords', marker: 'nomarker', capo: 'capo' }[what];
       body.classList.toggle(cls, what === 'chords' || what === 'marker' ? !value : value);
+      if (what === 'capo') updateMirror(win); // its slide again, with the other chords (#176)
       win.scaleText();
     }
     const help = win.document.getElementById('help'); // its own panel is made again next time, to match
@@ -3598,7 +3672,8 @@ function renderMirrors() {
       + '<button type="button" class="btn" onclick="openMirrors()[' + i + '].close(); setTimeout(renderMirrors, 100)">Close it</button></div>'
       + '<div class="segmented">' + choice('part', 'One part') + choice('whole', 'Whole song') + '</div>'
       + '<div class="switches">' + sw('white', 'White text', body.contains('white')) + sw('black', 'Black background', body.contains('black'))
-      + sw('chords', 'Chords', !body.contains('nochords')) + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
+      + sw('chords', 'Chords', !body.contains('nochords')) + (anyCapo() ? sw('capo', 'Capo chords', body.contains('capo')) : '')
+      + sw('marker', 'Next-part arrow', !body.contains('nomarker')) + '</div>'
       + '<div class="picture-row bg-row"><span>Background</span><span class="segmented">' + bgOption('same', 'Same as main') + bgOption('', 'None')
       + bgOption('picture', 'Picture') + Object.keys(ART).map(name => bgOption(name, ART[name].label)).join('') + '</span></div></div>';
   }).join('');
